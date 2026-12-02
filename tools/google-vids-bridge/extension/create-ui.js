@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 20;
+  const BUILD = 21;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -260,9 +260,10 @@
       if (createTab) press(createTab);
     }
     await until(() => config().mode === "create", "NATIVE_CREATE_NOT_SELECTED");
-    if (!settings() && controls().some((el) => /^Expand$/i.test(label(el)))) {
-      const expand = controls().find((el) => /^Expand$/i.test(label(el)));
-      if (expand) press(expand);
+    const expand = controls().find((el) => /^Expand$/i.test(label(el)));
+    if (expand) {
+      press(expand);
+      await pause(300);
       await until(settings, "NATIVE_SETTINGS_NOT_FOUND", 5000).catch(() => {});
     }
   }
