@@ -184,10 +184,16 @@ Trả JSON duy nhất theo schema; images trước, rồi thông điệp, hook, 
   let failure: NonNullable<typeof fallback.contentPlan.aiStatus> = {state: 'failed', reason: 'invalid-response', message: 'Gemini chưa trả kế hoạch hợp lệ; đang dùng thông tin sản phẩm đã lọc.', attachedImages: usableImages.length}
   const attempts: AIAnalysisAttempt[] = []
   const deadline = options?.deadline || Date.now() + 50_000
-  const models = options?.insights?.length ? ['gemini-flash-lite-latest', 'gemini-flash-lite-latest'] : ['gemini-flash-lite-latest', 'gemini-flash-lite-latest', 'gemini-flash-latest']
+  const models = ['gemini-flash-lite-latest', 'gemini-flash-lite-latest', 'gemini-flash-latest']
   for (const [index, model] of models.entries()) {
     // A short-lived 503 should not immediately downgrade editorial quality.
+    const prevStatus = attempts[attempts.length - 1]?.httpStatus || 0
     if (index === 1 && ![500, 503].includes(attempts[0]?.httpStatus || 0)) continue
+    if (index === 2 && options?.insights?.length && ![500, 503].includes(prevStatus)) continue
+    if (index > 0 && [500, 503].includes(prevStatus)) {
+      const waitMs = Math.min(700, Math.max(0, deadline - Date.now() - 3000))
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs))
+    }
     const remainingMs = deadline - Date.now()
     if (remainingMs <= 0) break
     let phase: 'response' | 'content' = 'response'

@@ -1,0 +1,21 @@
+LINA V2.1 — SAFE FASHION MOTION
+
+Use the approved Lina outfit image (ingredient image 0) as the exact first-frame and primary composition source.
+
+OUTPUT
+- one continuous vertical 9:16 shot
+- exactly 8 seconds
+- static or near-static camera, no cut, no artificial zoom
+- one approved natural fashion motion
+- final readable pose held for the last 1.5 seconds
+- no speech or lip movement
+
+STRUCTURE (6 PRODUCTION SECTIONS)
+1. REFERENCE CONTINUITY: Lock model identity (Lina), facial geometry, dark-brown wavy hair, body proportions, outfit design, true colors, neckline, waist details, and visible background. Continue directly from the reference frame without resetting posture. Ingredient image 0 is the exact first-frame and primary composition source, ingredient image 1 only verifies garment fidelity, ingredient image 2 only verifies Lina face identity.
+2. CAMERA / FRAMING: Full-body vertical 9:16 framing from head to toe preserved by default (outfit showcase, no artificial close-up), medium framing for half-body, or focused detail framing only when supported by the source image. Static or near-static camera.
+3. PRIMARY ACTION: One simple natural fashion-commerce motion (hold_pose, small_weight_shift, posture_shift, subtle_torso_turn, two_steps [subtle weight shift + one small forward step + slight torso turn], gentle_hand_adjustment, small_head_turn, turn_30).
+4. PRODUCT FOCUS: Garment fidelity takes highest priority over dramatic motion. Preserve neckline cut, waist ruching/drape, fabric finish, true colors without inventing unseen construction, textures or accessories.
+5. PAYOFF / END STATE: Settle into an elegant resting pose and hold the final state for the last 1.5 seconds.
+6. NEGATIVE CONSTRAINTS: No zoom, no pan, no morphing, no extra fingers, no color shifts, no hands touching clothes/hair unless visible in first frame, no added props, no talking/lip-sync, no text/watermark.
+
+The executable implementation of this template is src/engines/fashion/lina-v2.ts.

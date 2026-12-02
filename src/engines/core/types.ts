@@ -6,6 +6,7 @@ export * from './normalizer'
 export type ProductCategory =
   | 'home'
   | 'fashion'
+  // Legacy persisted value; new UI and planning merge it into `fashion`.
   | 'accessories'
   | 'beauty'
   | 'perfume'

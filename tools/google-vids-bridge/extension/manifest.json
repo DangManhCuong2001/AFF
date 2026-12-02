@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "AFF Google Vids — Local Experiment",
-  "version": "0.3.1",
+  "version": "0.4.6",
   "description": "Experimental local Vids bridge. Google authentication stays in the Vids page; no cookie permissions.",
-  "permissions": ["scripting", "storage"],
+  "permissions": ["scripting", "storage", "tabs"],
   "host_permissions": [
     "https://docs.google.com/*",
     "https://contribution-rt.usercontent.google.com/*",

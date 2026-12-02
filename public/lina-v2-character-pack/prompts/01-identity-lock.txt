@@ -1,0 +1,24 @@
+LINA V2.1 — IDENTITY CONTRACT
+
+REFERENCE ROLES
+- face-front-neutral.jpg and face-3q.jpg are the canonical identity references.
+- face-profile.jpg supports left-profile geometry only.
+- body anchors define pose, framing and approximate proportions only. They do not replace the canonical face.
+- hand-natural.jpg defines local back-of-hand geometry only. It is not evidence of personal identity.
+
+PRESERVE WHEN VISIBLE
+- the same adult woman and facial geometry
+- natural fair skin tone and brown eye colour family
+- dark-brown, centre-parted, softly wavy hair with a below-shoulder baseline length
+- balanced, slim, realistic adult feminine proportions
+- light natural makeup and short natural nails
+
+DO NOT
+- average or blend conflicting faces from multiple references
+- change apparent identity, facial geometry, skin tone or body type between shots
+- enlarge eyes into doll/anime proportions
+- sharpen, age or infantilize the face
+- add makeup, jewelry, bags, shoes or hair decorations unless required by the product request
+- show a face in a back shot
+
+If identity cannot be preserved, fail the generation for review. Do not return a different woman with a similar style.

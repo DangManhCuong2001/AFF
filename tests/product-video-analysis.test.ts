@@ -163,3 +163,27 @@ test('Props and uncertain objects never become product facts or a motion target;
   assert.deepEqual(plan.contentPlan.facts.map(fact => fact.id), ['image-main-detail-2', 'image-main-detail-3'])
   assert.doesNotMatch(plan.creativePlan.story, /Khăn lau|sắt/)
 })
+
+test('Transient Gemini HTTP 503 during vision retries and falls back to gemini-flash-latest without downgrading to backup plan', async () => {
+  const original = globalThis.fetch
+  const requestedUrls: string[] = []
+  let call = 0
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(String(url))
+    call++
+    if (call === 1 || call === 2) return new Response('Service Unavailable', {status: 503})
+    if (call === 3) return response(vision)
+    return response(copy)
+  }
+  try {
+    const result = await analyzeProductForVideo(product, 'mock-key', 22, {images})
+    assert.equal(result.contentPlan.aiStatus?.state, 'completed')
+    assert.equal(requestedUrls.length, 4)
+    assert.match(requestedUrls[0], /gemini-flash-lite-latest/)
+    assert.match(requestedUrls[1], /gemini-flash-lite-latest/)
+    assert.match(requestedUrls[2], /gemini-flash-latest/)
+    assert.equal(result.contentPlan.aiStatus?.attempts?.[0]?.model, 'gemini-flash-latest')
+  } finally {
+    globalThis.fetch = original
+  }
+})

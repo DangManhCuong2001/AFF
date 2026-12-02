@@ -159,6 +159,23 @@ test('Create jobs require native capability and cannot be consumed by an old con
   assert.deepEqual(await (await call('/worker/next?protocolVersion=4&nativeProtocol=1')).json(), {job: null});
 });
 
+test('Fashion ingredients use a separate three-image engine and never weaken the single-image Home lease', async t => {
+  const {call, submit} = await setup(t);
+  await call('/worker/status', 'POST', {installed: true, protocolVersion: 4, nativeProtocol: 1, nativeReady: true, fashionIngredientsProtocol: 1, fashionIngredientsReady: true, ready: true, uploadReady: true});
+  assert.equal((await submit({engine: 'fashion-ingredients', images: [png, png]})).status, 400);
+  const response = await submit({engine: 'fashion-ingredients', images: [png, png, png]});
+  assert.equal(response.status, 202);
+  const queued = await response.json();
+  assert.equal(queued.engine, 'fashion-ingredients');
+  assert.deepEqual(await (await call('/worker/next?protocolVersion=4&nativeProtocol=1')).json(), {job: null});
+  const leased = await (await call('/worker/next?protocolVersion=4&nativeProtocol=1&fashionIngredientsProtocol=1')).json();
+  assert.equal(leased.job.engine, 'fashion-ingredients');
+  assert.deepEqual(leased.job.images, [png, png, png]);
+  assert.equal(leased.job.image, undefined);
+  const status = await (await call('/status')).json();
+  assert.doesNotMatch(JSON.stringify(status), /base64/u);
+});
+
 test('native preparation never creates a video job, leaks source data or consumes generation quota', async t => {
   const {call} = await setup(t, {maxJobs: 0});
   await call('/worker/status', 'POST', {installed: true, protocolVersion: 4, uiTools: true, nativeProtocol: 1, nativeReady: true, ready: true});

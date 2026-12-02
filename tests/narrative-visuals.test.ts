@@ -91,7 +91,7 @@ test('Repeated and concurrent frame reviews reuse the exact image report without
   const originalFetch = globalThis.fetch, oldKey = process.env.GEMINI_API_KEY
   const image = 'data:image/jpeg;base64,' + Buffer.from(randomUUID()).toString('base64')
   const frames = [image, image, image]
-  const key = createHash('sha256').update(JSON.stringify(['fidelity-v4-physics', [image, ...frames], null])).digest('hex')
+  const key = createHash('sha256').update(JSON.stringify(['fidelity-v8-functional-use', [image, ...frames], null])).digest('hex')
   t.after(async () => {await unlink(path.join(process.cwd(), '.data', 'vids-reviews', `${key}.json`)).catch(() => {})})
   process.env.GEMINI_API_KEY = 'test-only'
   let calls = 0

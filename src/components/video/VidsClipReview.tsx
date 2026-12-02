@@ -57,7 +57,7 @@ export function VidsClipReview({src, frameAspect, reference, analysisSrc, expect
       {currentAnalysis.report.issues.map((issue, index) => <p key={index}>Khung {issue.frameIndex + 1}/12: {issue.detail}</p>)}
       {currentAnalysis.report.entryEvidence && <p>Đường đi quan sát được: {currentAnalysis.report.entryEvidence}</p>}
       <p className={currentAnalysis.report.physics === 'violation' ? 'text-red-300' : 'text-amber-200'}>{({'plausible-in-samples': 'Chưa thấy lỗi vật lý rõ ở các khung đã đọc; vẫn cần xem toàn bộ chuyển động.', violation: 'Phát hiện lỗi tương tác vật lý. Clip bị chặn khỏi bước ghép.', unclear: 'Chưa xác định chắc đường tiếp cận, tiếp xúc hoặc buông tay. Cần tự xem kỹ đoạn thao tác.'})[currentAnalysis.report.physics]}</p>
-      {currentAnalysis.report.motion !== 'meaningful' && <p className="text-amber-300">{currentAnalysis.report.motion === 'limited' ? 'Chuyển động còn hạn chế ở các khung đã kiểm tra.' : 'Chưa đánh giá được mức độ chuyển động từ các khung này.'}</p>}
+      {currentAnalysis.report.motion !== 'meaningful' && <p className="text-red-300">{currentAnalysis.report.motion === 'limited' ? 'Clip chỉ có chuyển động thụ động hoặc chưa hoàn tất thao tác sử dụng; clip bị chặn khỏi bước ghép.' : 'Chưa xác nhận được thao tác sử dụng sản phẩm; clip bị chặn khỏi bước ghép.'}</p>}
       <p className="text-neutral-400">Kiểm tra khung hình có thể bỏ sót lỗi giữa hai thời điểm; bạn cần xem hết clip. Đây không phải kết quả tiền kiểm TikTok.</p>
     </div>}
   </div>

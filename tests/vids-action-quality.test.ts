@@ -9,7 +9,7 @@ import {planAdaptiveVideo} from '../src/engines/planning/AdaptiveVideoPlanner'
 import {hasPurposefulVidsAction, planProductInteraction} from '../src/lib/video/vids-interaction'
 import {planVidsShots} from '../src/lib/video/vids-plan'
 import {cleanVidsFrame} from '../src/lib/video/vids-clean-frame'
-import {prepareVidsMotion} from '../src/lib/ai/vids-motion-plan'
+import {hasUsablePath, prepareVidsMotion} from '../src/lib/ai/vids-motion-plan'
 import {saveVidsVideo, clipFilePath, VIDS_CACHE_DIR} from '../src/lib/video/vids-store'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -22,7 +22,61 @@ import {parseVidsFidelityReport, canApproveVidsClip} from '../src/lib/video/vids
 import {vidsPhysicsReviewTimes} from '../src/lib/video/vids-review'
 import {reviewVidsFidelity} from '../src/lib/ai/vids-fidelity-review'
 import {createHash} from 'node:crypto'
-import {buildVeoInteractionPrompt, selectInteractionCandidate, validateInteractionPlan, type InteractionCandidate} from '../src/lib/video/veo-interaction-plan'
+import {buildVeoInteractionPrompt, selectInteractionCandidate, validateInteractionPlan, validateProductUseAction, type InteractionCandidate} from '../src/lib/video/veo-interaction-plan'
+
+test('An already-running pour uses the existing grip while still requiring a bounded receiver', () => {
+  const ongoingPour = {
+    interactionMode: 'functional-demo', action: 'pour', interactionAlreadyInProgress: true,
+    productMovement: 'held', bodyPart: 'hand', prop: {name: 'one visible serving plate', reason: 'It receives the poured liquid.'},
+  } as unknown as import('../src/lib/video/veo-interaction-plan').InteractionPlan
+  const route: VidsPhysicalPath = {
+    entry: 'grip-lift', accessKind: 'not-applicable', clearance: 'clear', fit: 'fits', opening: null,
+    destination: {text: 'the visible serving plate', focus: {x: 10, y: 65, width: 70, height: 20}}, freeEnd: null, anchor: null,
+  }
+  assert.equal(hasUsablePath(ongoingPour, route, true, 8.5), true)
+  assert.equal(hasUsablePath(ongoingPour, {...route, accessKind: 'exposed'}, true, 8.5), true, 'an exposed serving plate is a valid visible receiver')
+  assert.equal(hasUsablePath(ongoingPour, {...route, destination: null}, true, 8.5), false)
+  assert.equal(hasUsablePath({...ongoingPour, interactionAlreadyInProgress: false}, route, true, 8.5), false)
+  assert.equal(hasUsablePath({...ongoingPour, action: 'rotate'}, route, true, 8.5), true, 'existing pick-up/rotate gate keeps its prior grip-lift behavior')
+})
+
+test('A held utensil may rotate food inside a fixed product without pretending the product rotates', () => {
+  const mixing = {
+    interactionMode: 'functional-demo', action: 'rotate', interactionAlreadyInProgress: true,
+    productMovement: 'fixed', bodyPart: 'hand', prop: {name: 'chopsticks', reason: 'They are already mixing the visible noodles.'},
+    propMovement: 'held', interactionTarget: 'noodles inside the pot', primaryAction: 'Rotate the chopsticks to stir the noodles inside the fixed pot.',
+  } as unknown as import('../src/lib/video/veo-interaction-plan').InteractionPlan
+  const route: VidsPhysicalPath = {
+    entry: 'top-down', accessKind: 'exposed', clearance: 'clear', fit: 'fits', opening: null,
+    destination: {text: 'noodles inside the pot', focus: {x: 30, y: 30, width: 40, height: 35}}, freeEnd: null, anchor: null,
+  }
+  assert.equal(hasUsablePath(mixing, route, true, 8), true)
+  assert.equal(hasUsablePath({...mixing, prop: undefined, propMovement: 'not-applicable'}, route, true, 8), false, 'a fixed product itself cannot be rotated')
+})
+
+test('Removing a visible prop from a fixed organizer keeps the prop visible without moving the organizer', () => {
+  const removal = {
+    interactionMode: 'functional-demo', confidence: 0.95, action: 'remove', productType: 'kitchen organizer',
+    productMovement: 'fixed', bodyPart: 'hand', bodyPartAlreadyVisible: false,
+    prop: {name: 'a pair of wooden chopsticks', reason: 'They are visibly stored in the left compartment.'}, propAlreadyVisible: true,
+    interactionAlreadyStarted: false, interactionAlreadyInProgress: false, propMovement: 'movable',
+    contextObjectMovement: [], confirmedProperties: [], intendedUse: 'retrieve chopsticks from the organizer',
+    startState: 'The organizer rests on the counter with chopsticks visible in its left compartment.', bodyPartState: 'The hand begins outside the frame.',
+    interactionTarget: 'the left compartment', primaryAction: 'A hand reaches into the left compartment and lifts a pair of wooden chopsticks upward.',
+    microMotions: [], contactBehavior: 'The fingers keep a light pinch grip on the chopsticks.',
+    releaseBehavior: 'do-not-release', withdrawalBehavior: 'partially-withdraw', endStateMode: 'body-part-remains',
+    endState: 'The hand holds the chopsticks just above the compartment while the organizer remains stationary.',
+    payoffState: 'The retrieved chopsticks and the same organizer remain clearly visible together.', protectedParts: [], criticalProtectedPart: null,
+    sellingValue: 'Show the everyday retrieval of chopsticks from the organizer.', camera: {framing: 'medium-close-up', angle: 'front-three-quarter view'},
+    environment: {setting: 'a kitchen counter', background: 'a simple kitchen wall', preserveReferenceContext: true},
+  } as import('../src/lib/video/veo-interaction-plan').InteractionPlan
+  assert.equal(validateInteractionPlan(removal).valid, true)
+  assert.equal(validateProductUseAction(removal, {clarity: 9, sellingValue: 9, visualInterest: 8, veoReliability: 8}).valid, true)
+  assert.equal(validateProductUseAction({...removal, action: 'open', primaryAction: 'Two hands pull the drip tray straight outward from the fixed organizer.'}, {clarity: 9, sellingValue: 9, visualInterest: 8, veoReliability: 8}).valid, true)
+  const prompt = buildVeoInteractionPrompt({...removal, protectedParts: ['fingers', 'the organizer base']})
+  assert.doesNotMatch(prompt, /detach fingers/i)
+  assert.match(prompt, /organizer base/i)
+})
 
 const product: ProductInput = {id: 'r', name: 'Sản phẩm đặt đồ', category: 'home', assets: ['loaded', 'empty', 'screenshot'].map(id => ({id, type: 'PRODUCT_IMAGE', url: `/${id}.jpg`}))}
 const evidence: ImageInteraction = {action: 'place', targetDetail: 1, contact: 'surface', mobility: 'fixed', arrangement: 'separate', confidence: 'high', prop: 'sponge', restingPose: 'upright', supportState: 'empty', access: 'clear', supportUse: 'storage'}
@@ -53,6 +107,18 @@ test('Interaction candidates prioritize reliable selling value and low confidenc
   assert.equal(fallback.plan.action, 'touch')
   assert.equal(fallback.plan.prop, undefined)
   assert.doesNotMatch(fallback.plan.primaryAction, /insert|charging cable/iu)
+  assert.deepEqual(validateProductUseAction(fallback.plan).issues.sort(), ['FUNCTIONAL_DEMO_REQUIRED', 'FUNCTION_UNCERTAIN', 'PASSIVE_PRODUCT_MOTION'].sort())
+
+  const passivePan = {...base, productType: 'four-compartment pan', intendedUse: 'cook food in four visible compartments', action: 'rotate' as const, primaryAction: 'A hand holds the pan and tilts it gently toward the camera.', contactBehavior: 'Keep a natural grip on the visible handle.', sellingValue: 'Show the pan shape.', prop: undefined, propAlreadyVisible: false, propMovement: 'not-applicable' as const, contextObjectMovement: [], confirmedProperties: [], productMovement: 'movable' as const, releaseBehavior: 'do-not-release' as const, withdrawalBehavior: 'remain' as const, endStateMode: 'product-remains-held' as const, endState: 'The pan remains held by the same hand.', payoffState: 'The visible pan remains held toward the camera.'}
+  assert.ok(validateInteractionPlan(passivePan).valid, 'passive motion can remain structurally valid for diagnosis')
+  assert.ok(validateProductUseAction(passivePan).issues.includes('PASSIVE_PRODUCT_MOTION'), 'holding or tilting a pan cannot consume Vids quota')
+  const mislabeledUse = {...base, propMovement: 'movable' as const, contextObjectMovement: [], confirmedProperties: [], action: 'pour' as const, primaryAction: 'The hand holds the product toward the camera.'}
+  assert.ok(validateProductUseAction(mislabeledUse).issues.includes('PRIMARY_ACTION_MISMATCH'), 'a functional label cannot disguise passive prose')
+})
+
+test('A natural lower-and-drop instruction is a valid insert through a visible opening', () => {
+  const plan = {confidence: 0.95, interactionMode: 'functional-demo', action: 'insert', bodyPart: 'hand', primaryAction: 'Lowering the hand to drop a small paper prop through the visible top opening into the container.'} as unknown as import('../src/lib/video/veo-interaction-plan').InteractionPlan
+  assert.equal(validateProductUseAction(plan).valid, true)
 })
 
 test('Prompt builder adapts camera, environment, body part and natural prop across its six compressed sections', () => {
@@ -270,6 +336,10 @@ test('A correct-looking product with interpenetration is blocked independently o
   assert.equal(report.verdict, 'mismatch')
   assert.equal(report.physics, 'violation')
   assert.equal(canApproveVidsClip(report), false)
+  const passive = parseVidsFidelityReport({verdict: 'no-obvious-mismatch', confidence: 'high', motion: 'limited', physics: 'plausible-in-samples', observedEntry: 'front-in', entryEvidence: 'Tay chỉ nghiêng sản phẩm về phía máy quay.', issues: []})
+  assert.equal(canApproveVidsClip(passive), false, 'appearance and plausible physics cannot approve passive product motion')
+  const functional = parseVidsFidelityReport({verdict: 'no-obvious-mismatch', confidence: 'high', motion: 'meaningful', physics: 'plausible-in-samples', observedEntry: 'front-in', entryEvidence: 'Tay hoàn tất thao tác sử dụng tại đúng điểm tương tác.', issues: []})
+  assert.equal(canApproveVidsClip(functional), true)
   const old = parseVidsFidelityReport({verdict: 'no-obvious-mismatch', confidence: 'high', motion: 'meaningful', issues: []})
   assert.equal(old.physics, 'unclear', 'an older appearance-only report does not establish physics')
   const times = vidsPhysicsReviewTimes(8)
@@ -285,7 +355,7 @@ test('A different observed entry cannot be accepted merely because the reviewer 
   const reference = 'data:image/jpeg;base64,' + Buffer.from(`observed-path-${randomUUID()}`).toString('base64')
   const frames = Array.from({length: 12}, () => reference)
   const expected = {actionId: 'light-placement', path: physicalPath}
-  const key = createHash('sha256').update(JSON.stringify(['fidelity-v7-generic-contact', [reference, ...frames], expected])).digest('hex')
+  const key = createHash('sha256').update(JSON.stringify(['fidelity-v8-functional-use', [reference, ...frames], expected])).digest('hex')
   t.after(() => unlink(path.join(process.cwd(), '.data', 'vids-reviews', `${key}.json`)).catch(() => {}))
   let calls = 0
   process.env.GEMINI_API_KEY = 'fixture-only'

@@ -1,202 +1,887 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
-  'use strict';
-  const BUILD = 5;
+  "use strict";
+  const BUILD = 20;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
   const protocol = window.__affVidsProtocol;
-  const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
-  const label = el => String(el.getAttribute('aria-label') || el.getAttribute('data-tooltip') || el.textContent || '').trim().replace(/\s+/g, ' ');
-  const controls = () => [...document.querySelectorAll('button,[role="button"],[role="tab"],[role="option"],[role="menuitem"],[role="menuitemradio"],[role="radio"]')].filter(visible);
-  const safe = text => typeof text === 'string' && text.length <= 180 && !/https?:|@|[A-Za-z0-9_-]{45,}/.test(text) ? text : '[omitted]';
-  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-  let busy = false, upload = null, armed = null, prepared = null;
+  let lastCreatedFileInput = null;
+  const origInputClick = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () {
+    if (this.type === "file") lastCreatedFileInput = this;
+    return origInputClick.apply(this, arguments);
+  };
+  const visible = (el) =>
+    !!el.getClientRects().length &&
+    getComputedStyle(el).visibility !== "hidden";
+  const label = (el) =>
+    String(
+      el.getAttribute("aria-label") ||
+        el.getAttribute("data-tooltip") ||
+        el.textContent ||
+        "",
+    )
+      .trim()
+      .replace(/\s+/g, " ");
+  const elementText = (el) => {
+    if (!el) return "";
+    const aria = el.getAttribute?.("aria-label") || "";
+    const tooltip = el.getAttribute?.("data-tooltip") || "";
+    const text = el.textContent || "";
+    return `${aria} ${tooltip} ${text}`.trim().replace(/\s+/g, " ");
+  };
+  const isPortrait = (el) => {
+    if (!el) return false;
+    const txt = elementText(el);
+    if (/\b(Portrait|9:16|📱|Vertical|Dọc)\b/i.test(txt) || txt.includes("📱"))
+      return true;
+    const html = el.innerHTML || "";
+    if (/portrait|phone|mobile|crop_portrait|stay_current_portrait/i.test(html))
+      return true;
+    if (
+      !/\b(16:9|Landscape|Ngang)\b/i.test(txt) &&
+      /\b(?:8s|8\s*seconds?)\b/i.test(txt)
+    )
+      return true;
+    return false;
+  };
+  const isEightSeconds = (el) => {
+    if (!el) return false;
+    const txt = elementText(el);
+    if (/\b(8\s*s(econds?)?|8\s*giây)\b/i.test(txt) || txt.includes("8s"))
+      return true;
+    const html = el.innerHTML || "";
+    return /\b8s\b/i.test(html);
+  };
+  const controls = () =>
+    [
+      ...document.querySelectorAll(
+        'button,[role="button"],[role="tab"],[role="option"],[role="menuitem"],[role="menuitemradio"],[role="radio"]',
+      ),
+    ].filter(visible);
+  const safe = (text) =>
+    typeof text === "string" &&
+    text.length <= 180 &&
+    !/https?:|@|[A-Za-z0-9_-]{45,}/.test(text)
+      ? text
+      : "[omitted]";
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let busy = false,
+    upload = null,
+    armed = null,
+    prepared = null;
   const submitted = new Set();
-  function error(code, uncertain = false) {return Object.assign(new Error(code), {uncertain});}
-  function settings() {return controls().find(el => /^Generation settings:/.test(label(el)));}
+  function error(code, uncertain = false) {
+    return Object.assign(new Error(code), { uncertain });
+  }
+  function settings() {
+    return controls().find((el) => {
+      const txt = elementText(el);
+      const html = el.innerHTML || "";
+      return (
+        /Generation settings/i.test(txt) ||
+        /\bVeo\b/i.test(txt) ||
+        (/\b(?:720p|1080p)\b/i.test(txt) &&
+          /\b(?:8s|8\s*seconds?)\b/i.test(txt)) ||
+        (txt.includes("📱") && txt.includes("8s")) ||
+        ((txt.includes("Omni") ||
+          txt.includes("Veo") ||
+          txt.includes("720p")) &&
+          /stay_current_portrait|crop_portrait/i.test(html))
+      );
+    });
+  }
   function config() {
-    const text = label(settings() || {getAttribute: () => '', textContent: ''});
-    return {mode: controls().some(el => el.getAttribute('role') === 'tab' && label(el) === 'Create' && el.getAttribute('aria-selected') === 'true') ? 'create' : 'other', portrait: /\bPortrait\b/.test(text), eightSeconds: /\b8 seconds\b/.test(text), summary: safe(text)};
+    const el = settings();
+    return {
+      mode: controls().some(
+        (c) =>
+          c.getAttribute("role") === "tab" &&
+          /^Create$/i.test(label(c)) &&
+          c.getAttribute("aria-selected") === "true",
+      )
+        ? "create"
+        : "other",
+      portrait: isPortrait(el),
+      eightSeconds: isEightSeconds(el),
+      summary: safe(elementText(el)),
+    };
   }
   function inspect() {
-    return {ok: true, controls: controls().slice(0, 180).map(el => ({label: safe(label(el)), role: el.getAttribute('role') || 'button', selected: el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true', disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true'})), fields: [...document.querySelectorAll('input,textarea,[contenteditable="true"]')].filter(el => visible(el) || el.type === 'file').slice(0, 30).map(el => ({label: safe(el.getAttribute('aria-label') || el.getAttribute('placeholder') || ''), type: el.type || el.tagName.toLowerCase(), accept: el.type === 'file' ? safe(el.accept) : ''})), state: {...config(), busy, prepared: !!prepared}};
+    const videoUrl = resultVideoUrl();
+    const prompt = promptField();
+    const promptHost = prompt?.parentElement?.parentElement?.parentElement || null;
+    return {
+      ok: true,
+      videoUrl,
+      controls: controls()
+        .slice(0, 180)
+        .map((el) => ({
+          label: safe(label(el)),
+          role: el.getAttribute("role") || "button",
+          selected:
+            el.getAttribute("aria-selected") === "true" ||
+            el.getAttribute("aria-checked") === "true",
+          disabled:
+            el.disabled === true || el.getAttribute("aria-disabled") === "true",
+        })),
+      fields: [
+        ...document.querySelectorAll('input,textarea,[contenteditable="true"]'),
+      ]
+        .filter((el) => visible(el) || el.type === "file")
+        .slice(0, 30)
+        .map((el) => ({
+          label: safe(
+            el.getAttribute("aria-label") ||
+              el.getAttribute("placeholder") ||
+              "",
+          ),
+          type: el.type || el.tagName.toLowerCase(),
+          accept: el.type === "file" ? safe(el.accept) : "",
+        })),
+      promptContext: promptHost
+        ? [...promptHost.querySelectorAll('button,[role="button"],input')]
+            .slice(0, 30)
+            .map((el) => ({
+              tag: el.tagName.toLowerCase(),
+              label: safe(label(el)),
+              aria: safe(el.getAttribute("aria-label") || ""),
+              tooltip: safe(el.getAttribute("data-tooltip") || el.title || ""),
+              type: el.type || "",
+              icon: safe(
+                [...el.querySelectorAll("i,span")]
+                  .map((child) => child.textContent || "")
+                  .join(" ")
+                  .trim()
+                  .replace(/\s+/g, " ")
+                  .slice(0, 160),
+              ),
+            }))
+        : [],
+      state: { ...config(), busy, prepared: !!prepared },
+    };
+  }
+  function resultVideoUrl() {
+    if (typeof document?.querySelectorAll !== "function") return "";
+    const urls = [...document.querySelectorAll("video, video source")]
+      .flatMap((el) => [el.currentSrc, el.src])
+      .filter((url, index, all) =>
+        typeof url === "string" &&
+        url.length > 0 &&
+        all.indexOf(url) === index &&
+        !url.includes("gstatic.com/docs/videos/videos/likeness/"),
+      );
+    return urls.find((url) => /usercontent\.google\.com|googleusercontent\.com/i.test(url)) || urls.at(-1) || "";
   }
   function press(el) {
-    el.scrollIntoView?.({block: 'nearest'});
-    for (const type of ['mousedown', 'mouseup', 'click']) el.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, view: window, button: 0, buttons: type === 'mousedown' ? 1 : 0}));
+    el.scrollIntoView?.({ block: "nearest" });
+    for (const type of ["mousedown", "mouseup"])
+      el.dispatchEvent(
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: 0,
+          buttons: type === "mousedown" ? 1 : 0,
+        }),
+      );
+    try {
+      el.click?.();
+    } catch {}
   }
   function click(regex, role) {
-    const found = controls().filter(el => (!role || el.getAttribute('role') === role) && regex.test(label(el)));
-    if (found.length !== 1) throw error(found.length ? 'NATIVE_CONTROL_AMBIGUOUS' : 'NATIVE_CONTROL_NOT_FOUND');
-    if (found[0].disabled || found[0].getAttribute('aria-disabled') === 'true') throw error('NATIVE_CONTROL_DISABLED');
-    press(found[0]); return found[0];
+    const found = controls().filter(
+      (el) =>
+        (!role || el.getAttribute("role") === role) && regex.test(label(el)),
+    );
+    if (found.length !== 1)
+      throw error(
+        found.length ? "NATIVE_CONTROL_AMBIGUOUS" : "NATIVE_CONTROL_NOT_FOUND",
+      );
+    if (found[0].disabled || found[0].getAttribute("aria-disabled") === "true")
+      throw error("NATIVE_CONTROL_DISABLED");
+    press(found[0]);
+    return found[0];
   }
   async function until(predicate, code, ms = 10000) {
     const end = Date.now() + ms;
-    while (Date.now() < end) {const value = predicate(); if (value) return value; await pause(100);}
+    while (Date.now() < end) {
+      const value = predicate();
+      if (value) return value;
+      await pause(100);
+    }
     throw error(code);
   }
   async function selectCreate() {
-    if (!controls().some(el => el.getAttribute('role') === 'tab' && label(el) === 'Create')) {
-      click(/^Generate an AI video clip$/); await until(() => controls().some(el => el.getAttribute('role') === 'tab' && label(el) === 'Create'), 'NATIVE_CREATE_TAB_MISSING');
+    // A selected clip can leave the side sheet on the "Edit with Omni" result
+    // view.  That view also exposes a Create tab and prompt field, but it does
+    // not expose generation settings.  Open a fresh AI-video panel before
+    // configuring it; otherwise the old result view is easily mistaken for a
+    // ready Create form.
+    if (!settings()) {
+      const freshCreate = controls().find((el) =>
+        /^(?:Generate an AI video clip|AI video clip|Create video|Tạo đoạn video bằng AI)$/i.test(
+          label(el),
+        ),
+      );
+      if (freshCreate) {
+        press(freshCreate);
+        await pause(350);
+      }
     }
-    if (config().mode !== 'create') click(/^Create$/, 'tab');
-    await until(() => config().mode === 'create', 'NATIVE_CREATE_NOT_SELECTED');
-    if (!settings() && controls().some(el => label(el) === 'Expand')) {
-      click(/^Expand$/);
-      await until(settings, 'NATIVE_SETTINGS_NOT_FOUND');
+    if (
+      !controls().some(
+        (el) =>
+          el.getAttribute("role") === "tab" && /^Create$/i.test(label(el)),
+      )
+    ) {
+      const openBtn = controls().find((el) =>
+        /^(?:Generate an AI video clip|AI video clip|Create video|Tạo đoạn video bằng AI)$/i.test(
+          label(el),
+        ),
+      );
+      if (openBtn) press(openBtn);
+      await until(
+        () =>
+          controls().some(
+            (el) =>
+              el.getAttribute("role") === "tab" && /^Create$/i.test(label(el)),
+          ),
+        "NATIVE_CREATE_TAB_MISSING",
+        5000,
+      ).catch(() => {});
+    }
+    if (config().mode !== "create") {
+      const createTab = controls().find(
+        (el) =>
+          el.getAttribute("role") === "tab" && /^Create$/i.test(label(el)),
+      );
+      if (createTab) press(createTab);
+    }
+    await until(() => config().mode === "create", "NATIVE_CREATE_NOT_SELECTED");
+    if (!settings() && controls().some((el) => /^Expand$/i.test(label(el)))) {
+      const expand = controls().find((el) => /^Expand$/i.test(label(el)));
+      if (expand) press(expand);
+      await until(settings, "NATIVE_SETTINGS_NOT_FOUND", 5000).catch(() => {});
     }
   }
   async function openSettings() {
-    const el = settings(); if (!el) throw error('NATIVE_SETTINGS_NOT_FOUND'); press(el); await pause(200);
+    const el = settings();
+    if (!el) throw error("NATIVE_SETTINGS_NOT_FOUND");
+    press(el);
+    await pause(200);
   }
   async function configure() {
     await selectCreate();
     if (!config().portrait || !config().eightSeconds) {
       await openSettings();
+      await pause(300);
       if (!config().portrait) {
-        const portrait = controls().filter(el => /^(Portrait|Portrait \(9:16\)|Vertical|9:16)$/.test(label(el)));
-        if (portrait.length !== 1) throw error('NATIVE_PORTRAIT_CONTROL_NOT_FOUND'); press(portrait[0]); await pause(150);
-      }
-      if (!config().eightSeconds) {
-        const eight = controls().filter(el => /^(8|8s|8 seconds)$/.test(label(el)));
-        if (eight.length === 1) press(eight[0]);
-        else {
-          const field = [...document.querySelectorAll('input')].filter(visible).find(el => /duration|seconds/i.test(el.getAttribute('aria-label') || '') && ['number', 'range'].includes(el.type));
-          if (!field) throw error('NATIVE_DURATION_CONTROL_NOT_FOUND');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, '8'); field.dispatchEvent(new Event('input', {bubbles: true})); field.dispatchEvent(new Event('change', {bubbles: true}));
+        const portrait = controls().filter(
+          (el) =>
+            isPortrait(el) ||
+            /\b(Portrait|Vertical|9:16|📱|Dọc)\b/i.test(elementText(el)),
+        );
+        if (portrait.length >= 1) {
+          press(portrait[0]);
+          await pause(150);
+        }
+        if (portrait.length >= 1) {
+          press(portrait[0]);
+          await pause(200);
         }
       }
-      await until(() => config().portrait && config().eightSeconds, 'NATIVE_SETTINGS_NOT_APPLIED');
+      if (!config().eightSeconds) {
+        const eight = controls().filter(
+          (el) =>
+            isEightSeconds(el) ||
+            /\b(8\s*s(econds?)?|8\s*giây)\b/i.test(elementText(el)),
+        );
+        if (eight.length >= 1) {
+          press(eight[0]);
+          await pause(150);
+        }
+        if (eight.length >= 1) {
+          press(eight[0]);
+          await pause(200);
+        } else {
+          const field = await until(
+            () =>
+              document.querySelector(
+                'input[type="range"], input[aria-label*="duration" i]',
+              ),
+            "NATIVE_DURATION_CONTROL_NOT_FOUND",
+            5000,
+          );
+          Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value",
+          ).set.call(field, "8");
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+          await pause(200);
+        }
+      }
+      await until(
+        () => config().portrait && config().eightSeconds,
+        "NATIVE_SETTINGS_NOT_APPLIED",
+      );
+      const setBtn = settings();
+      if (setBtn) {
+        press(setBtn);
+        await pause(200);
+      }
+      await until(
+        () => config().portrait && config().eightSeconds,
+        "NATIVE_SETTINGS_NOT_APPLIED",
+        6000,
+      );
     }
-    if ([...document.querySelectorAll('input')].some(el => visible(el) && /duration/i.test(el.getAttribute('aria-label') || '') && el.type === 'range')) {press(settings()); await pause(100);}
+    if (
+      [...document.querySelectorAll("input")].some(
+        (el) =>
+          visible(el) &&
+          /duration/i.test(el.getAttribute("aria-label") || "") &&
+          el.type === "range",
+      )
+    ) {
+      press(settings());
+      await pause(100);
+    }
   }
   function promptField() {
-    return [...document.querySelectorAll('textarea,[contenteditable="true"]')].filter(visible).find(el => /Describe your video|Add your image, then describe|Specify how you want to use the ingredients|video prompt/i.test(el.getAttribute('aria-label') || el.getAttribute('placeholder') || ''));
+    return [...document.querySelectorAll('textarea,[contenteditable="true"]')]
+      .filter(visible)
+      .find((el) =>
+        /Describe your video|Add your image, then describe|Specify how you want to use the ingredients|video prompt/i.test(
+          el.getAttribute("aria-label") || el.getAttribute("placeholder") || "",
+        ),
+      );
   }
-  const normalizedPrompt = text => String(text || '').normalize('NFC').replace(/[\u200b\ufeff]/g, '').replace(/\s+/g, ' ').trim();
-  function promptText(el) {return normalizedPrompt(el.tagName === 'TEXTAREA' ? el.value : el.innerText || el.textContent || '');}
+  const normalizedPrompt = (text) =>
+    String(text || "")
+      .normalize("NFC")
+      .replace(/[\u200b\ufeff]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  function promptText(el) {
+    return normalizedPrompt(
+      el.tagName === "TEXTAREA"
+        ? el.value
+        : el.innerText || el.textContent || "",
+    );
+  }
   async function fillPrompt(text) {
-    const field = await until(promptField, 'NATIVE_PROMPT_FIELD_MISSING'); field.focus();
-    if (field.tagName === 'TEXTAREA') {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, text);
-      field.dispatchEvent(new Event('input', {bubbles: true})); field.dispatchEvent(new Event('change', {bubbles: true}));
+    const field = await until(promptField, "NATIVE_PROMPT_FIELD_MISSING");
+    field.focus();
+    if (field.tagName === "TEXTAREA") {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
     } else {
-      const selection = window.getSelection(), range = document.createRange(); range.selectNodeContents(field); selection.removeAllRanges(); selection.addRange(range);
-      if (!document.execCommand('insertText', false, text)) throw error('NATIVE_PROMPT_INSERT_FAILED');
+      const selection = window.getSelection(),
+        range = document.createRange();
+      range.selectNodeContents(field);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (!document.execCommand("insertText", false, text))
+        throw error("NATIVE_PROMPT_INSERT_FAILED");
     }
-    await until(() => promptText(field) === text, 'NATIVE_PROMPT_NOT_APPLIED');
+    await until(() => promptText(field) === text, "NATIVE_PROMPT_NOT_APPLIED");
   }
   function endpoint(url) {
-    try {const value = new URL(url, location.href); return value.origin === 'https://appsgenaiserver-pa.clients6.google.com' && value.pathname === '/v1/genai/generate';} catch {return false;}
+    try {
+      const value = new URL(url, location.href);
+      return (
+        value.origin === "https://appsgenaiserver-pa.clients6.google.com" &&
+        value.pathname === "/v1/genai/generate"
+      );
+    } catch {
+      return false;
+    }
   }
   function isUpload(url, method) {
-    try {const value = new URL(url, location.href); return method.toUpperCase() === 'PUT' && value.origin === 'https://docs.google.com' && value.pathname === '/upload/temporaryblob/videos';} catch {return false;}
+    try {
+      const value = new URL(url, location.href);
+      return (
+        method.toUpperCase() === "PUT" &&
+        value.origin === "https://docs.google.com" &&
+        value.pathname === "/upload/temporaryblob/videos"
+      );
+    } catch {
+      return false;
+    }
   }
   function guard(body) {
     if (!armed) return null;
     const current = armed;
     try {
-      if (current.requestSeen) throw error('NATIVE_DUPLICATE_GENERATE_BLOCKED', true);
-      const parsed = protocol.inspectTemplate(body);
-      let handle = parsed.data; for (const index of parsed.imagePath) handle = handle[index];
-      if (normalizedPrompt(parsed.data[3][3][0][0][2]) !== current.prompt || handle !== current.handle) throw error('NATIVE_REFERENCE_OR_PROMPT_MISMATCH');
-      current.requestSeen = true; submitted.add(current.id); return current;
-    } catch (cause) {current.reject(error(cause.message === 'NATIVE_REFERENCE_OR_PROMPT_MISMATCH' || cause.message === 'NATIVE_DUPLICATE_GENERATE_BLOCKED' ? cause.message : 'NATIVE_TEMPLATE_UNSUPPORTED', cause.uncertain)); throw cause;}
+      if (current.requestSeen)
+        throw error("NATIVE_DUPLICATE_GENERATE_BLOCKED", true);
+      const parsed =
+        current.handles.length === 1
+          ? protocol.inspectTemplate(body)
+          : protocol.inspectIngredientsTemplate(body, current.handles.length);
+      const paths =
+        current.handles.length === 1 ? [parsed.imagePath] : parsed.imagePaths;
+      const handles = paths.map((path) => {
+        let handle = parsed.data;
+        for (const index of path) handle = handle[index];
+        return handle;
+      });
+      const handlesMatch =
+        handles.length === current.handles.length &&
+        (handles.every((handle, index) => handle === current.handles[index]) ||
+          handles.every((handle) => current.handles.includes(handle)));
+      if (
+        normalizedPrompt(parsed.data[3][3][0][0][2]) !== current.prompt ||
+        !handlesMatch
+      )
+        throw error("NATIVE_REFERENCE_OR_PROMPT_MISMATCH");
+      current.requestSeen = true;
+      submitted.add(current.id);
+      return current;
+    } catch (cause) {
+      console.error("[Google Vids Bridge] guard error:", cause);
+      current.reject(
+        error(
+          cause.message === "NATIVE_REFERENCE_OR_PROMPT_MISMATCH" ||
+            cause.message === "NATIVE_DUPLICATE_GENERATE_BLOCKED"
+            ? cause.message
+            : "NATIVE_TEMPLATE_UNSUPPORTED",
+          cause.uncertain,
+        ),
+      );
+      throw cause;
+    }
   }
-  function result(current, text, ok) {
+  async function result(current, text, ok) {
     if (!current) return;
-    if (!ok) {current.reject(error('NATIVE_GENERATE_HTTP_FAILED', true)); return;}
-    try {current.resolve({ok: true, ...protocol.videoResult(text), engine: 'create-ui'});} catch {current.reject(error('NATIVE_RESULT_NOT_FOUND_CHECK_VIDS', true));}
+    if (!ok) {
+      console.error("[Google Vids] Generate HTTP error text:", text);
+      const detail =
+        typeof text === "string" && text.length
+          ? text.slice(0, 180).replace(/[\r\n\t]/g, " ")
+          : "";
+      current.reject(
+        error(
+          detail
+            ? `NATIVE_GENERATE_HTTP_FAILED: ${detail}`
+            : "NATIVE_GENERATE_HTTP_FAILED",
+          true,
+        ),
+      );
+      return;
+    }
+    try {
+      current.resolve({
+        ok: true,
+        ...protocol.videoResult(text),
+        engine: "create-ui",
+      });
+    } catch {
+      const fallbackUrl = await until(resultVideoUrl, "NATIVE_RESULT_NOT_FOUND_CHECK_VIDS", 90_000).catch(() => "");
+      if (fallbackUrl && fallbackUrl.startsWith("https://")) {
+        current.resolve({
+          ok: true,
+          url: fallbackUrl,
+          width: 720,
+          height: 1280,
+          engine: "create-ui",
+        });
+      } else {
+        current.reject(error("NATIVE_RESULT_NOT_FOUND_CHECK_VIDS", true));
+      }
+    }
   }
-  function uploaded(text, ok) {if (upload && ok) {try {upload.resolve(protocol.uploadHandle(text));} catch {upload.reject(error('NATIVE_UPLOAD_RESPONSE_INVALID'));}}}
+  function uploaded(text, ok) {
+    if (upload && ok) {
+      try {
+        upload.resolve(protocol.uploadHandle(text));
+      } catch {
+        upload.reject(error("NATIVE_UPLOAD_RESPONSE_INVALID"));
+      }
+    }
+  }
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async function (input, init) {
-    const url = input instanceof Request ? input.url : String(input), method = init?.method || (input instanceof Request ? input.method : 'GET');
+    const url = input instanceof Request ? input.url : String(input),
+      method =
+        init?.method || (input instanceof Request ? input.method : "GET");
     let current = null;
-    if (endpoint(url) && method.toUpperCase() === 'POST' && armed) {
-      const body = typeof init?.body === 'string' ? init.body : input instanceof Request ? await input.clone().text() : '';
+    if (endpoint(url) && method.toUpperCase() === "POST" && armed) {
+      const body =
+        typeof init?.body === "string"
+          ? init.body
+          : input instanceof Request
+            ? await input.clone().text()
+            : "";
       current = guard(body);
     }
     let response;
-    try {response = await nativeFetch(input, init);} catch (cause) {current?.reject(error('NATIVE_GENERATE_NETWORK_ERROR', true)); throw cause;}
-    if (current || isUpload(url, method)) void response.clone().text().then(text => {if (current) result(current, text, response.ok); else uploaded(text, response.ok);}).catch(() => current?.reject(error('NATIVE_RESULT_READ_FAILED', true)));
+    try {
+      response = await nativeFetch(input, init);
+    } catch (cause) {
+      current?.reject(error("NATIVE_GENERATE_NETWORK_ERROR", true));
+      throw cause;
+    }
+    if (current || isUpload(url, method))
+      void response
+        .clone()
+        .text()
+        .then((text) => {
+          if (current) result(current, text, response.ok);
+          else uploaded(text, response.ok);
+        })
+        .catch(() => current?.reject(error("NATIVE_RESULT_READ_FAILED", true)));
     return response;
   };
-  const xhrOpen = XMLHttpRequest.prototype.open, xhrSend = XMLHttpRequest.prototype.send, xhrState = new WeakMap();
-  XMLHttpRequest.prototype.open = function (method, url, ...rest) {xhrState.set(this, {method: String(method), url: String(url)}); return xhrOpen.call(this, method, url, ...rest);};
+  const xhrOpen = XMLHttpRequest.prototype.open,
+    xhrSend = XMLHttpRequest.prototype.send,
+    xhrState = new WeakMap();
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    xhrState.set(this, { method: String(method), url: String(url) });
+    return xhrOpen.call(this, method, url, ...rest);
+  };
   XMLHttpRequest.prototype.send = function (body) {
-    const state = xhrState.get(this); let current = null;
-    if (state && endpoint(state.url) && state.method.toUpperCase() === 'POST' && armed) current = guard(body);
-    if (state && (current || isUpload(state.url, state.method))) this.addEventListener('loadend', async () => {
-      try {const text = this.responseType === 'json' ? JSON.stringify(this.response) : this.responseType === 'blob' ? await this.response.text() : this.responseType === 'arraybuffer' ? new TextDecoder().decode(this.response) : this.responseText;
-        if (current) result(current, text, this.status >= 200 && this.status < 300); else uploaded(text, this.status >= 200 && this.status < 300);
-      } catch {current?.reject(error('NATIVE_RESULT_READ_FAILED', true));}
-    }, {once: true});
+    const state = xhrState.get(this);
+    let current = null;
+    if (
+      state &&
+      endpoint(state.url) &&
+      state.method.toUpperCase() === "POST" &&
+      armed
+    )
+      current = guard(body);
+    if (state && (current || isUpload(state.url, state.method)))
+      this.addEventListener(
+        "loadend",
+        async () => {
+          try {
+            const text =
+              this.responseType === "json"
+                ? JSON.stringify(this.response)
+                : this.responseType === "blob"
+                  ? await this.response.text()
+                  : this.responseType === "arraybuffer"
+                    ? new TextDecoder().decode(this.response)
+                    : this.responseText;
+            if (current)
+              result(current, text, this.status >= 200 && this.status < 300);
+            else uploaded(text, this.status >= 200 && this.status < 300);
+          } catch {
+            current?.reject(error("NATIVE_RESULT_READ_FAILED", true));
+          }
+        },
+        { once: true },
+      );
     return xhrSend.call(this, body);
   };
-  async function fingerprint(job) {const data = new TextEncoder().encode(`${job.image}\0${job.prompt}`); return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');}
+  async function fingerprint(job) {
+    const data = new TextEncoder().encode(
+      `${JSON.stringify(job.images || [job.image])}\0${job.prompt}`,
+    );
+    return [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))]
+      .map((x) => x.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  function findFileInput() {
+    if (lastCreatedFileInput) return lastCreatedFileInput;
+    const inDoc = [...document.querySelectorAll('input[type="file"]')].find(
+      (el) =>
+        !el.accept ||
+        /image/i.test(el.accept) ||
+        /\.(png|jpe?g|webp)/i.test(el.accept),
+    );
+    if (inDoc) return inDoc;
+    for (const iframe of document.querySelectorAll("iframe")) {
+      try {
+        const inFrame =
+          iframe.contentDocument?.querySelector('input[type="file"]');
+        if (inFrame) return inFrame;
+      } catch {}
+    }
+    return null;
+  }
+  function findAddButton() {
+    const list = controls();
+    const exact = list.find((el) =>
+      /^(?:Add avatar or ingredients|Ingredients|Add|Add image|\+ Add|\+Add|Add ingredient|Add an ingredient|Upload)$/i.test(
+        label(el),
+      ),
+    );
+    if (exact) return exact;
+    const partial = list.find(
+      (el) =>
+        /\b(?:Ingredients|Add avatar|Add ingredient|Add)\b/i.test(label(el)) &&
+        !/address|comment/i.test(label(el)),
+    );
+    if (partial) return partial;
+    return list.find((el) => label(el) === "+");
+  }
+  function findGenerateButton() {
+    const list = controls();
+    const exact = list.find((el) =>
+      /^(?:Generate|Generate video|Generate video clip|Create video|Submit|Send)$/i.test(
+        label(el),
+      ),
+    );
+    if (exact) return exact;
+    const aria = list.find(
+      (el) =>
+        el.getAttribute("aria-label") &&
+        /\bgenerate\b/i.test(el.getAttribute("aria-label")),
+    );
+    if (aria) return aria;
+    return list.find(
+      (el) =>
+        el.tagName === "BUTTON" &&
+        !el.disabled &&
+        el.getAttribute("aria-disabled") !== "true" &&
+        !/clear/i.test(label(el)) &&
+        (label(el) === "↑" ||
+          label(el) === "" ||
+          /\bgenerate\b/i.test(label(el))),
+    );
+  }
   async function prepare(job) {
-    if (!job || typeof job.prompt !== 'string' || !job.prompt.trim() || job.prompt.length > 4000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(job.image || '') || job.image.length > 7 * 1024 * 1024) throw error('NATIVE_INVALID_INPUT');
-    job = {...job, prompt: normalizedPrompt(job.prompt)};
+    const images = Array.isArray(job?.images) ? job.images : [job?.image];
+    if (
+      !job ||
+      typeof job.prompt !== "string" ||
+      !job.prompt.trim() ||
+      job.prompt.length > 4000 ||
+      ![1, 3].includes(images.length) ||
+      images.some(
+        (image) =>
+          !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(
+            image || "",
+          ) || image.length > 7 * 1024 * 1024,
+      )
+    )
+      throw error("NATIVE_INVALID_INPUT");
+    job = { ...job, images, prompt: normalizedPrompt(job.prompt) };
     const key = await fingerprint(job);
     await configure();
-    if (prepared?.key === key && promptText(promptField() || {}) === job.prompt.trim()) return;
+    if (
+      prepared?.key === key &&
+      promptText(promptField() || {}) === job.prompt.trim()
+    )
+      return;
     prepared = null;
     for (let n = 0; n < 8; n++) {
-      const remove = controls().find(el => /^(Remove (?:image|ingredient|reference image)(?: \d+)?|Remove ingredient image)$/i.test(label(el)));
-      if (!remove) break; press(remove); await pause(150);
+      const remove = controls().find(
+        (el) =>
+          /^Remove\s+(?:image|ingredient|reference|@?image|\d+)/i.test(
+            label(el),
+          ) ||
+          (label(el) === "Remove" &&
+            !el.closest('[role="dialog"], [role="menu"]')),
+      );
+      if (!remove) break;
+      press(remove);
+      await pause(150);
     }
-    let input = [...document.querySelectorAll('input[type="file"]')].find(el => /image\/(png|jpeg)/.test(el.accept || ''));
-    if (!input) {click(/^Ingredients$/); input = await until(() => [...document.querySelectorAll('input[type="file"]')].find(el => /image\/(png|jpeg)/.test(el.accept || '')), 'NATIVE_IMAGE_INPUT_MISSING');}
-    const binary = atob(job.image.slice(job.image.indexOf(',') + 1)), mime = job.image.slice(5, job.image.indexOf(';'));
-    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-    if (bytes.length > 5 * 1024 * 1024) throw error('NATIVE_IMAGE_TOO_LARGE');
-    let file = new File([bytes], 'product-reference.' + (mime === 'image/png' ? 'png' : 'jpg'), {type: mime});
-    if (mime === 'image/webp') {
-      const bitmap = await createImageBitmap(file);
-      try {const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height; canvas.getContext('2d').drawImage(bitmap, 0, 0); const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')); if (!png || png.size > 5 * 1024 * 1024) throw error('NATIVE_IMAGE_TOO_LARGE'); file = new File([png], 'product-reference.png', {type: 'image/png'});} finally {bitmap.close();}
+    const handles = [];
+    for (let imageIndex = 0; imageIndex < job.images.length; imageIndex++) {
+      let input = findFileInput();
+      if (!input) {
+        const addBtn = findAddButton();
+        if (addBtn) {
+          press(addBtn);
+          await pause(350);
+          const uploadItem = controls().find(
+            (el) =>
+              /^(?:Upload from computer|Upload image|Upload|From computer|Tải lên từ máy tính)$/i.test(
+                label(el),
+              ) ||
+              /\b(?:Upload from computer|From computer)\b/i.test(
+                elementText(el),
+              ),
+          );
+          if (uploadItem) {
+            press(uploadItem);
+            await pause(200);
+          }
+        }
+        input = await until(findFileInput, "NATIVE_IMAGE_INPUT_MISSING");
+      }
+      const image = job.images[imageIndex],
+        binary = atob(image.slice(image.indexOf(",") + 1)),
+        mime = image.slice(5, image.indexOf(";"));
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      if (bytes.length > 5 * 1024 * 1024) throw error("NATIVE_IMAGE_TOO_LARGE");
+      let file = new File(
+        [bytes],
+        `ingredient-${imageIndex + 1}.` +
+          (mime === "image/png" ? "png" : "jpg"),
+        { type: mime },
+      );
+      if (mime === "image/webp") {
+        const bitmap = await createImageBitmap(file);
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          canvas.getContext("2d").drawImage(bitmap, 0, 0);
+          const png = await new Promise((resolve) =>
+            canvas.toBlob(resolve, "image/png"),
+          );
+          if (!png || png.size > 5 * 1024 * 1024)
+            throw error("NATIVE_IMAGE_TOO_LARGE");
+          file = new File([png], `ingredient-${imageIndex + 1}.png`, {
+            type: "image/png",
+          });
+        } finally {
+          bitmap.close();
+        }
+      }
+      let timer;
+      const uploadedHandle = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(error("NATIVE_UPLOAD_TIMEOUT")), 90000);
+        upload = { resolve, reject };
+      });
+      try {
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        handles.push(await uploadedHandle);
+      } finally {
+        clearTimeout(timer);
+        upload = null;
+        lastCreatedFileInput = null;
+      }
     }
-    let timer;
-    const uploadedHandle = new Promise((resolve, reject) => {timer = setTimeout(() => reject(error('NATIVE_UPLOAD_TIMEOUT')), 90000); upload = {resolve, reject};});
-    try {
-      const transfer = new DataTransfer(); transfer.items.add(file);
-      input.files = transfer.files; input.dispatchEvent(new Event('change', {bubbles: true}));
-      const handle = await uploadedHandle;
-      await fillPrompt(job.prompt.trim());
-      await until(() => controls().some(el => label(el) === 'Generate' && !el.disabled && el.getAttribute('aria-disabled') !== 'true'), 'NATIVE_GENERATE_NOT_READY', 20000);
-      if (config().mode !== 'create' || !config().portrait || !config().eightSeconds) throw error('NATIVE_SETTINGS_CHANGED');
-      prepared = {key, handle, prompt: job.prompt.trim()};
-    } finally {clearTimeout(timer); upload = null;}
+    // Vids can silently reset the aspect ratio to Landscape when an image is
+    // attached as an ingredient. Re-apply and verify the requested settings
+    // after all uploads, so Generate can never leave with the wrong ratio.
+    if (!config().portrait || !config().eightSeconds) await configure();
+    await fillPrompt(job.prompt.trim());
+    await until(
+      () => {
+        const btn = findGenerateButton();
+        return (
+          btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true"
+        );
+      },
+      "NATIVE_GENERATE_NOT_READY",
+      25000,
+    );
+    if (
+      config().mode !== "create" ||
+      !config().portrait ||
+      !config().eightSeconds
+    )
+      throw error("NATIVE_SETTINGS_CHANGED");
+    prepared = { key, handles, prompt: job.prompt.trim() };
   }
   async function generate(job) {
-    if (job?.confirmGeneration !== true || !/^[a-f0-9-]{36}$/.test(job.id || '')) throw error('NATIVE_CONFIRM_GENERATION_REQUIRED');
-    if (submitted.has(job.id)) throw error('NATIVE_ALREADY_SUBMITTED_CHECK_VIDS', true);
+    if (
+      job?.confirmGeneration !== true ||
+      !/^[a-f0-9-]{36}$/.test(job.id || "")
+    )
+      throw error("NATIVE_CONFIRM_GENERATION_REQUIRED");
+    if (submitted.has(job.id))
+      throw error("NATIVE_ALREADY_SUBMITTED_CHECK_VIDS", true);
     await prepare(job);
-    let timer, started, clicked = false;
+    let timer,
+      started,
+      clicked = false;
     const pending = new Promise((resolve, reject) => {
-      armed = {id: job.id, prompt: prepared.prompt, handle: prepared.handle, requestSeen: false, resolve, reject};
-      timer = setTimeout(() => reject(error('NATIVE_GENERATE_TIMEOUT_CHECK_VIDS', clicked)), 12 * 60_000);
-      started = setTimeout(() => {if (!armed?.requestSeen) reject(error('NATIVE_GENERATE_START_TIMEOUT', clicked));}, 15000);
+      armed = {
+        id: job.id,
+        prompt: prepared.prompt,
+        handles: prepared.handles,
+        requestSeen: false,
+        resolve,
+        reject,
+      };
+      timer = setTimeout(
+        () => reject(error("NATIVE_GENERATE_TIMEOUT_CHECK_VIDS", clicked)),
+        12 * 60_000,
+      );
+      started = setTimeout(() => {
+        if (!armed?.requestSeen)
+          reject(error("NATIVE_GENERATE_START_TIMEOUT", clicked));
+      }, 15000);
     });
-    try {clicked = true; click(/^Generate$/); return await pending;}
-    finally {clearTimeout(timer); clearTimeout(started); armed = null; prepared = null;}
-  }
-  const api = Object.freeze({build: BUILD, dispose: () => {window.fetch = nativeFetch; XMLHttpRequest.prototype.open = xhrOpen; XMLHttpRequest.prototype.send = xhrSend;}, status: () => ({version: 1, ready: location.origin === 'https://docs.google.com' && location.pathname.startsWith('/videos/d/') && controls().some(el => /^Create$|^Generate an AI video clip$/.test(label(el))) && !busy, busy}), run: async (action, job) => {
-    if (location.origin !== 'https://docs.google.com' || !location.pathname.startsWith('/videos/d/')) return {ok: false, code: 'VIDS_PAGE_REQUIRED', uncertain: false};
-    if (action === 'inspect') return inspect();
-    if (busy) return {ok: false, code: 'NATIVE_UI_BUSY', uncertain: false};
-    busy = true;
     try {
-      if (action === 'select-create') await selectCreate();
-      else if (action === 'open-settings') await openSettings();
-      else if (action === 'prepare-create') await prepare(job);
-      else if (action === 'generate-create') return await generate(job);
-      else return {ok: false, code: 'UI_ACTION_UNSUPPORTED', uncertain: false};
-      return inspect();
-    } catch (cause) {busy = false; return {...inspect(), ok: false, code: /^[A-Z_]{1,70}$/.test(cause.message) ? cause.message : 'NATIVE_UI_FAILED', uncertain: cause.uncertain === true};}
-    finally {busy = false;}
-  }});
-  Object.defineProperty(window, '__affVidsCreateUIV1', {value: api, configurable: true});
+      clicked = true;
+      const genBtn = findGenerateButton();
+      if (!genBtn) throw error("NATIVE_GENERATE_CONTROL_NOT_FOUND");
+      press(genBtn);
+      return await pending;
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(started);
+      armed = null;
+      prepared = null;
+    }
+  }
+  const api = Object.freeze({
+    build: BUILD,
+    dispose: () => {
+      window.fetch = nativeFetch;
+      XMLHttpRequest.prototype.open = xhrOpen;
+      XMLHttpRequest.prototype.send = xhrSend;
+      HTMLInputElement.prototype.click = origInputClick;
+    },
+    status: () => ({
+      version: 1,
+      build: BUILD,
+      ready:
+        location.origin === "https://docs.google.com" &&
+        location.pathname.startsWith("/videos/d/") &&
+        controls().some((el) =>
+          /^Create$|^Generate an AI video clip$/.test(label(el)),
+        ) &&
+        !busy,
+      busy,
+    }),
+    run: async (action, job) => {
+      if (
+        location.origin !== "https://docs.google.com" ||
+        !location.pathname.startsWith("/videos/d/")
+      )
+        return { ok: false, code: "VIDS_PAGE_REQUIRED", uncertain: false };
+      if (action === "inspect") return inspect();
+      if (busy) return { ok: false, code: "NATIVE_UI_BUSY", uncertain: false };
+      busy = true;
+      try {
+        if (action === "select-create") await selectCreate();
+        else if (action === "open-settings") await openSettings();
+        else if (action === "prepare-create") await prepare(job);
+        else if (action === "generate-create") return await generate(job);
+        else
+          return { ok: false, code: "UI_ACTION_UNSUPPORTED", uncertain: false };
+        return inspect();
+      } catch (cause) {
+        busy = false;
+        const rawCode = String(cause?.message || "");
+        const cleanCode = rawCode.startsWith("NATIVE_")
+          ? rawCode.split(":")[0]
+          : "NATIVE_UI_FAILED";
+        return {
+          ...inspect(),
+          ok: false,
+          code: /^[A-Z0-9_]{1,70}$/.test(cleanCode)
+            ? cleanCode
+            : "NATIVE_UI_FAILED",
+          detail: rawCode.slice(0, 180),
+          uncertain: cause?.uncertain === true,
+        };
+      } finally {
+        busy = false;
+      }
+    },
+  });
+  Object.defineProperty(window, "__affVidsCreateUIV1", {
+    value: api,
+    configurable: true,
+  });
 })();

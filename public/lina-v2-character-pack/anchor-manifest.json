@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "pack_version": "2.1.0",
+  "anchors": {
+    "face-front-neutral.jpg": {
+      "role": "identity",
+      "view": "front",
+      "resolution": [1024, 1536],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "57fca6704550a30e"
+    },
+    "face-3q.jpg": {
+      "role": "identity",
+      "view": "three_quarter_left",
+      "resolution": [1024, 1536],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "3d8619867758a6c8"
+    },
+    "face-profile.jpg": {
+      "role": "identity_support",
+      "view": "profile_left",
+      "resolution": [1024, 1536],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "c1fbb829215ae1c7"
+    },
+    "body-front.jpg": {
+      "role": "pose",
+      "view": "full_body_front",
+      "resolution": [1080, 1920],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "67d5777400ec6c07"
+    },
+    "body-3q-left.jpg": {
+      "role": "pose",
+      "view": "full_body_three_quarter_left",
+      "resolution": [1080, 1920],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "f1cdbf00a6234259"
+    },
+    "body-side-left.jpg": {
+      "role": "pose",
+      "view": "full_body_profile_left",
+      "resolution": [1080, 1920],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "cc374a74276d00d9"
+    },
+    "body-back.jpg": {
+      "role": "pose",
+      "view": "full_body_back",
+      "resolution": [1080, 1920],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "b10b3d8ba1c0789a"
+    },
+    "hand-natural.jpg": {
+      "role": "geometry",
+      "view": "back_of_hand",
+      "resolution": [1024, 1536],
+      "source_type": "standalone_generated_image",
+      "cropped_from_bible": false,
+      "sha256_16": "618eaa8a6a059a9e"
+    }
+  }
+}

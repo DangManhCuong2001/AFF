@@ -226,29 +226,47 @@ export class VipeeTTSProvider implements TTSProvider {
       const ffmpeg = getFfmpegBinaryPath()
 
       // Use one explicitly selected provider for every segment.
-      for (let idx = 0; idx < plan.segments.length; idx++) {
-        const seg = plan.segments[idx]
-        const rawSegPath = path.join(tempDir, `raw_seg_${idx}.mp3`)
-        const cleanText = sanitizeTextForTTS(seg.ttsScript || seg.text)
-        let success = false
-
-        if (provider === 'google') {
-          success = await this.synthesizeGoogleTTS(cleanText, rawSegPath)
-        } else if (provider === 'vibi' || provider === 'vibi-capcut') {
-          success = await this.synthesizeVibi(cleanText, rawSegPath, provider === 'vibi-capcut' ? 'capcut' : undefined)
-        } else {
-          if (!process.env.ELEVENLABS_API_KEY?.trim()) {
-            throw new Error('Chưa cấu hình ELEVENLABS_API_KEY')
+      // Vibi / Vibi CapCut is async job-based (~10s/segment), so run up to 3 in parallel
+      // to stay well within Vercel's 60s route timeout while preserving segment order.
+      if (provider === 'vibi' || provider === 'vibi-capcut') {
+        const concurrency = 3
+        let cursor = 0
+        const workers = Array.from({ length: Math.min(concurrency, plan.segments.length) }, async () => {
+          while (cursor < plan.segments.length) {
+            const idx = cursor++
+            const seg = plan.segments[idx]
+            const rawSegPath = path.join(tempDir, `raw_seg_${idx}.mp3`)
+            const cleanText = sanitizeTextForTTS(seg.ttsScript || seg.text)
+            const success = await this.synthesizeVibi(cleanText, rawSegPath, provider === 'vibi-capcut' ? 'capcut' : undefined)
+            if (!success) {
+              throw new Error(`Không thể tạo giọng ${voiceProviderLabel(provider)} cho cảnh ${idx + 1}. Vui lòng thử lại.`)
+            }
           }
-          success = await this.synthesizeElevenLabs(cleanText, rawSegPath, plan.voicePreset)
-        }
-        if (!success) {
-          throw new Error(`Không thể tạo giọng ${voiceProviderLabel(provider)} cho cảnh ${idx + 1}. Vui lòng thử lại.`)
-        }
+        })
+        await Promise.all(workers)
+      } else {
+        for (let idx = 0; idx < plan.segments.length; idx++) {
+          const seg = plan.segments[idx]
+          const rawSegPath = path.join(tempDir, `raw_seg_${idx}.mp3`)
+          const cleanText = sanitizeTextForTTS(seg.ttsScript || seg.text)
+          let success = false
 
-        // Pacing delay between segments to prevent socket rate limits
-        if (idx < plan.segments.length - 1) {
-          await new Promise((r) => setTimeout(r, 200))
+          if (provider === 'google') {
+            success = await this.synthesizeGoogleTTS(cleanText, rawSegPath)
+          } else {
+            if (!process.env.ELEVENLABS_API_KEY?.trim()) {
+              throw new Error('Chưa cấu hình ELEVENLABS_API_KEY')
+            }
+            success = await this.synthesizeElevenLabs(cleanText, rawSegPath, plan.voicePreset)
+          }
+          if (!success) {
+            throw new Error(`Không thể tạo giọng ${voiceProviderLabel(provider)} cho cảnh ${idx + 1}. Vui lòng thử lại.`)
+          }
+
+          // Pacing delay between segments to prevent socket rate limits
+          if (idx < plan.segments.length - 1) {
+            await new Promise((r) => setTimeout(r, 200))
+          }
         }
       }
 

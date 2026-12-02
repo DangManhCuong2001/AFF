@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "id": "lina_v2",
+  "version": "2.1.0",
+  "name": "Lina",
+  "status": "production_candidate",
+  "purpose": "Primary AI host for women's fashion and accessories affiliate content",
+  "canonical_identity": [
+    "anchors/face-front-neutral.jpg",
+    "anchors/face-3q.jpg"
+  ],
+  "identity": {
+    "age_presentation": "adult, 22-24",
+    "skin_tone": "natural fair",
+    "face_shape": "soft oval",
+    "hair": {
+      "color": "dark brown",
+      "baseline_length": "below shoulders",
+      "texture": "soft waves",
+      "part": "center"
+    },
+    "body_type": "balanced, slim, realistic adult feminine proportions",
+    "makeup": "light natural clean makeup",
+    "nails": "short natural nails"
+  },
+  "base_outfit": {
+    "top": "fitted cream ribbed tank top",
+    "bottom": "fitted black shorts with white edge piping",
+    "logo": false
+  },
+  "reference_roles": {
+    "identity": "Defines facial identity. Identity references override faces visible in pose references.",
+    "pose": "Defines framing, pose and approximate body proportions only.",
+    "geometry": "Defines local hand geometry only and is not proof of personal identity."
+  },
+  "anchor_policy": {
+    "full_body_front": {
+      "identity": ["anchors/face-front-neutral.jpg"],
+      "pose": ["anchors/body-front.jpg"],
+      "required_seller_view": "front"
+    },
+    "full_body_3q_left": {
+      "identity": ["anchors/face-3q.jpg"],
+      "pose": ["anchors/body-3q-left.jpg"],
+      "required_seller_view": "three_quarter"
+    },
+    "side_left": {
+      "identity": ["anchors/face-profile.jpg"],
+      "pose": ["anchors/body-side-left.jpg"],
+      "required_seller_view": "side"
+    },
+    "back": {
+      "identity": [],
+      "pose": ["anchors/body-back.jpg"],
+      "required_seller_view": "back",
+      "face_visibility": "hidden"
+    },
+    "half_body_front": {
+      "identity": ["anchors/face-front-neutral.jpg"],
+      "pose": ["anchors/body-front.jpg"],
+      "required_seller_view": "front"
+    },
+    "face_detail": {
+      "identity": ["anchors/face-front-neutral.jpg"],
+      "pose": [],
+      "required_seller_view": "detail"
+    },
+    "hand_detail": {
+      "identity": [],
+      "geometry": ["anchors/hand-natural.jpg"],
+      "required_seller_view": "detail"
+    }
+  },
+  "supported_product_kinds": [
+    "apparel",
+    "bag",
+    "jewelry",
+    "watch",
+    "eyewear",
+    "shoes",
+    "hair_accessory"
+  ],
+  "unsupported_reference_angles": ["three_quarter_right", "side_right"],
+  "production_rule": "Generate only a product view supported by seller evidence. If person identity and product fidelity cannot both be preserved, fail the generation for review instead of returning a plausible substitute.",
+  "anchor_resolutions": {
+    "full_body": "1080x1920",
+    "face_or_detail": "1024x1536"
+  }
+}

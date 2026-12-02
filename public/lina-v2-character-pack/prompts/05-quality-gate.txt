@@ -1,0 +1,33 @@
+LINA V2.1 — OUTPUT QUALITY GATE
+
+Reject the image or video when any required check fails or cannot be seen clearly.
+
+IDENTITY
+- same face geometry as the angle-matched canonical identity reference
+- same skin-tone family, hair colour and adult presentation
+- stable body proportions across the full clip
+- no face visible in a back shot
+
+PRODUCT
+- requested product kind and count are correct
+- silhouette, colour, construction, trim, hardware and visible markings match seller evidence
+- no unsupported side, back, interior or attachment is revealed
+- no extra product, gift or styling accessory is present
+
+CONTACT AND ANATOMY
+- hands, fingers, ears, hair, straps, frames and jewelry do not merge or intersect
+- paired items remain a coherent left/right pair
+- bags, watches, eyewear, jewelry and hair accessories sit at a physically plausible attachment point
+
+FRAME
+- complete selling detail is visible and not cropped or hidden
+- no invented text, logo, caption, watermark or UI
+- colour remains stable under neutral light
+
+VIDEO CONTINUITY
+- one continuous action with no cut, teleportation or artificial zoom
+- identity and product geometry remain stable in every sampled frame
+- final pose is held and readable for at least 1.5 seconds
+
+PASS RULE
+Pass only when every applicable check is clearly satisfied. Attractive but uncertain output is REVIEW, not PASS. Any visible identity, product, count, anatomy or unsupported-view error is REJECT.

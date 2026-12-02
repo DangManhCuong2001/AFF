@@ -38,6 +38,11 @@ test('Buying priorities vary by category and never turn absent criteria into pro
   }
   const sparse = planAdaptiveVideo({...product, category: 'fashion', features: ['Màu đen']})
   assert.doesNotMatch(sparse.creativePlan.story, /cotton|linen|co giãn|thoáng|size S/i)
+  const legacyAccessories = planAdaptiveVideo({...product, category: 'accessories', name: 'Túi xách nữ', features: ['Chất liệu da PU', 'Màu nâu']})
+  assert.equal(legacyAccessories.contentPlan.buyingProfile?.id, 'fashion')
+  assert.equal(legacyAccessories.contentPlan.buyingProfile?.label, 'Thời trang & Phụ kiện nữ')
+  const detectedAccessories = planAdaptiveVideo({...product, category: 'home', name: 'Kẹp tóc nữ', features: ['Màu bạc']})
+  assert.equal(detectedAccessories.contentPlan.buyingProfile?.id, 'fashion')
   const defaultCategory = planAdaptiveVideo({...product, category: 'home', name: 'Tai nghe USB-C', features: ['Màu đen', 'Kết nối USB-C']})
   assert.equal(defaultCategory.contentPlan.buyingProfile?.id, 'tech')
   assert.equal(defaultCategory.contentPlan.primaryBuyingReason, 'Kết nối USB-C')

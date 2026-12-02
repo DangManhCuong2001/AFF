@@ -1,0 +1,24 @@
+LINA V2.1 — EVIDENCE-BOUND IMAGE TEMPLATE
+
+REQUIRED INPUTS
+- product_kind: apparel | bag | jewelry | watch | eyewear | shoes | hair_accessory
+- shot: full_body_front | full_body_3q_left | side_left | back | half_body_front | face_detail | hand_detail
+- seller_views: front | three_quarter | side | back | detail | pair
+- angle-matched Lina references selected by character-spec.json
+- seller product reference matching the requested view
+
+PRECONDITION
+Do not generate when seller_views does not contain the view required by the requested shot. Shoes also require pair evidence before showing two shoes.
+
+PROMPT CONTRACT
+Create one photorealistic vertical 9:16 fashion-commerce image of Lina wearing or using the supplied product.
+
+Embed the complete applicable identity and product-kind rules in the same model request. Do not merely refer to another prompt file.
+
+Use a natural relaxed pose, realistic perspective, colour-accurate soft light and either a clean neutral studio or restrained believable lifestyle background. Keep the complete product and its selling detail readable. Do not add styling accessories, props, text, watermark, captions or branding.
+
+For a back shot, keep Lina's face fully hidden and use body-back.jpg only. For a hand detail, treat hand-natural.jpg as geometry guidance only.
+
+If the requested result needs an unsupported product surface, product count, Lina angle or body-part anchor, fail the generation for review.
+
+The executable implementation of this template is src/engines/fashion/lina-v2.ts.

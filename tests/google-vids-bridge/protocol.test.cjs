@@ -35,6 +35,15 @@ test('fail closed on schema changes or multiple image references', () => {
   assert.throws(() => protocol.inspectTemplate(changed), /SINGLE_IMAGE/);
   assert.throws(() => protocol.buildPayload(template(), '', 'new-image-handle-xxxxxxxx'), /INVALID_PROMPT/);
 });
+test('fashion ingredient inspection accepts an exact bounded image count without weakening the Home template', () => {
+  const value = template();
+  value[2][25].push(structuredClone(value[2][25][0]), structuredClone(value[2][25][0]));
+  const inspected = protocol.inspectIngredientsTemplate(value, 3);
+  assert.equal(inspected.imagePaths.length, 3);
+  assert.throws(() => protocol.inspectIngredientsTemplate(value, 2), /INGREDIENT_TEMPLATE_MISMATCH/);
+  assert.throws(() => protocol.inspectIngredientsTemplate(value, 8), /INVALID_INGREDIENT_COUNT/);
+  assert.throws(() => protocol.inspectTemplate(value), /SINGLE_IMAGE/);
+});
 test('parse Google anti-XSSI JSON, reject malformed upload output', () => {
   assert.equal(protocol.uploadHandle(')]}\'\n["uploaded-image-handle-xxxxxxxx"]'), 'uploaded-image-handle-xxxxxxxx');
   assert.throws(() => protocol.uploadHandle('["a", "b"]'), /INVALID_UPLOAD_RESPONSE/);

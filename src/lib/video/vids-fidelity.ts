@@ -25,4 +25,4 @@ export function parseVidsFidelityReport(value: unknown): VidsFidelityReport {
   if (report.physics === 'plausible-in-samples' && (report.observedEntry === 'unclear' || !report.entryEvidence)) report.physics = 'unclear'
   return report
 }
-export const canApproveVidsClip = (report?: VidsFidelityReport): boolean => report?.verdict === 'no-obvious-mismatch' && report.physics === 'plausible-in-samples'
+export const canApproveVidsClip = (report?: VidsFidelityReport): boolean => report?.verdict === 'no-obvious-mismatch' && report.physics === 'plausible-in-samples' && report.motion === 'meaningful'

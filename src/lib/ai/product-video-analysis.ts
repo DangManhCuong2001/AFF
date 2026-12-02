@@ -4,6 +4,7 @@ import type {AIAnalysisAttempt, AIAnalysisFailure, ContentAngle} from '@/engines
 import {extractProductFacts} from '@/engines/planning/product-facts'
 import {isProductImage, planAdaptiveVideo} from '@/engines/planning/AdaptiveVideoPlanner'
 import {analyzeProductWithGemini, readImageInsights, type AnalysisImage} from './gemini'
+import {fetchGeminiWithRetry} from './gemini-retry'
 import type {DurationMode, VideoDurationSelection} from '@/engines/planning/duration'
 import type {ImageInsight} from '@/engines/planning/types'
 import {hasPurposefulVidsAction, planProductInteraction} from '@/lib/video/vids-interaction'
@@ -73,8 +74,10 @@ Chỉ trả JSON theo schema.`
         const [, mimeType, data] = image.dataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/)!
         parts.push({text: `assetId=${image.assetId}`}, {inlineData: {mimeType, data}})
       }
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-        method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': apiKey}, signal: AbortSignal.timeout(25000),
+      const {response, model: usedModel} = await fetchGeminiWithRetry({
+        apiKey,
+        deadline,
+        timeoutMs: 25_000,
         body: JSON.stringify({contents: [{role: 'user', parts}], generationConfig: {temperature: 0.2, maxOutputTokens: 6144, responseFormat: {text: {mimeType: 'APPLICATION_JSON', schema: {
           type: 'object', properties: {images: {type: 'array', minItems: batch.length, maxItems: batch.length, items: {
             type: 'object', properties: {
@@ -84,6 +87,7 @@ Chỉ trả JSON theo schema.`
           }}}, required: ['images'], additionalProperties: false,
         }}}}}),
       })
+      attempt.model = usedModel
       attempt.httpStatus = response.status
       if (!response.ok) {
         const reason = response.status === 429 ? 'quota' : [401, 403].includes(response.status) ? 'auth' : response.status === 400 ? 'request' : 'service'

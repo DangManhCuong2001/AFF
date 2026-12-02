@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test:planning": "node scripts/test-planning.cjs",
+    "test:fashion": "node scripts/test-planning.cjs tests/lina-v2-character-pack.test.ts tests/fashion-*.test.ts",
     "test:tiktok": "node scripts/test-planning.cjs tests/tiktok-posting.test.ts",
     "video:local": "node tools/local-video-stack.mjs",
     "vids:bridge": "node tools/google-vids-bridge/server.mjs",

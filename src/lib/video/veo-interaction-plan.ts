@@ -72,6 +72,23 @@ export interface InteractionPlanValidation {
   issues: string[]
 }
 
+const passiveShowcaseActions = new Set<InteractionPlan['action']>(['pick-up', 'touch'])
+const actionEvidence: Partial<Record<InteractionPlan['action'], RegExp>> = {
+  insert: /\b(?:insert(?:s|ed|ing)?|guide[sd]?|seat[sd]?|lower(?:s|ed|ing)?|drop(?:s|ped|ping)?)\b.{0,100}\b(?:into|inside|through|slot|opening|cradle)\b/iu,
+  place: /\b(?:place[sd]?|placing|lower(?:s|ed|ing)?|set(?:s|ting)?|rest(?:s|ed|ing)?)\b/iu,
+  press: /\b(?:press(?:es|ed)?|push(?:es|ed)?|tap(?:s|ped)?)\b/iu,
+  open: /\b(?:open[sd]?|lift[sd]?.{0,30}\blid\b|pull[sd]?.{0,40}\b(?:open|outward))\b/iu,
+  close: /\b(?:close[sd]?|shut[sd]?|lower[sd]?.{0,30}\blid\b)\b/iu,
+  attach: /\b(?:attach(?:es|ed)?|hang[sd]?|hook[sd]?|fasten[sd]?|lower[sd]?.{0,50}\bover\b)\b/iu,
+  remove: /\b(?:remove[sd]?|detach(?:es|ed)?|pull[sd]?.{0,40}\bout\b|lift[sd]?.{0,40}\b(?:off|out|upward)\b)\b/iu,
+  wipe: /\bwip(?:e|es|ed|ing)\b/iu,
+  scrub: /\bscrub(?:s|bed|bing)?\b/iu,
+  pour: /\bpour(?:s|ed|ing)?\b/iu,
+  dispense: /\b(?:dispens(?:e|es|ed|ing)|pump[sd]?|squeez(?:e|es|ed|ing).{0,40}\b(?:out|into|onto))\b/iu,
+  step: /\b(?:step[sd]?|foot.{0,30}press(?:es|ed)?)\b/iu,
+}
+const isPassiveProductMotion = (plan: InteractionPlan) => passiveShowcaseActions.has(plan.action) || (plan.action === 'rotate' && plan.productMovement !== 'fixed')
+
 export const interactionPlanJsonSchema = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -141,13 +158,29 @@ export function validateInteractionPlan(plan: InteractionPlan): InteractionPlanV
   return {valid: issues.length === 0, issues}
 }
 
+/** A commerce clip needs a visible use-case, not merely product motion.
+ * Keep this separate from schema/physics validation so an uncertain showcase
+ * can still be described internally, but can never consume Vids quota. */
+export function validateProductUseAction(plan: InteractionPlan, scores?: InteractionScores): InteractionPlanValidation {
+  const issues: string[] = []
+  if (plan.interactionMode !== 'functional-demo') issues.push('FUNCTIONAL_DEMO_REQUIRED')
+  if (isPassiveProductMotion(plan)) issues.push('PASSIVE_PRODUCT_MOTION')
+  const expectedAction = actionEvidence[plan.action]
+  if (expectedAction && !expectedAction.test(plan.primaryAction)) issues.push('PRIMARY_ACTION_MISMATCH')
+  if (plan.confidence < 0.75) issues.push('FUNCTION_UNCERTAIN')
+  if (plan.bodyPart === 'none') issues.push('HUMAN_INTERACTION_REQUIRED')
+  if (scores && (scores.clarity < 7 || scores.sellingValue < 7 || scores.veoReliability < 6)) issues.push('WEAK_PRODUCT_USE_VALUE')
+  return {valid: issues.length === 0, issues: [...new Set(issues)]}
+}
+
 /** Deterministic selection keeps a visually interesting but unreliable action from winning. */
 export function selectInteractionCandidate(candidates: InteractionCandidate[]): InteractionCandidate {
   if (candidates.length < 2 || candidates.length > 4) throw new Error('INVALID_INTERACTION_CANDIDATES')
   const valid = candidates.filter(candidate => validateInteractionPlan(candidate.plan).valid)
-  const sorted = [...(valid.length ? valid : candidates)].sort((a, b) => candidateTotal(b) - candidateTotal(a))
+  const functional = valid.filter(candidate => validateProductUseAction(candidate.plan, candidate.scores).valid)
+  const sorted = [...(functional.length ? functional : valid.length ? valid : candidates)].sort((a, b) => candidateTotal(b) - candidateTotal(a))
   const selected = sorted[0]
-  if (selected.plan.confidence >= 0.75 && validateInteractionPlan(selected.plan).valid) return selected
+  if (validateInteractionPlan(selected.plan).valid && validateProductUseAction(selected.plan, selected.scores).valid) return selected
   const fixed = selected.plan.productMovement === 'fixed'
   return {
     scores: {...selected.scores, sellingValue: Math.min(selected.scores.sellingValue, 5)},
@@ -273,14 +306,20 @@ export function buildVeoInteractionPrompt(plan: InteractionPlan, path?: VidsPhys
     ? `Retain the reference setting (${clean(plan.environment.setting)}); extend the background only as needed for the vertical frame.`
     : `Use ${clean(plan.environment.setting)} with a simple background.`
   const timing = inProgress
-    ? '0–0.5s: continue directly from the reference motion. 0.5–5.5s: continue the primary interaction. 5.5–8s: gradually settle into the payoff.'
-    : '0–1.5s: establish the reference scene. 1.5–5.5s: perform the primary interaction. 5.5–8s: settle into the payoff.'
+    ? '0–0.5s: continue directly from the reference motion. 0.5–6.2s: keep the primary interaction clearly moving, then complete it naturally. 6.2–8s: settle into the payoff.'
+    : '0–0.8s: establish the reference scene. 0.8–6.2s: perform and complete the primary interaction with clearly visible movement. 6.2–8s: settle into the payoff.'
   // Omit evaluation prose that re-explains the action or restarts a settled motion.
-  const payoff = /\b(?:demonstrates?|showcases?|highlights?|illustrates?)\b/iu.test(plan.payoffState) ? '' : clean(plan.payoffState)
+  const payoff = /\b(?:demonstrat(?:e|es|ed|ing)|showcas(?:e|es|ed|ing)|highlight(?:s|ed|ing)?|illustrat(?:e|es|ed|ing))\b/iu.test(plan.payoffState) ? '' : clean(plan.payoffState)
   const endText = uniqueSentences([polishVeoDirection(clean(plan.endState)), polishVeoDirection(payoff)])
   const withdraw = plan.withdrawalBehavior === 'withdraw' && !/\bwithdraw|out of frame|leaves?\b/iu.test(endText) ? 'The body part withdraws after the action.' : ''
-  const release = plan.releaseBehavior === 'release' && !/\brelease|lets? go\b/iu.test(`${plan.primaryAction} ${plan.contactBehavior} ${endText}`) ? 'Release only after the object is visibly supported.' : ''
-  const protectedNames = [...new Set([...(plan.criticalProtectedPart ? [plan.criticalProtectedPart] : []), ...plan.protectedParts])].slice(0, 2)
+  const releaseEvidence = `${plan.primaryAction} ${plan.microMotions.join(' ')} ${plan.contactBehavior} ${endText}`
+  const release = plan.releaseBehavior === 'release' && !/\b(?:releas(?:e|es|ed|ing)|lets? (?:it )?go|drop(?:s|ped|ping)?|letting (?:it )?drop)\b/iu.test(releaseEvidence) ? 'Release only after the object is visibly supported.' : ''
+  // protectedParts describes product geometry. Vision can occasionally return
+  // an actor body part here; emitting "do not detach fingers" is both
+  // nonsensical directing and can make an otherwise benign request invalid.
+  const protectedNames = [...new Set([...(plan.criticalProtectedPart ? [plan.criticalProtectedPart] : []), ...plan.protectedParts])]
+    .filter(name => !/\b(?:body|hand|finger|thumb|wrist|arm|foot|toe|leg)s?\b/iu.test(name))
+    .slice(0, 2)
   const protection = protectedNames.length ? `Do not move or detach ${protectedNames.map(clean).join(' or ')}.` : ''
   const prompt = `GLOBAL FIDELITY
 Match the reference product identity, shape, proportions, colors, surface appearance, visible components, count, mounting, orientation and existing markings exactly.
@@ -295,6 +334,7 @@ ${movement}
 PRIMARY ACTION
 ${uniqueSentences([clean(plan.primaryAction), ...plan.microMotions.map(clean), clean(plan.contactBehavior), release].map(polishVeoDirection))}
 ${timing}
+Begin promptly and keep the product-use movement easy to see; avoid a long static lead-in. Complete the action at a natural pace, without adding another action just to fill time.
 
 PAYOFF
 ${uniqueSentences([endText, withdraw])} Hold this final state for the last 1–2 seconds.
