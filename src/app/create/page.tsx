@@ -2964,24 +2964,37 @@ export default function CreateVideoPage() {
                               id: "Calm Explainer",
                               label: "🧘 Điềm tĩnh gãy gọn",
                             },
-                          ].map((preset) => (
-                            <button
-                              key={preset.id}
-                              type="button"
-                              onClick={() =>
-                                setSelectedVoicePreset(
-                                  preset.id as VoicePersonality,
-                                )
-                              }
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition ${
-                                selectedVoicePreset === preset.id
-                                  ? "bg-rose-600/20 border-rose-500 text-white font-bold"
-                                  : "bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white"
-                              }`}
-                            >
-                              {preset.label}
-                            </button>
-                          ))}
+                          ].map((preset) => {
+                            const isDisabled = preset.id !== "Natural Friend";
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                disabled={isDisabled}
+                                title={
+                                  isDisabled
+                                    ? "Hiện tại chỉ hỗ trợ giọng Bạn bè tự nhiên"
+                                    : undefined
+                                }
+                                onClick={() => {
+                                  if (!isDisabled) {
+                                    setSelectedVoicePreset(
+                                      preset.id as VoicePersonality,
+                                    );
+                                  }
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition ${
+                                  selectedVoicePreset === preset.id
+                                    ? "bg-rose-600/20 border-rose-500 text-white font-bold"
+                                    : isDisabled
+                                      ? "bg-neutral-900/50 border-neutral-800/60 text-neutral-600 opacity-45 cursor-not-allowed"
+                                      : "bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white"
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
                         </div>
 
                         <p className="text-[10px] text-neutral-400 leading-relaxed">
