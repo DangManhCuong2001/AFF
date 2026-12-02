@@ -14,10 +14,11 @@ import {VIDS_PRESENTATION_CROP_PERCENT} from '@/lib/video/vids-framing'
 
 interface Clip {
   key: string
-  status: 'pending' | 'complete' | 'failed'
+  status: 'pending' | 'running' | 'complete' | 'failed'
   src?: string
   durationSec?: number
   code?: string
+  detail?: string
   originalKey?: string
   trimBottomPercent?: number
   origin?: 'vids-create'
@@ -102,7 +103,7 @@ async function localBridgeRequest(value: Record<string, unknown>, token: string)
       ? state.jobs.find((entry: {id?: string}) => entry.id === value.key)
       : undefined
     if (!job) throw new Error(explain('PREVIOUS_JOB_NOT_IN_BRIDGE'))
-    if (job.status !== 'complete') return {clip: {key: job.id, status: job.status, code: job.code}}
+    if (job.status !== 'complete') return {clip: {key: job.id, status: job.status, code: job.code, detail: job.detail}}
     const download = await fetch(`${LOCAL_BRIDGE}/clips/${job.id}.mp4`, {headers, cache: 'no-store'})
     if (!download.ok) throw new Error(explain('CLIP_DOWNLOAD_FAILED'))
     const src = URL.createObjectURL(await download.blob())
@@ -122,7 +123,7 @@ async function localBridgeRequest(value: Record<string, unknown>, token: string)
     })
     const job = await response.json()
     if (!response.ok) throw new Error(explain(job.error || 'LOCAL_SUBMISSION_FAILED'))
-    return {clip: {key: job.id, status: job.status, code: job.code}}
+    return {clip: {key: job.id, status: job.status, code: job.code, detail: job.detail}}
   }
   throw new Error(explain('INVALID_ACTION'))
 }
@@ -449,7 +450,7 @@ export function VidsExperimentPanel({
         setNotice('Đã gửi sang Google Vids — đang tạo clip AI 8 giây (thường mất 45–60 giây)...')
 
         let clip: Clip =
-          item.clip?.status === 'pending'
+          item.clip?.status === 'pending' || item.clip?.status === 'running'
             ? item.clip
             : (
                 await call(
@@ -469,7 +470,7 @@ export function VidsExperimentPanel({
         update(shot.sceneId, {clip})
 
         let polls = 0
-        while (clip.status === 'pending') {
+        while (clip.status === 'pending' || clip.status === 'running') {
           if (!mounted.current || signatureRef.current !== signature) return
           if (++polls > 200) throw new Error('Chờ quá lâu. Hãy kiểm tra tab Google Vids để xem clip đã xong chưa.')
           await new Promise((resolve) => setTimeout(resolve, 2500))
@@ -479,7 +480,11 @@ export function VidsExperimentPanel({
         }
 
         if (clip.status !== 'complete') {
-          throw new Error(explain(clip.code || 'GENERATION_FAILED_CHECK_VIDS'))
+          const baseMsg = explain(clip.code || 'GENERATION_FAILED_CHECK_VIDS')
+          const techInfo = [clip.code || clip.status, clip.detail && clip.detail !== clip.code ? clip.detail : '']
+            .filter(Boolean)
+            .join(' — ')
+          throw new Error(techInfo ? `${baseMsg} (${techInfo})` : baseMsg)
         }
 
         if (isLocal && !useDirect && clip.origin === 'vids-create' && !clip.originalKey) {
