@@ -114,9 +114,9 @@ const CATEGORY_TABS: CategoryTab[] = [
     id: "fashion",
     name: "Thời trang & Phụ kiện nữ",
     icon: "👗",
-    isActive: true,
+    isActive: false,
     description:
-      "Quần áo nữ, túi ví, trang sức, đồng hồ, kính, thắt lưng và phụ kiện tóc",
+      "Quần áo nữ, túi ví, trang sức, đồng hồ, kính, thắt lưng và phụ kiện tóc (Sắp ra mắt)",
   },
   {
     id: "beauty",
@@ -1866,9 +1866,8 @@ export default function CreateVideoPage() {
           </div>
 
           <p className="text-xs text-neutral-500 italic">
-            * Hiện tại <strong>Home &amp; Utility</strong> và{" "}
-            <strong>Thời trang &amp; Phụ kiện nữ</strong> đã mở. Mỹ phẩm, Nước
-            hoa và Công nghệ sẽ được bổ sung tiếp theo.
+            * Hiện tại <strong>Home &amp; Utility</strong> đã mở. Thời trang,
+            Mỹ phẩm, Nước hoa và Công nghệ sẽ được bổ sung tiếp theo.
           </p>
         </div>
 
