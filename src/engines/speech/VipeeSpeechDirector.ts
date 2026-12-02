@@ -226,10 +226,10 @@ export class VipeeTTSProvider implements TTSProvider {
       const ffmpeg = getFfmpegBinaryPath()
 
       // Use one explicitly selected provider for every segment.
-      // Vibi / Vibi CapCut is async job-based (~10s/segment), so run up to 3 in parallel
-      // to stay well within Vercel's 60s route timeout while preserving segment order.
+      // Vibi / Vibi CapCut is async job-based (~10s/segment), so run up to 6 in parallel
+      // in a single wave to stay well within Vercel's 60s route timeout while preserving segment order.
       if (provider === 'vibi' || provider === 'vibi-capcut') {
-        const concurrency = 3
+        const concurrency = 6
         let cursor = 0
         const workers = Array.from({ length: Math.min(concurrency, plan.segments.length) }, async () => {
           while (cursor < plan.segments.length) {
@@ -446,9 +446,24 @@ export class VipeeTTSProvider implements TTSProvider {
   }
 
   private async synthesizeVibi(text: string, outputPath: string, upstreamProvider?: 'capcut'): Promise<boolean> {
-    const buffer = await generateVibiTTS(text, {upstreamProvider})
-    fs.writeFileSync(outputPath, buffer)
-    return buffer.length > 500
+    let lastError: unknown
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const buffer = await generateVibiTTS(text, {
+          upstreamProvider,
+          timeoutMs: 22_000,
+          pollIntervalMs: 700,
+        })
+        fs.writeFileSync(outputPath, buffer)
+        return buffer.length > 500
+      } catch (err) {
+        lastError = err
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 400))
+        }
+      }
+    }
+    throw lastError
   }
 
 }
