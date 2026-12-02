@@ -66,7 +66,6 @@ import {
   sceneVoiceSignature,
   SceneAudioTiming,
 } from "@/lib/video/scene-timing";
-import { InfographicDeckViewer } from "@/components/infographic/InfographicDeckViewer";
 import { CABLE_ORGANIZER_SEED_PRODUCT } from "@/engines/home/seed";
 import { RemotionPlayerPreview } from "@/components/video/RemotionPlayerPreview";
 import { VidsExperimentPanel } from "@/components/video/VidsExperimentPanel";
@@ -3162,20 +3161,7 @@ export default function CreateVideoPage() {
                       </button>
                     </div>
                   )}
-                {/* Part 1: Infographic Layout Deck ({N} Layouts matching {N} scenes) */}
-                <InfographicDeckViewer
-                  productName={product.name || "Sản phẩm tiện ích"}
-                  price={product.price}
-                  primaryImageUrl={
-                    product.assets.find((a) => a.isPrimary)?.url ||
-                    product.assets[0]?.url ||
-                    ""
-                  }
-                  secondaryImageUrl={product.assets[1]?.url}
-                  galleryImages={product.assets.map((a) => a.url)}
-                  scenes={playbackScenes}
-                  duration={playbackDuration}
-                />
+                {/* InfographicDeckViewer intentionally hidden from UI; underlying InfographicEngine stays intact for Remotion rendering. */}
 
                 {/* Part 2: Video Studio (Remotion Player Preview 60fps & MP4 Render / Publish) */}
                 <div className="p-6 rounded-3xl bg-neutral-900/90 border border-neutral-800 space-y-6">
