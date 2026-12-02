@@ -167,6 +167,7 @@ export function VidsExperimentPanel({
   const [checkingConnection, setCheckingConnection] = useState(false)
   const [workerState, setWorkerState] = useState<'unknown' | 'ready' | 'offline'>('unknown')
   const [remainingLocalJobs, setRemainingLocalJobs] = useState<number>()
+  const [showBridgeSetup, setShowBridgeSetup] = useState(false)
   const [notice, setNotice] = useState('')
 
   const isLocal = useSyncExternalStore(subscribe, localSnapshot, () => false)
@@ -573,29 +574,36 @@ export function VidsExperimentPanel({
       </fieldset>
 
       {mode === 'vids-experiment' && (
-        <div className="space-y-4">
-          {/* Step 1: Compact Bridge Connection */}
-          <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">1. Kết nối Google Vids Bridge</span>
+        <div className="space-y-3">
+          {/* Compact status header; hide token box automatically once connected */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-white">
+              Tạo clip AI mở đầu (8 giây)
+            </span>
+            <div className="flex items-center gap-2">
               <span
                 className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
                   workerState === 'ready'
                     ? 'bg-emerald-500/20 text-emerald-300'
-                    : workerState === 'offline'
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-neutral-800 text-neutral-400'
+                    : 'bg-amber-500/20 text-amber-300'
                 }`}
               >
                 {workerState === 'ready'
-                  ? `● Sẵn sàng${remainingLocalJobs !== undefined ? ` (${remainingLocalJobs} lượt)` : ''}`
-                  : workerState === 'offline'
-                    ? '● Chưa kết nối'
-                    : '● Chưa kiểm tra'}
+                  ? `● Đã kết nối${remainingLocalJobs !== undefined ? ` (${remainingLocalJobs} lượt)` : ''}`
+                  : '● Chưa kết nối Bridge'}
               </span>
+              <button
+                type="button"
+                onClick={() => setShowBridgeSetup((prev) => !prev)}
+                className="text-[11px] text-neutral-400 hover:text-white underline"
+              >
+                {showBridgeSetup ? 'Ẩn cài đặt' : 'Cài đặt'}
+              </button>
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+          {(workerState !== 'ready' || showBridgeSetup) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900/60 p-2.5">
               <input
                 type="password"
                 autoComplete="off"
@@ -604,111 +612,90 @@ export function VidsExperimentPanel({
                   setToken(event.target.value)
                   setRemainingLocalJobs(undefined)
                 }}
-                placeholder="Dán mã kết nối 64 ký tự từ http://127.0.0.1:4317 (tự lưu cho lần sau)"
-                className="flex-1 min-w-[220px] rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-white placeholder:text-neutral-500"
+                placeholder="Dán mã kết nối 64 ký tự từ Bridge (tự lưu 1 lần duy nhất)"
+                className="flex-1 min-w-[200px] rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder:text-neutral-500"
               />
               <button
                 type="button"
                 onClick={checkConnection}
                 disabled={checkingConnection}
-                className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs font-medium text-white hover:bg-neutral-700 disabled:opacity-40"
+                className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-700 disabled:opacity-40"
               >
-                {checkingConnection ? 'Đang kiểm tra…' : 'Kiểm tra'}
+                {checkingConnection ? 'Đang kiểm tra…' : 'Kết nối'}
               </button>
               <a
                 href="http://127.0.0.1:4317"
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+                className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
               >
-                Mở Bridge ↗
+                Lấy mã ↗
               </a>
             </div>
-          </div>
+          )}
 
-          {/* Step 2: 1-Click AI Video Generation */}
+          {/* Ultra-simple view: Reference Image + 1 Generate Button */}
           {firstShot && (
-            <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">
-                  2. Clip AI mở đầu (8 giây — tự động ghép vào video)
-                </span>
-                {isComplete && (
-                  <label className="flex items-center gap-1.5 text-xs text-emerald-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={firstItem.useClip !== false}
-                      onChange={(e) => update(firstShot.sceneId, {useClip: e.target.checked})}
-                    />
-                    Dùng clip này
-                  </label>
-                )}
-              </div>
-
+            <div className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-4 space-y-3">
               {preparing && (
-                <p className="text-xs text-neutral-400">Đang chuẩn bị ảnh sản phẩm và chuyển động AI…</p>
+                <p className="text-xs text-neutral-400">Đang chuẩn bị ảnh sản phẩm…</p>
               )}
 
               {firstItem?.image && (
                 <div className={`grid gap-3 ${isComplete ? 'sm:grid-cols-2' : ''}`}>
-                  <div className="space-y-1">
-                    <p className="text-[11px] text-neutral-400">Ảnh sản phẩm gửi sang Google Vids</p>
-                    <Image
-                      src={firstItem.image}
-                      alt="Ảnh sản phẩm gửi sang Google Vids"
-                      unoptimized
-                      width={360}
-                      height={480}
-                      className="w-full h-44 object-contain rounded-lg bg-neutral-950 border border-neutral-800"
-                    />
-                  </div>
+                  <Image
+                    src={firstItem.image}
+                    alt="Ảnh sản phẩm tạo video AI"
+                    unoptimized
+                    width={360}
+                    height={480}
+                    className="w-full h-52 object-contain rounded-xl bg-neutral-950 border border-neutral-800"
+                  />
                   {isComplete && firstItem.clip?.src && (
-                    <div className="space-y-1">
-                      <p className="text-[11px] text-emerald-300">
-                        Clip AI đã tạo ({firstItem.clip.durationSec?.toFixed(1)}s)
-                      </p>
-                      <video
-                        src={firstItem.clip.src}
-                        muted
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="w-full h-44 rounded-lg bg-black border border-emerald-500/40 object-contain"
-                      />
-                    </div>
+                    <video
+                      src={firstItem.clip.src}
+                      muted
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-52 rounded-xl bg-black border border-emerald-500/40 object-contain"
+                    />
                   )}
                 </div>
               )}
 
-              {/* Primary Action Button */}
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 {!isComplete ? (
                   <button
                     type="button"
                     onClick={generate}
                     disabled={busy || preparing || disabled || !firstItem?.image || !hasValidToken}
-                    className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="w-full sm:w-auto rounded-xl bg-emerald-600 hover:bg-emerald-500 px-6 py-3 text-sm font-semibold text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {busy ? `Đang tạo video AI… (${elapsedSec}s)` : '✨ Tạo video AI (8 giây)'}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      update(firstShot.sceneId, {clip: undefined, fullClip: undefined})
-                      setNotice('Đã xóa clip cũ. Bạn có thể bấm Tạo video AI để tạo clip mới.')
-                    }}
-                    disabled={busy || disabled}
-                    className="rounded-xl border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-4 py-2 text-xs font-medium text-neutral-200"
-                  >
-                    Tạo lại clip khác
-                  </button>
-                )}
-
-                {!hasValidToken && !isComplete && (
-                  <span className="text-xs text-amber-300">
-                    ← Dán mã kết nối ở bước 1 để bật nút tạo video AI
-                  </span>
+                  <div className="flex flex-wrap items-center gap-3 w-full justify-between">
+                    <label className="flex items-center gap-2 text-xs text-emerald-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={firstItem.useClip !== false}
+                        onChange={(e) => update(firstShot.sceneId, {useClip: e.target.checked})}
+                      />
+                      Đã gắn clip AI ({firstItem.clip?.durationSec?.toFixed(1)}s) vào video
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        update(firstShot.sceneId, {clip: undefined, fullClip: undefined})
+                        setNotice('')
+                      }}
+                      disabled={busy || disabled}
+                      className="rounded-lg border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-3 py-1.5 text-xs text-neutral-200"
+                    >
+                      Tạo lại clip khác
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -725,12 +712,11 @@ export function VidsExperimentPanel({
                 </p>
               )}
 
-              {/* Optional Advanced Tools (Hidden by default to keep UI clean) */}
-              <details className="text-xs text-neutral-400 pt-1 border-t border-neutral-800/80">
-                <summary className="cursor-pointer hover:text-neutral-200 select-none">
-                  Tùy chọn nâng cao (đổi ảnh / nạp file MP4 có sẵn)
+              <details className="text-[11px] text-neutral-500 pt-1">
+                <summary className="cursor-pointer hover:text-neutral-300 select-none">
+                  Đổi ảnh / nạp file MP4 có sẵn
                 </summary>
-                <div className="mt-3 space-y-3">
+                <div className="mt-2.5 space-y-2.5">
                   {firstItem?.originalImage && (
                     <VidsReferenceEditor
                       original={firstItem.originalImage}
@@ -742,7 +728,7 @@ export function VidsExperimentPanel({
                     />
                   )}
                   <label className="block text-xs text-neutral-400">
-                    Hoặc nạp trực tiếp file MP4 có sẵn (tối đa 32 MB):
+                    Nạp trực tiếp file MP4 (tối đa 32 MB):
                     <input
                       type="file"
                       accept="video/mp4"
@@ -751,7 +737,7 @@ export function VidsExperimentPanel({
                         void importClip(firstShot, event.target.files?.[0])
                         event.target.value = ''
                       }}
-                      className="mt-1.5 block w-full text-[11px]"
+                      className="mt-1 block w-full text-[11px]"
                     />
                   </label>
                 </div>
@@ -761,7 +747,7 @@ export function VidsExperimentPanel({
 
           {!shots.length && (
             <p className="text-xs text-amber-200">
-              Chưa có ảnh sản phẩm phù hợp. Hãy hoàn tất bước phân tích sản phẩm trước.
+              Chưa có ảnh sản phẩm. Hãy hoàn tất bước phân tích sản phẩm trước.
             </p>
           )}
         </div>
