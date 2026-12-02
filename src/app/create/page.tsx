@@ -47,7 +47,6 @@ import { VoicePersonality } from "@/engines/speech/types";
 import type { VoiceProvider } from "@/lib/audio/provider";
 import type { ContentPlan, ContentAngle } from "@/engines/planning/types";
 import type { VideoDurationSelection } from "@/engines/planning/duration";
-import { ContentPlanSummary } from "@/components/video/ContentPlanSummary";
 import {
   loadProductImageBlob,
   prepareAnalysisImages,
@@ -2565,25 +2564,7 @@ export default function CreateVideoPage() {
                   </div>
                 </div>
 
-                {analysisResult.contentPlan && (
-                  <ContentPlanSummary
-                    plan={analysisResult.contentPlan}
-                    actualDuration={
-                      !isGeneratingVoice &&
-                      storyboardVoiceUrl &&
-                      voiceTimings.length === playbackScenes.length
-                        ? playbackDuration
-                        : undefined
-                    }
-                    onRetry={handleAnalyzeProduct}
-                    retrying={
-                      analyzing ||
-                      isRegeneratingAngle ||
-                      isGeneratingContext ||
-                      isRenderingVideo
-                    }
-                  />
-                )}
+                {/* ContentPlanSummary debug panel intentionally hidden to keep Step 2 clean. */}
                 {contextError && (
                   <div
                     role="alert"
