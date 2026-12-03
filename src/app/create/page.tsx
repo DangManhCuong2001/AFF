@@ -390,6 +390,12 @@ export default function CreateVideoPage() {
     signature: string;
     clips: SceneVideoClips;
   }>({ signature: "", clips: {} });
+  const [vidsGenerating, setVidsGenerating] = useState({
+    busy: false,
+    elapsedSec: 0,
+    stageText: "",
+    percent: 0,
+  });
   const vidsShots = React.useMemo(
     () =>
       planVidsShots(
@@ -2903,23 +2909,106 @@ export default function CreateVideoPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                   {/* Left Column: Sticky 9:16 Video Preview */}
                   <div className="lg:col-span-5 lg:sticky lg:top-6 flex flex-col items-center space-y-4 p-5 rounded-3xl bg-neutral-900/70 border border-neutral-800/80">
-                    <RemotionPlayerPreview
-                      sceneVideos={supportingVideos}
-                      introVideo={introVideo}
-                      productName={product.name}
-                      price={
-                        product.price ? Number(product.price) : undefined
-                      }
-                      category={product.category}
-                      scenes={playbackScenes}
-                      imageUrls={product.assets
-                        .filter((a) => isProductImage(a) && a.url)
-                        .map((a) => a.url)}
-                      voiceAudioUrl={
-                        storyboardVoiceUrl || voicePreviewUrl || undefined
-                      }
-                      renderedVideoUrl={renderedVideoUrl}
-                    />
+                    {visualMode === "vids-experiment" && !canRenderVisuals ? (
+                      <div className="w-full flex flex-col items-center space-y-4">
+                        <div className="w-full max-w-[340px] aspect-[9/16] rounded-3xl overflow-hidden border-2 border-neutral-800 shadow-2xl bg-neutral-950 relative flex flex-col items-center justify-center p-6 text-center">
+                          {product.assets.find((a) => isProductImage(a) && a.url)
+                            ?.url && (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={
+                                product.assets.find(
+                                  (a) => isProductImage(a) && a.url,
+                                )?.url
+                              }
+                              alt=""
+                              aria-hidden="true"
+                              className="absolute inset-0 w-full h-full object-cover opacity-20 blur-2xl scale-110 pointer-events-none"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-b from-neutral-950/60 via-neutral-950/75 to-neutral-950/95 pointer-events-none" />
+
+                          <div className="relative z-10 w-full space-y-5 flex flex-col items-center">
+                            {vidsGenerating.busy ? (
+                              <>
+                                <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center shadow-lg shadow-rose-900/30">
+                                  <RefreshCw className="w-7 h-7 text-rose-400 animate-spin" />
+                                </div>
+                                <div className="space-y-1.5">
+                                  <p className="text-sm font-bold text-white">
+                                    Đang tạo Video AI 15 giây…
+                                  </p>
+                                  <p className="text-xs text-neutral-300 leading-relaxed">
+                                    {vidsGenerating.stageText}
+                                  </p>
+                                </div>
+                                <div className="w-full space-y-1.5 px-2">
+                                  <div className="w-full h-2 rounded-full bg-neutral-900 border border-neutral-800 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-400 transition-all duration-700"
+                                      style={{
+                                        width: `${vidsGenerating.percent}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-between text-[11px] font-mono text-neutral-400">
+                                    <span>{vidsGenerating.elapsedSec}s</span>
+                                    <span className="text-rose-300">
+                                      {vidsGenerating.percent}%
+                                    </span>
+                                  </div>
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center">
+                                  <Sparkles className="w-6 h-6 text-rose-400" />
+                                </div>
+                                <div className="space-y-2 max-w-[240px]">
+                                  <p className="text-sm font-bold text-white">
+                                    Sẵn sàng tạo Video AI
+                                  </p>
+                                  <p className="text-xs text-neutral-400 leading-relaxed">
+                                    Bấm{" "}
+                                    <span className="text-white font-semibold">
+                                      Tạo video AI (15 giây)
+                                    </span>{" "}
+                                    ở bên phải để dựng video sản phẩm chuyển
+                                    động và xem trước kèm giọng đọc.
+                                  </p>
+                                </div>
+                                <div className="px-3 py-1.5 rounded-full bg-neutral-900/90 border border-neutral-800 text-[11px] text-neutral-300 flex items-center gap-1.5">
+                                  <Volume2
+                                    className={`w-3.5 h-3.5 ${storyboardVoiceUrl ? "text-emerald-400" : "text-amber-400"}`}
+                                  />
+                                  {storyboardVoiceUrl
+                                    ? `Giọng đọc sẵn sàng (${playbackDuration.toFixed(1)}s)`
+                                    : "Đang chuẩn bị giọng đọc..."}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <RemotionPlayerPreview
+                        sceneVideos={supportingVideos}
+                        introVideo={introVideo}
+                        productName={product.name}
+                        price={
+                          product.price ? Number(product.price) : undefined
+                        }
+                        category={product.category}
+                        scenes={playbackScenes}
+                        imageUrls={product.assets
+                          .filter((a) => isProductImage(a) && a.url)
+                          .map((a) => a.url)}
+                        voiceAudioUrl={
+                          storyboardVoiceUrl || voicePreviewUrl || undefined
+                        }
+                        renderedVideoUrl={renderedVideoUrl}
+                      />
+                    )}
 
                     {renderedVideoUrl && (
                       <a
@@ -2945,6 +3034,7 @@ export default function CreateVideoPage() {
                       shots={vidsShots}
                       signature={vidsSignature}
                       onClipsChange={setVidsClips}
+                      onBusyChange={setVidsGenerating}
                       disabled={isRenderingVideo || publishing}
                     />
 

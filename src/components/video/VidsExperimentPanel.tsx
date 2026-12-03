@@ -56,6 +56,7 @@ interface Props {
   shots: VidsShot[]
   signature: string
   onClipsChange: (value: {signature: string; clips: SceneVideoClips}) => void
+  onBusyChange?: (state: {busy: boolean; elapsedSec: number; stageText: string; percent: number}) => void
   disabled?: boolean
 }
 
@@ -161,6 +162,7 @@ export function VidsExperimentPanel({
   shots,
   signature,
   onClipsChange,
+  onBusyChange,
   disabled,
 }: Props) {
   const [token, setToken] = useState('')
@@ -555,6 +557,15 @@ export function VidsExperimentPanel({
       : elapsedSec < 52
         ? 'AI đang dựng chuyển động 4 nhịp (15 giây)...'
         : 'Đang hoàn thiện & tải clip 15 giây về studio...'
+
+  useEffect(() => {
+    onBusyChange?.({
+      busy,
+      elapsedSec,
+      stageText: generationStageText,
+      percent: generationPercent,
+    })
+  }, [busy, elapsedSec, generationStageText, generationPercent, onBusyChange])
 
   return (
     <section className="rounded-2xl border border-neutral-800 bg-neutral-950/60 p-4 space-y-4">
