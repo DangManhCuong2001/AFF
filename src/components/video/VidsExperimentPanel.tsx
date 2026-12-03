@@ -548,6 +548,13 @@ export function VidsExperimentPanel({
   const firstShot = shots[0]
   const firstItem = firstShot ? items[firstShot.sceneId] : undefined
   const isComplete = firstItem?.clip?.status === 'complete' && !!firstItem?.clip?.src
+  const generationPercent = Math.min(95, Math.max(8, Math.round((elapsedSec / 75) * 95)))
+  const generationStageText =
+    elapsedSec < 10
+      ? 'Đang gửi ảnh sản phẩm & khởi tạo cảnh AI...'
+      : elapsedSec < 52
+        ? 'AI đang dựng chuyển động 4 nhịp (15 giây)...'
+        : 'Đang hoàn thiện & tải clip 15 giây về studio...'
 
   return (
     <section className="rounded-2xl border border-neutral-800 bg-neutral-950/60 p-4 space-y-4">
@@ -674,16 +681,32 @@ export function VidsExperimentPanel({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-3">
                 {!isComplete ? (
-                  <button
-                    type="button"
-                    onClick={generate}
-                    disabled={busy || preparing || disabled || !firstItem?.image || !hasValidToken}
-                    className="w-full sm:w-auto rounded-xl bg-emerald-600 hover:bg-emerald-500 px-6 py-3 text-sm font-semibold text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {busy ? `Đang tạo video AI… (${elapsedSec}s)` : '✨ Tạo video AI (15 giây)'}
-                  </button>
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={generate}
+                      disabled={busy || preparing || disabled || !firstItem?.image || !hasValidToken}
+                      className="w-full rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-rose-900/25 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      {busy ? `Đang tạo video AI… (${elapsedSec}s)` : '✨ Tạo video AI (15 giây)'}
+                    </button>
+                    {busy && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[11px] text-neutral-300">
+                          <span>{generationStageText}</span>
+                          <span className="font-mono text-rose-300">{generationPercent}%</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-neutral-950 border border-neutral-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-400 transition-all duration-700"
+                            style={{width: `${generationPercent}%`}}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-3 w-full justify-between">
                     <label className="flex items-center gap-2 text-xs text-emerald-300 cursor-pointer">
@@ -701,7 +724,7 @@ export function VidsExperimentPanel({
                         setNotice('')
                       }}
                       disabled={busy || disabled}
-                      className="rounded-lg border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-3 py-1.5 text-xs text-neutral-200"
+                      className="rounded-lg border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-3 py-1.5 text-xs text-neutral-200 cursor-pointer"
                     >
                       Tạo lại clip khác
                     </button>

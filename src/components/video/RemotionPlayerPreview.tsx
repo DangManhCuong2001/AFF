@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { TikTokCommerceVideo } from '@/remotion/TikTokCommerceVideo'
 import { RemotionVideoProps } from '@/remotion/types'
@@ -47,6 +47,11 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
 }) => {
   const [overlayMode, setOverlayMode] = useState<'off' | 'tiktok' | 'guides'>('tiktok')
   const [viewMode, setViewMode] = useState<'remotion' | 'mp4'>('remotion')
+
+  // Automatically switch to the rendered MP4 player as soon as export completes
+  useEffect(() => {
+    setViewMode(renderedVideoUrl ? 'mp4' : 'remotion')
+  }, [renderedVideoUrl])
 
   const visualDirector = useMemo(() => new VipeeVisualDirector(), [])
 
@@ -142,7 +147,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Remotion 60FPS Live
+            Xem trước trực tiếp
           </button>
           <button
             type="button"
@@ -154,7 +159,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
             }`}
           >
             <Film className="w-3.5 h-3.5" />
-            Tệp MP4 Xuất Bản
+            Video MP4 đã xuất
           </button>
         </div>
       )}
@@ -199,20 +204,15 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         {overlayMode !== 'off' && <TikTokPreviewOverlay mode={overlayMode} />}
       </div>
 
-      <p className="max-w-sm text-center text-[11px] leading-relaxed text-neutral-500">Lớp TikTok/vùng an toàn chỉ để xem thử, không có trong MP4. Vị trí thực tế thay đổi theo thiết bị, độ dài caption và giỏ hàng.</p>
+      <p className="max-w-sm text-center text-[11px] leading-relaxed text-neutral-500">
+        Lớp giao diện TikTok chỉ để xem thử vùng an toàn, không hiển thị trong file MP4 xuất ra.
+      </p>
 
-      {/* Live Badge Information */}
+      {/* Audio status chip */}
       <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-neutral-400">
-        <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-300">
-          <Sparkles className="w-3 h-3 text-amber-400" />
-          Kinetic Typography & 3D Spring Card
-        </span>
-        <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-300">
-          <Volume2 className={`w-3 h-3 ${voiceAudioUrl ? 'text-emerald-400' : 'text-neutral-500'}`} />
-          {voiceAudioUrl ? 'Thuyết minh & BGM: Sẵn sàng' : 'BGM & SFX'}
-        </span>
-        <span className="flex items-center gap-1 px-2 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-400">
-          9:16 TikTok Format
+        <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900/90 border border-neutral-800 text-neutral-300">
+          <Volume2 className={`w-3.5 h-3.5 ${voiceAudioUrl ? 'text-emerald-400' : 'text-neutral-500'}`} />
+          {voiceAudioUrl ? 'Giọng đọc & nhạc nền đã đồng bộ' : 'Đang đồng bộ âm thanh...'}
         </span>
       </div>
     </div>
