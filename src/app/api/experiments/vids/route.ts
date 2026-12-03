@@ -6,6 +6,7 @@ import {cleanVidsFrame} from '@/lib/video/vids-clean-frame'
 import {prepareVidsMotion} from '@/lib/ai/vids-motion-plan'
 import {VIDS_MOTION_VERSION} from '@/lib/video/vids-physical-path'
 import {clipFilePath, readVidsClip, saveVidsVideo, vidsCacheKey, VIDS_CACHE_DIR, VIDS_VIDEO_MAX, writeVidsClip} from '@/lib/video/vids-store'
+import {expandPromptForLongDuration} from '@/lib/video/veo-long-duration'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -138,14 +139,7 @@ export async function POST(request: NextRequest) {
     // Persist before sending: an interrupted request must never cause a second generation.
     await writeVidsClip({key, status: 'pending'})
     const durationSec = Number.isInteger(value.durationSec) && value.durationSec >= 4 && value.durationSec <= 20 ? value.durationSec : undefined
-    const bridgePrompt = durationSec && durationSec >= 12
-      ? String(value.prompt)
-          .replace(/\b8-second\b/gi, `${durationSec}-second`)
-          .replace(/\b8 seconds\b/gi, `${durationSec} seconds`)
-          .replace(/0\.5–6\.2s/g, '0.5–12s')
-          .replace(/0\.8–6\.2s/g, '0.8–12s')
-          .replace(/6\.2–8s/g, `12–${durationSec}s`)
-      : value.prompt
+    const bridgePrompt = expandPromptForLongDuration(String(value.prompt), durationSec)
     const response = await bridge(request, '/jobs', {kind: 'generate', engine: 'create-ui', image: value.image, prompt: bridgePrompt, ...(durationSec ? {durationSec} : {}), confirmGeneration: true})
     if (!response.ok) {
       await unlink(path.join(VIDS_CACHE_DIR, `${key}.json`))

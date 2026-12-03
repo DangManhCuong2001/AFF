@@ -11,6 +11,7 @@ import {cropVidsReference, frameVidsReferencePortrait, vidsReferenceFrameAspect,
 import {VidsReferenceEditor} from './VidsReferenceEditor'
 import {VIDS_MOTION_VERSION, type VidsPhysicalPath} from '@/lib/video/vids-physical-path'
 import {VIDS_PRESENTATION_CROP_PERCENT} from '@/lib/video/vids-framing'
+import {expandPromptForLongDuration} from '@/lib/video/veo-long-duration'
 
 interface Clip {
   key: string
@@ -111,15 +112,7 @@ async function localBridgeRequest(value: Record<string, unknown>, token: string)
   }
   if (value.action === 'generate') {
     const targetDuration = typeof value.durationSec === 'number' ? value.durationSec : 15
-    const bridgePrompt =
-      targetDuration >= 12
-        ? String(value.prompt || '')
-            .replace(/\b8-second\b/gi, `${targetDuration}-second`)
-            .replace(/\b8 seconds\b/gi, `${targetDuration} seconds`)
-            .replace(/0\.5–6\.2s/g, '0.5–12s')
-            .replace(/0\.8–6\.2s/g, '0.8–12s')
-            .replace(/6\.2–8s/g, `12–${targetDuration}s`)
-        : value.prompt
+    const bridgePrompt = expandPromptForLongDuration(String(value.prompt || ''), targetDuration)
     const response = await fetch(`${LOCAL_BRIDGE}/jobs`, {
       method: 'POST',
       headers: {...headers, 'Content-Type': 'application/json'},
