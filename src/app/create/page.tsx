@@ -177,7 +177,7 @@ export default function CreateVideoPage() {
   const [analysisStage, setAnalysisStage] = useState(
     "Đang đọc ảnh & chọn cách kể chuyện...",
   );
-  const [useAIContext, setUseAIContext] = useState(false);
+  const useAIContext = true;
   const [isGeneratingContext, setIsGeneratingContext] = useState(false);
   const [contextError, setContextError] = useState<string | null>(null);
   const [contextRequiresSetup, setContextRequiresSetup] = useState(false);
@@ -2368,25 +2368,7 @@ export default function CreateVideoPage() {
                   )}
                 </div>
 
-                <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2">
-                  <label className="flex items-center gap-3 text-sm text-white font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={useAIContext}
-                      onChange={(event) =>
-                        setUseAIContext(event.target.checked)
-                      }
-                      className="accent-emerald-500"
-                    />
-                    Tạo bối cảnh sản phẩm bằng AI
-                  </label>
-                  <p className="text-xs text-neutral-400">
-                    Tạo một ảnh có sản phẩm trong bối cảnh phù hợp, dùng ở cảnh
-                    mở đầu và kết thúc. Dùng Cloudflare Workers AI. Giữ tài
-                    khoản Workers Free để dùng trong hạn mức miễn phí; ảnh được
-                    tái sử dụng khi đổi góc kể chuyện.
-                  </p>
-                </div>
+                {/* AI product context generation is always enabled by default and hidden from UI. */}
 
                 {/* Automatic recommendation or a manually selected duration target. */}
                 <div className="p-4 rounded-2xl bg-neutral-900/80 border border-neutral-800 space-y-3">
