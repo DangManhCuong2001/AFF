@@ -24,9 +24,10 @@ const LOCAL_STORE_PATH = path.join(process.cwd(), '.data', 'vipee-ops.json')
 let memoryFallback: LocalOpsFile = {projects: [], logs: []}
 
 function getSupabaseConfig() {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '')
+  const rawUrl = process.env.SUPABASE_URL?.trim()
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-  if (!url || !key) return null
+  if (!rawUrl || !key) return null
+  const url = rawUrl.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '')
   return {url, key}
 }
 
