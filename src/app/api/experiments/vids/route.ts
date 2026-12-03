@@ -138,7 +138,15 @@ export async function POST(request: NextRequest) {
     // Persist before sending: an interrupted request must never cause a second generation.
     await writeVidsClip({key, status: 'pending'})
     const durationSec = Number.isInteger(value.durationSec) && value.durationSec >= 4 && value.durationSec <= 20 ? value.durationSec : undefined
-    const response = await bridge(request, '/jobs', {kind: 'generate', engine: 'create-ui', image: value.image, prompt: value.prompt, ...(durationSec ? {durationSec} : {}), confirmGeneration: true})
+    const bridgePrompt = durationSec && durationSec >= 12
+      ? String(value.prompt)
+          .replace(/\b8-second\b/gi, `${durationSec}-second`)
+          .replace(/\b8 seconds\b/gi, `${durationSec} seconds`)
+          .replace(/0\.5–6\.2s/g, '0.5–12s')
+          .replace(/0\.8–6\.2s/g, '0.8–12s')
+          .replace(/6\.2–8s/g, `12–${durationSec}s`)
+      : value.prompt
+    const response = await bridge(request, '/jobs', {kind: 'generate', engine: 'create-ui', image: value.image, prompt: bridgePrompt, ...(durationSec ? {durationSec} : {}), confirmGeneration: true})
     if (!response.ok) {
       await unlink(path.join(VIDS_CACHE_DIR, `${key}.json`))
       const error = await response.json()

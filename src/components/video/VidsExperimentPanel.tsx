@@ -110,6 +110,16 @@ async function localBridgeRequest(value: Record<string, unknown>, token: string)
     return {clip: {key: job.id, status: 'complete', src, durationSec: await mediaDuration(src)}}
   }
   if (value.action === 'generate') {
+    const targetDuration = typeof value.durationSec === 'number' ? value.durationSec : 15
+    const bridgePrompt =
+      targetDuration >= 12
+        ? String(value.prompt || '')
+            .replace(/\b8-second\b/gi, `${targetDuration}-second`)
+            .replace(/\b8 seconds\b/gi, `${targetDuration} seconds`)
+            .replace(/0\.5–6\.2s/g, '0.5–12s')
+            .replace(/0\.8–6\.2s/g, '0.8–12s')
+            .replace(/6\.2–8s/g, `12–${targetDuration}s`)
+        : value.prompt
     const response = await fetch(`${LOCAL_BRIDGE}/jobs`, {
       method: 'POST',
       headers: {...headers, 'Content-Type': 'application/json'},
@@ -117,8 +127,8 @@ async function localBridgeRequest(value: Record<string, unknown>, token: string)
         kind: 'generate',
         engine: 'create-ui',
         image: value.image,
-        prompt: value.prompt,
-        durationSec: typeof value.durationSec === 'number' ? value.durationSec : 15,
+        prompt: bridgePrompt,
+        durationSec: targetDuration,
         confirmGeneration: true,
       }),
     })
@@ -445,13 +455,7 @@ export function VidsExperimentPanel({
         if (!mounted.current || signatureRef.current !== signature || stop.current) break
         setWorkerState('ready')
 
-        const rawPrompt = item.motion?.prompt || shot.prompt
-        const promptToUse = rawPrompt
-          .replace(/\b8-second\b/gi, '15-second')
-          .replace(/\b8 seconds\b/gi, '15 seconds')
-          .replace(/0\.5–6\.2s/g, '0.5–12s')
-          .replace(/0\.8–6\.2s/g, '0.8–12s')
-          .replace(/6\.2–8s/g, '12–15s')
+        const promptToUse = item.motion?.prompt || shot.prompt
         // On localhost, if motion plan didn't pass strict physical-path gate, dispatch cleanly via direct bridge so user is never blocked
         const useDirect = !isLocal || !item.motion?.ready
         setNotice('Đã gửi sang Google Vids — đang tạo clip AI 15 giây (thường mất 1–2 phút)...')
