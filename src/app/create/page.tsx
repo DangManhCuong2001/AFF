@@ -3010,19 +3010,66 @@ export default function CreateVideoPage() {
                       />
                     )}
 
-                    {renderedVideoUrl && (
-                      <a
-                        href={renderedVideoUrl}
-                        download={`${(product.name || "tiktok_video").replace(/[^a-zA-Z0-9_-]/g, "_")}_1080x1920.mp4`}
-                        className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs uppercase tracking-wide transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40"
-                      >
-                        <Download className="w-4 h-4" />
-                        Tải video MP4 về máy
-                      </a>
+                    {canRenderVisuals && (
+                      <div className="w-full max-w-[340px] space-y-2.5">
+                        {isRenderingVideo ? (
+                          <div className="p-3 rounded-2xl bg-neutral-950/80 border border-neutral-800 space-y-2">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-white font-medium flex items-center gap-2 truncate">
+                                <RefreshCw className="w-3.5 h-3.5 text-rose-500 animate-spin shrink-0" />
+                                <span className="truncate">
+                                  {generationProgress.stage}
+                                </span>
+                              </span>
+                              <span className="font-mono text-[11px] text-rose-300 shrink-0">
+                                {generationProgress.percent}%
+                              </span>
+                            </div>
+                            <div className="w-full bg-neutral-900 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className="bg-gradient-to-r from-rose-500 to-emerald-400 h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${generationProgress.percent}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ) : renderedVideoUrl ? (
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={renderedVideoUrl}
+                              download={`${(product.name || "tiktok_video").replace(/[^a-zA-Z0-9_-]/g, "_")}_1080x1920.mp4`}
+                              className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-950/40"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Tải video MP4
+                            </a>
+                            <button
+                              type="button"
+                              onClick={handleStartGeneratingVideo}
+                              disabled={isGeneratingVoice}
+                              title="Xuất lại file MP4"
+                              className="py-2.5 px-3 rounded-xl bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 text-neutral-300 hover:text-white text-xs font-medium transition cursor-pointer disabled:opacity-40"
+                            >
+                              Xuất lại
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleStartGeneratingVideo}
+                            disabled={isGeneratingVoice}
+                            className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-lg shadow-rose-900/25 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <Film className="w-3.5 h-3.5" />
+                            Xuất Video MP4 ({playbackDuration.toFixed(1)}s)
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
-                  {/* Right Column: 3 Clear Sequential Cards */}
+                  {/* Right Column: AI Video + TikTok Publish */}
                   <div className="lg:col-span-7 space-y-5">
                     {/* Card 1: AI Video */}
                     <VidsExperimentPanel
@@ -3038,68 +3085,7 @@ export default function CreateVideoPage() {
                       disabled={isRenderingVideo || publishing}
                     />
 
-                    {/* Card 2: Export MP4 */}
-                    <div className="p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h4 className="font-bold text-sm text-white">
-                            Xuất File Video MP4 (1080×1920)
-                          </h4>
-                          <p className="text-xs text-neutral-400 mt-0.5">
-                            Xuất video dọc 9:16 chuẩn TikTok kèm giọng đọc và
-                            nhạc nền.
-                          </p>
-                        </div>
-                        <span className="text-xs font-mono px-2 py-0.5 rounded bg-neutral-800 text-neutral-300">
-                          {playbackDuration.toFixed(1)}s •{" "}
-                          {analysisResult.storyboard.scenes.length} cảnh
-                        </span>
-                      </div>
-
-                      {isRenderingVideo ? (
-                        <div className="space-y-3 py-1">
-                          <div className="flex items-center gap-3">
-                            <RefreshCw className="w-4 h-4 text-rose-500 animate-spin shrink-0" />
-                            <p className="text-xs text-white font-medium">
-                              {generationProgress.stage}
-                            </p>
-                          </div>
-                          <div className="w-full bg-neutral-950 rounded-full h-2 overflow-hidden border border-neutral-800">
-                            <div
-                              className="bg-gradient-to-r from-rose-500 to-emerald-400 h-full rounded-full transition-all duration-300"
-                              style={{
-                                width: `${generationProgress.percent}%`,
-                              }}
-                            />
-                          </div>
-                          <div className="text-[11px] font-mono text-neutral-400 space-y-1">
-                            {generationProgress.logs.slice(-2).map((l, i) => (
-                              <p key={i}>✓ {l}</p>
-                            ))}
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handleStartGeneratingVideo}
-                          disabled={
-                            isRenderingVideo ||
-                            isGeneratingVoice ||
-                            !canRenderVisuals
-                          }
-                          className="w-full py-3.5 px-5 rounded-xl font-bold text-xs uppercase tracking-wide bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-lg shadow-rose-900/25 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          <Film className="w-4 h-4" />
-                          {renderedVideoUrl
-                            ? "Xuất lại Video MP4"
-                            : !canRenderVisuals
-                              ? "Hãy tạo Video AI ở trên trước"
-                              : "Xuất Video MP4"}
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Card 3: TikTok Direct Post or Upload-to-Inbox */}
+                    {/* Card 2: TikTok Direct Post or Upload-to-Inbox */}
                     <div className="p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800 space-y-4">
                         <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
                           <div>
@@ -3303,7 +3289,7 @@ export default function CreateVideoPage() {
                             ) : !renderedVideoUrl && !renderedVideoFile ? (
                               <>
                                 <Send className="w-4 h-4" />
-                                Xuất Video MP4 ở trên để đăng TikTok
+                                Xuất Video MP4 bên trái để đăng TikTok
                               </>
                             ) : (
                               <>
