@@ -357,7 +357,7 @@ export default function CreateVideoPage() {
 
   const [voiceTimings, setVoiceTimings] = useState<SceneAudioTiming[]>([]);
   // Experiments are opt-in per visit; never persist them as the image-flow default.
-  const [visualMode, setVisualMode] = useState<VideoVisualMode>("images");
+  const [visualMode, setVisualMode] = useState<VideoVisualMode>("vids-experiment");
   const [vidsClipLimit, setVidsClipLimit] = useState<1 | 3>(1);
   const [vidsClips, setVidsClips] = useState<{
     signature: string;
