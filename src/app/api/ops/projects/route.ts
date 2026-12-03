@@ -11,17 +11,29 @@ const SceneSchema = z.object({
 
 const UpsertProjectSchema = z.object({
   id: z.string().min(1).max(120),
-  productName: z.string().min(1).max(300),
+  productName: z.string().min(1).max(500),
   category: z.string().default('home'),
   priceVnd: z.number().nonnegative().nullable().optional(),
-  productUrl: z.string().max(1500).nullable().optional(),
-  thumbnailUrl: z.string().max(1500).nullable().optional(),
+  productUrl: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v.slice(0, 3000) : v)),
+  thumbnailUrl: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v.slice(0, 3000) : v)),
   status: z.enum(['analyzed', 'voiced', 'ai_video_ready', 'rendered', 'published', 'failed']),
   voiceProvider: z.string().default('vibi-capcut'),
   visualMode: z.string().default('vids-experiment'),
   durationSec: z.number().nonnegative().default(0),
   sceneCount: z.number().int().nonnegative().default(0),
-  caption: z.string().max(2500).nullable().optional(),
+  caption: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v.slice(0, 5000) : v)),
   hashtags: z.array(z.string()).default([]),
   storyboardScenes: z.array(SceneSchema).default([]),
   tiktokPublishId: z.string().max(200).nullable().optional(),
