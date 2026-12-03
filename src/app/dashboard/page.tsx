@@ -26,6 +26,7 @@ import type {
 } from '@/lib/ops/types'
 import {mergeWithLocalFallback, removeLocalProject} from '@/lib/ops/client'
 import {useToast} from '@/components/ui/Toast'
+import {StudioNavTabs} from '@/components/layout/StudioNavTabs'
 
 const STATUS_LABEL: Record<ProjectStatus, {text: string; tone: string}> = {
   analyzed: {
@@ -176,6 +177,8 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <StudioNavTabs active="dashboard" />
+
             <button
               type="button"
               onClick={() => setShowSchemaHint((prev) => !prev)}
@@ -188,26 +191,18 @@ export default function DashboardPage() {
               <Database className="w-3.5 h-3.5" />
               {snapshot?.storageMode === 'supabase'
                 ? 'Supabase PostgreSQL'
-                : 'Lưu cục bộ (Sẵn sàng nối Supabase)'}
+                : 'Lưu cục bộ'}
             </button>
 
             <button
               type="button"
               onClick={() => void loadDashboard()}
               disabled={loading}
-              className="px-3 py-2 rounded-xl text-xs font-medium bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 text-neutral-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              title="Làm mới dữ liệu"
+              className="p-2 rounded-xl text-xs font-medium bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 text-neutral-300 flex items-center justify-center cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Làm mới
             </button>
-
-            <Link
-              href="/create"
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-lg shadow-rose-600/20 transition flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo video mới
-            </Link>
           </div>
         </header>
 

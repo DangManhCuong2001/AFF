@@ -25,8 +25,8 @@ import {
   Check,
   ShieldCheck,
   Flame,
-  LayoutDashboard,
 } from "lucide-react";
+import { StudioNavTabs } from "@/components/layout/StudioNavTabs";
 import {
   ProductInput,
   ProductCategory,
@@ -1851,14 +1851,8 @@ export default function CreateVideoPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 max-w-full">
-            <Link
-              href="/dashboard"
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 hover:border-neutral-700 text-neutral-200 transition flex items-center gap-1.5"
-            >
-              <LayoutDashboard className="w-3.5 h-3.5 text-rose-400" />
-              Dashboard
-            </Link>
+          <div className="flex flex-wrap items-center gap-3 max-w-full">
+            <StudioNavTabs active="create" />
             {tiktokConnected ? (
               <div className="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="px-2.5 py-1 text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
