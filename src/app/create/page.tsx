@@ -1012,7 +1012,7 @@ export default function CreateVideoPage() {
       const firstThumb = product.assets.find(
         (a) => isProductImage(a) && a.url && /^https?:\/\//.test(a.url),
       )?.url;
-      trackProjectMilestone({
+      void trackProjectMilestone({
         id: opsProjectIdRef.current,
         productName: product.name,
         category: product.category,
@@ -1037,12 +1037,13 @@ export default function CreateVideoPage() {
             duration: s.duration,
           }),
         ),
-      });
-      trackApiCall({
-        projectId: opsProjectIdRef.current,
-        service: "gemini-analyze",
-        status: "success",
-        durationMs: Date.now() - analyzeStartedAt,
+      }).finally(() => {
+        trackApiCall({
+          projectId: opsProjectIdRef.current,
+          service: "gemini-analyze",
+          status: "success",
+          durationMs: Date.now() - analyzeStartedAt,
+        });
       });
       if (
         data.contentPlan?.aiStatus &&
@@ -1452,6 +1453,7 @@ export default function CreateVideoPage() {
             ],
           }));
 
+          const clientRenderStartedAt = Date.now();
           const clientResult = await renderVideoOnClient({
             sceneVideos: supportingVideos,
             introVideo,
@@ -1474,6 +1476,27 @@ export default function CreateVideoPage() {
 
           setRenderedVideoUrl(clientResult.blobUrl);
           setRenderedVideoFile(clientResult.file);
+
+          const clientRenderedDur = renderScenes.reduce(
+            (sum, scene) => sum + scene.duration,
+            0,
+          );
+          trackApiCall({
+            projectId: opsProjectIdRef.current,
+            service: "remotion-render",
+            status: "success",
+            durationMs: Date.now() - clientRenderStartedAt,
+          });
+          trackProjectMilestone({
+            id: opsProjectIdRef.current,
+            productName: product.name,
+            status: "rendered",
+            visualMode,
+            durationSec: clientRenderedDur,
+            sceneCount: renderScenes.length,
+            caption,
+            hashtags,
+          });
 
           setGenerationProgress((prev) => ({
             stage: `4/4. Hoàn tất video ${renderScenes.reduce((sum, scene) => sum + scene.duration, 0).toFixed(1)}s theo giọng đọc!`,

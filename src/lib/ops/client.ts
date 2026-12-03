@@ -97,7 +97,7 @@ export function trackProjectMilestone(payload: SaveProjectPayload) {
   else list.unshift(record)
   writeLocal(PROJECTS_KEY, list.slice(0, 100))
 
-  void fetch('/api/ops/projects', {
+  return fetch('/api/ops/projects', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(record),
