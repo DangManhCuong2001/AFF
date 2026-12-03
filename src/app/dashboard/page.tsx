@@ -285,14 +285,14 @@ export default function DashboardPage() {
 
           <div className="p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800 space-y-2">
             <div className="flex items-center justify-between text-xs text-neutral-400">
-              <span>Chi phí API ước tính</span>
+              <span>Chi phí vận hành</span>
               <Coins className="w-4 h-4 text-emerald-400" />
             </div>
             <div className="text-3xl font-bold text-white">
               {formatVnd(snapshot?.summary.totalEstimatedCostVnd ?? 0)}
             </div>
             <p className="text-xs text-neutral-400">
-              Tối ưu gói miễn phí Cloudflare &amp; Google Vids
+              Đang tối ưu 100% Free Tier (Gemini, Cloudflare, Vibi, Supabase)
             </p>
           </div>
         </section>

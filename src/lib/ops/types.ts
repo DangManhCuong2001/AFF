@@ -90,11 +90,11 @@ export const SERVICE_META: Record<
   {label: string; defaultCostVnd: number; tier: 'free' | 'paid'}
 > = {
   'tiktok-import': {label: 'Quét link TikTok Shop', defaultCostVnd: 0, tier: 'free'},
-  'gemini-analyze': {label: 'Gemini AI (Phân tích & Kịch bản)', defaultCostVnd: 20, tier: 'paid'},
+  'gemini-analyze': {label: 'Gemini AI (Phân tích & Kịch bản)', defaultCostVnd: 0, tier: 'free'},
   'cloudflare-context': {label: 'Cloudflare Workers AI (Bối cảnh)', defaultCostVnd: 0, tier: 'free'},
-  'vibi-capcut': {label: 'Vibi CapCut (Giọng đọc)', defaultCostVnd: 250, tier: 'paid'},
-  'vibi-elevenlabs': {label: 'Vibi ElevenLabs (Giọng đọc)', defaultCostVnd: 600, tier: 'paid'},
-  elevenlabs: {label: 'ElevenLabs (Giọng đọc)', defaultCostVnd: 900, tier: 'paid'},
+  'vibi-capcut': {label: 'Vibi CapCut (Giọng đọc)', defaultCostVnd: 0, tier: 'free'},
+  'vibi-elevenlabs': {label: 'Vibi ElevenLabs (Giọng đọc)', defaultCostVnd: 0, tier: 'free'},
+  elevenlabs: {label: 'ElevenLabs (Giọng đọc)', defaultCostVnd: 0, tier: 'free'},
   'google-tts': {label: 'Google TTS (Thử nghiệm)', defaultCostVnd: 0, tier: 'free'},
   'google-vids': {label: 'Video AI 15s (Google Vids)', defaultCostVnd: 0, tier: 'free'},
   'remotion-render': {label: 'Remotion Render MP4', defaultCostVnd: 0, tier: 'free'},
