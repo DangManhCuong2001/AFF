@@ -438,7 +438,7 @@ export function VidsExperimentPanel({
         if (item?.clip?.status === 'complete') continue
         if (!item?.image) throw new Error(item?.error || 'Ảnh tham chiếu chưa sẵn sàng.')
 
-        setNotice('Đang kiểm tra kết nối Google Vids...')
+        setNotice('Đang kiểm tra kết nối máy chủ tạo video AI...')
         try {
           await waitForVidsWorker(() => call({action: 'status'}, cleanToken))
         } catch (error) {
@@ -451,7 +451,7 @@ export function VidsExperimentPanel({
         const promptToUse = item.motion?.prompt || shot.prompt
         // On localhost, if motion plan didn't pass strict physical-path gate, dispatch cleanly via direct bridge so user is never blocked
         const useDirect = !isLocal || !item.motion?.ready
-        setNotice('Đã gửi sang Google Vids — đang tạo clip AI 15 giây (thường mất 1–2 phút)...')
+        setNotice('Đang tạo clip AI 15 giây (thường mất 1–2 phút)...')
 
         let clip: Clip =
           item.clip?.status === 'pending' || item.clip?.status === 'running'
@@ -557,7 +557,7 @@ export function VidsExperimentPanel({
         {(
           [
             ['images', 'Từ ảnh sản phẩm'],
-            ['vids-experiment', '✨ Video AI (Google Vids)'],
+            ['vids-experiment', '✨ Video AI chuyển động'],
           ] as const
         ).map(([value, label]) => (
           <label
@@ -599,8 +599,8 @@ export function VidsExperimentPanel({
                 }`}
               >
                 {workerState === 'ready'
-                  ? `● Đã kết nối${remainingLocalJobs !== undefined ? ` (${remainingLocalJobs} lượt)` : ''}`
-                  : '● Chưa kết nối Bridge'}
+                  ? `● Sẵn sàng${remainingLocalJobs !== undefined ? ` (${remainingLocalJobs} lượt)` : ''}`
+                  : '● Chưa kết nối'}
               </span>
               <button
                 type="button"

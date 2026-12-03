@@ -18,8 +18,6 @@ import {
   Clock,
   Send,
   Download,
-  Key,
-  X,
   Volume2,
   VolumeX,
   Play,
@@ -144,7 +142,7 @@ const CATEGORY_TABS: CategoryTab[] = [
 export default function CreateVideoPage() {
   const [selectedCategory, setSelectedCategory] =
     useState<ProductCategory>("home");
-  const [inputMode, setInputMode] = useState<"url" | "manual">("manual");
+  const [inputMode, setInputMode] = useState<"url" | "manual">("url");
 
   // URL Import State
   const [tiktokUrl, setTiktokUrl] = useState("");
@@ -196,11 +194,13 @@ export default function CreateVideoPage() {
 
   // Creative Director Engine State
   const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [voiceProvider, setVoiceProvider] = useState<VoiceProvider>("google");
+  const [voiceProvider, setVoiceProvider] =
+    useState<VoiceProvider>("vibi-capcut");
   const previewRequestRef = React.useRef<AbortController | null>(null);
   useEffect(() => {
     const savedProvider = localStorage.getItem("voice_provider");
     if (
+      savedProvider === "google" ||
       savedProvider === "elevenlabs" ||
       savedProvider === "vibi" ||
       savedProvider === "vibi-capcut"
@@ -208,8 +208,7 @@ export default function CreateVideoPage() {
       setVoiceProvider(savedProvider);
     }
   }, []);
-  const [selectedVoicePreset, setSelectedVoicePreset] =
-    useState<VoicePersonality>("Natural Friend");
+  const selectedVoicePreset: VoicePersonality = "Natural Friend";
   const [selectedHookId, setSelectedHookId] = useState<string>("");
   const [selectedApproach, setSelectedApproach] =
     useState<StoryApproach>("micro-story");
@@ -263,20 +262,13 @@ export default function CreateVideoPage() {
     message: string;
   } | null>(null);
 
-  // Gemini API Key config
-  const [geminiApiKey, setGeminiApiKey] = useState(() => {
+  // Optional user-provided Gemini API Key from localStorage (server env key is used by default)
+  const [geminiApiKey] = useState(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("gemini_api_key") || "";
     }
     return "";
   });
-  const [tempApiKey, setTempApiKey] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("gemini_api_key") || "";
-    }
-    return "";
-  });
-  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
   const toast = useToast();
 
   // TikTok Connection State
@@ -1649,52 +1641,20 @@ export default function CreateVideoPage() {
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
                   Vipee Studio
-                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono font-medium">
-                    Adaptive Planner Active
-                  </span>
                 </h1>
                 <p className="text-sm text-neutral-400 mt-0.5">
-                  Tự động phân tích sản phẩm, lên kịch bản TikTok UGC &amp; xuất
-                  video với độ chân thực cao
+                  Tạo video review TikTok Affiliate tự động từ link sản phẩm
                 </p>
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 max-w-full">
-            <button
-              type="button"
-              onClick={() => {
-                setTempApiKey(geminiApiKey);
-                setShowApiKeyModal(true);
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition flex items-center gap-1.5 cursor-pointer ${
-                geminiApiKey
-                  ? "bg-emerald-950/40 border-emerald-500/30 text-emerald-300 hover:border-emerald-500/60"
-                  : "bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
-              }`}
-            >
-              <Key className="w-3.5 h-3.5 text-amber-400" />
-              {geminiApiKey ? "Gemini API Connected" : "Cài đặt Gemini API Key"}
-            </button>
-
-            <select
-              aria-label="Cách gửi video TikTok"
-              value={postingMode}
-              disabled={publishing}
-              onChange={(event) =>
-                changePostingMode(event.target.value as TikTokPostingMode)
-              }
-              className="bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-300"
-            >
-              <option value="publish">TikTok: Đăng trực tiếp</option>
-              <option value="upload">TikTok: Chuyển vào Inbox</option>
-            </select>
             {tiktokConnected ? (
               <div className="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="px-2.5 py-1 text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  TikTok Connected
+                  Đã kết nối TikTok
                 </span>
                 <button
                   type="button"
@@ -1702,7 +1662,7 @@ export default function CreateVideoPage() {
                   className="px-2 py-1 text-xs font-medium text-neutral-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition"
                   title="Ngắt kết nối tài khoản để kết nối lại"
                 >
-                  Disconnect
+                  Ngắt kết nối
                 </button>
               </div>
             ) : (
@@ -1714,93 +1674,8 @@ export default function CreateVideoPage() {
                 Kết nối TikTok
               </a>
             )}
-
-            <Link
-              href="/integrations"
-              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 transition flex items-center gap-1.5 text-neutral-300"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
-              Integrations
-            </Link>
           </div>
         </header>
-
-        {/* Gemini API Key Modal */}
-        {showApiKeyModal && (
-          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl relative">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400">
-                    <Key className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-base text-white">
-                      Cấu hình Google Gemini API
-                    </h3>
-                    <p className="text-xs text-neutral-400">
-                      Dùng để phân tích sản phẩm và tạo kịch bản thật
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowApiKeyModal(false)}
-                  className="p-1 rounded-lg hover:bg-neutral-800 text-neutral-400 hover:text-white"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-neutral-300 block">
-                  Gemini API Key:
-                </label>
-                <input
-                  type="password"
-                  value={tempApiKey}
-                  onChange={(e) => setTempApiKey(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
-                />
-                <p className="text-[11px] text-neutral-500 leading-relaxed">
-                  Khóa API được lưu an toàn trên trình duyệt. Bạn có thể lấy key
-                  miễn phí tại{" "}
-                  <a
-                    href="https://aistudio.google.com/app/apikey"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-rose-400 hover:underline"
-                  >
-                    Google AI Studio
-                  </a>
-                  .
-                </p>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-800">
-                <button
-                  type="button"
-                  onClick={() => setShowApiKeyModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-800 hover:bg-neutral-700 text-neutral-300 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGeminiApiKey(tempApiKey.trim());
-                    localStorage.setItem("gemini_api_key", tempApiKey.trim());
-                    setShowApiKeyModal(false);
-                  }}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white shadow-lg shadow-rose-600/20 cursor-pointer"
-                >
-                  Lưu khóa API
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Section 5: Category Engine Selector Tabs */}
         <div className="space-y-3">
@@ -1890,7 +1765,7 @@ export default function CreateVideoPage() {
                   1
                 </span>
                 <span className="truncate">
-                  1. Nhập sản phẩm &amp; Thời lượng
+                  1. Nhập sản phẩm
                 </span>
               </button>
 
@@ -1910,7 +1785,7 @@ export default function CreateVideoPage() {
                   2
                 </span>
                 <span className="truncate">
-                  2. Phân tích &amp; Lập kế hoạch
+                  2. Kịch bản &amp; Giọng đọc
                 </span>
               </button>
 
@@ -1930,7 +1805,7 @@ export default function CreateVideoPage() {
                   3
                 </span>
                 <span className="truncate">
-                  3. Tạo Layout &amp; Video Studio
+                  3. Tạo Video AI &amp; Xuất MP4
                 </span>
               </button>
             </div>
@@ -1967,20 +1842,6 @@ export default function CreateVideoPage() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setInputMode("manual")}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
-                          inputMode === "manual"
-                            ? "bg-rose-600 text-white shadow-sm"
-                            : "bg-neutral-800 text-neutral-400 hover:text-white"
-                        }`}
-                      >
-                        <span>✍️ Nhập thông tin (Affiliate cá nhân)</span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/20 text-white font-mono font-normal">
-                          Khuyên dùng
-                        </span>
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => setInputMode("url")}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
                           inputMode === "url"
@@ -1989,9 +1850,21 @@ export default function CreateVideoPage() {
                         }`}
                       >
                         <LinkIcon className="w-3.5 h-3.5" />
-                        <span>
-                          Dán link TikTok Shop (Tự động lấy thông tin)
+                        <span>Dán link TikTok Shop</span>
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/20 text-white font-mono font-normal">
+                          Nhanh nhất
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInputMode("manual")}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+                          inputMode === "manual"
+                            ? "bg-rose-600 text-white shadow-sm"
+                            : "bg-neutral-800 text-neutral-400 hover:text-white"
+                        }`}
+                      >
+                        <span>✍️ Nhập thủ công</span>
                       </button>
                     </div>
 
@@ -2122,107 +1995,112 @@ export default function CreateVideoPage() {
                       </div>
                     </div>
 
-                    {/* Problem Solved - Core for Hook */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-medium text-amber-300 flex items-center gap-1.5">
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          Vấn đề khó chịu mà sản phẩm giải quyết (Problem
-                          Solved) *
-                        </label>
-                        <span className="text-[10px] text-neutral-500 font-mono">
-                          Dùng để tạo 3s Hook đầu
-                        </span>
-                      </div>
-                      <textarea
-                        rows={2}
-                        value={product.problemSolved || ""}
-                        onChange={(e) =>
-                          setProduct({
-                            ...product,
-                            problemSolved: e.target.value,
-                          })
-                        }
-                        placeholder="VD: Dây sạc thường xuyên rơi xuống gầm bàn mỗi khi rút máy làm bừa bộn và mất công cúi xuống nhặt."
-                        className="w-full bg-neutral-950 border border-amber-900/40 rounded-lg p-2.5 text-xs text-neutral-200 focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
+                    {/* Optional detailed product info (collapsed by default to keep Step 1 clean) */}
+                    <details className="rounded-xl border border-neutral-800/80 bg-neutral-950/40 px-3.5 py-2.5">
+                      <summary className="cursor-pointer select-none text-xs font-medium text-neutral-400 hover:text-neutral-200">
+                        Tùy chỉnh thêm thông tin chi tiết (không bắt buộc)
+                      </summary>
+                      <div className="mt-3 space-y-3">
+                        {/* Problem Solved - Core for Hook */}
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-amber-300 flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            Vấn đề sản phẩm giải quyết
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={product.problemSolved || ""}
+                            onChange={(e) =>
+                              setProduct({
+                                ...product,
+                                problemSolved: e.target.value,
+                              })
+                            }
+                            placeholder="VD: Dây sạc thường xuyên rơi xuống gầm bàn mỗi khi rút máy làm bừa bộn."
+                            className="w-full bg-neutral-950 border border-neutral-800 rounded-lg p-2.5 text-xs text-neutral-200 focus:outline-none focus:border-amber-500"
+                          />
+                        </div>
 
-                    {/* Benefits & Features */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-emerald-300 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Lợi ích nổi
-                          bật (Benefits)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={product.benefits?.join("\n") || ""}
-                          onChange={(e) =>
-                            setProduct({
-                              ...product,
-                              benefits: e.target.value.split("\n"),
-                            })
-                          }
-                          placeholder="Mỗi dòng 1 lợi ích:&#10;- Giữ nhiều dây cố định mép bàn&#10;- Bàn làm việc thẩm mỹ tức thì"
-                          className="w-full bg-neutral-950 border border-neutral-800 rounded-lg p-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500 font-sans"
-                        />
-                      </div>
+                        {/* Benefits & Features */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-emerald-300 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Lợi ích
+                              nổi bật
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={product.benefits?.join("\n") || ""}
+                              onChange={(e) =>
+                                setProduct({
+                                  ...product,
+                                  benefits: e.target.value.split("\n"),
+                                })
+                              }
+                              placeholder="Mỗi dòng 1 lợi ích"
+                              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg p-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500 font-sans"
+                            />
+                          </div>
 
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-neutral-300">
-                          Đặc điểm kỹ thuật (Features)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={product.features?.join("\n") || ""}
-                          onChange={(e) =>
-                            setProduct({
-                              ...product,
-                              features: e.target.value.split("\n"),
-                            })
-                          }
-                          placeholder="Mỗi dòng 1 đặc điểm:&#10;- Silicon mềm dẻo không gãy dây&#10;- Băng dính 3M siêu dính"
-                          className="w-full bg-neutral-950 border border-neutral-800 rounded-lg p-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500 font-sans"
-                        />
-                      </div>
-                    </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-neutral-300">
+                              Đặc điểm nổi bật
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={product.features?.join("\n") || ""}
+                              onChange={(e) =>
+                                setProduct({
+                                  ...product,
+                                  features: e.target.value.split("\n"),
+                                })
+                              }
+                              placeholder="Mỗi dòng 1 đặc điểm"
+                              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg p-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500 font-sans"
+                            />
+                          </div>
+                        </div>
 
-                    {/* Target Audience & How to use */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-neutral-300">
-                          Cách sử dụng (How to use)
-                        </label>
-                        <input
-                          type="text"
-                          value={product.howToUse || ""}
-                          onChange={(e) =>
-                            setProduct({ ...product, howToUse: e.target.value })
-                          }
-                          placeholder="VD: Lau sạch mép bàn, bóc lớp dán và ấn chặt 10s"
-                          className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500"
-                        />
-                      </div>
+                        {/* Target Audience & How to use */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-neutral-300">
+                              Cách sử dụng
+                            </label>
+                            <input
+                              type="text"
+                              value={product.howToUse || ""}
+                              onChange={(e) =>
+                                setProduct({
+                                  ...product,
+                                  howToUse: e.target.value,
+                                })
+                              }
+                              placeholder="VD: Lau sạch mép bàn, bóc lớp dán và ấn chặt 10s"
+                              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500"
+                            />
+                          </div>
 
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-neutral-300">
-                          Đối tượng khách hàng (Target audience)
-                        </label>
-                        <input
-                          type="text"
-                          value={product.targetAudience || ""}
-                          onChange={(e) =>
-                            setProduct({
-                              ...product,
-                              targetAudience: e.target.value,
-                            })
-                          }
-                          placeholder="VD: Dân văn phòng, người làm việc tại nhà"
-                          className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500"
-                        />
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-neutral-300">
+                              Khách hàng phù hợp
+                            </label>
+                            <input
+                              type="text"
+                              value={product.targetAudience || ""}
+                              onChange={(e) =>
+                                setProduct({
+                                  ...product,
+                                  targetAudience: e.target.value,
+                                })
+                              }
+                              placeholder="VD: Dân văn phòng, người làm việc tại nhà"
+                              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-neutral-200 focus:outline-none focus:border-rose-500"
+                            />
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    </details>
                   </div>
                 </div>
 
@@ -2370,12 +2248,12 @@ export default function CreateVideoPage() {
 
                 {/* AI product context generation is always enabled by default and hidden from UI. */}
 
-                {/* Automatic recommendation or a manually selected duration target. */}
+                {/* Compact video duration selector */}
                 <div className="p-4 rounded-2xl bg-neutral-900/80 border border-neutral-800 space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-neutral-200 flex items-center gap-2">
                       <Clock className="w-4 h-4 text-amber-400" />
-                      Chọn độ dài video TikTok
+                      Độ dài video TikTok
                     </label>
                     <span className="text-[11px] text-neutral-400 font-mono">
                       Đang chọn:{" "}
@@ -2385,115 +2263,49 @@ export default function CreateVideoPage() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                    <button
-                      type="button"
-                      aria-pressed={selectedDuration === "auto"}
-                      onClick={() => setSelectedDuration("auto")}
-                      className={`sm:col-span-4 p-3 rounded-xl border text-left ${selectedDuration === "auto" ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/30" : "border-neutral-800 bg-neutral-950/60"}`}
-                    >
-                      <span className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-white">
-                          Tự động — Gemini đề xuất
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                          Khuyên dùng
-                        </span>
-                      </span>
-                      <span className="block text-[11px] text-neutral-400 mt-2 leading-snug">
-                        Chọn độ dài theo nội dung, ưu tiên 20–30 giây khi đủ
-                        thông tin. Có thể ngắn hơn khi ít dữ liệu; không kéo dài
-                        bằng câu lặp.
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={selectedDuration === 22}
-                      onClick={() => setSelectedDuration(22)}
-                      className={`p-3 rounded-xl border text-left ${selectedDuration === 22 ? "border-emerald-500 bg-emerald-500/10" : "border-neutral-800 bg-neutral-950/60"}`}
-                    >
-                      <p className="font-bold text-sm text-white">22 Giây</p>
-                      <p className="text-[11px] text-neutral-400 mt-2">
-                        Chọn mốc 22 giây làm mục tiêu
-                      </p>
-                    </button>
-                    {/* 15s Option */}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDuration(15)}
-                      className={`p-3 rounded-xl border text-left transition flex flex-col justify-between cursor-pointer ${
-                        selectedDuration === 15
-                          ? "border-amber-500 bg-amber-500/10 text-white ring-1 ring-amber-500/30"
-                          : "border-neutral-800 bg-neutral-950/60 text-neutral-400 hover:border-neutral-700"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-bold text-sm text-white">
-                          15 Giây
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold font-mono">
-                          Ngắn gọn
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-neutral-400 leading-snug">
-                        Một ý chính, phù hợp khi ít ảnh và thông tin.
-                      </p>
-                    </button>
-
-                    {/* 30s Option */}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDuration(30)}
-                      className={`p-3 rounded-xl border text-left transition flex flex-col justify-between cursor-pointer ${
-                        selectedDuration === 30
-                          ? "border-cyan-500 bg-cyan-500/10 text-white ring-1 ring-cyan-500/30"
-                          : "border-neutral-800 bg-neutral-950/60 text-neutral-400 hover:border-neutral-700"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-bold text-sm text-white">
-                          30 Giây
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-semibold font-mono">
-                          Nhiều thông tin
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-neutral-400 leading-snug">
-                        Thêm chi tiết khi có đủ ảnh và thông tin có nguồn.
-                      </p>
-                    </button>
-
-                    {/* 45s Option */}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDuration(45)}
-                      className={`p-3 rounded-xl border text-left transition flex flex-col justify-between cursor-pointer ${
-                        selectedDuration === 45
-                          ? "border-rose-500 bg-rose-500/10 text-white ring-1 ring-rose-500/30"
-                          : "border-neutral-800 bg-neutral-950/60 text-neutral-400 hover:border-neutral-700"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-bold text-sm text-white">
-                          45 Giây
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-semibold font-mono">
-                          Chuyên sâu
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-neutral-400 leading-snug">
-                        Chỉ dùng khi dữ liệu đủ; app có thể đề xuất bản ngắn
-                        hơn.
-                      </p>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1 text-[11px] text-neutral-400">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>
-                      Giá và lựa chọn cần khớp trang sản phẩm. Video không tự
-                      thêm mức giá hoặc ưu đãi chưa xác minh.
-                    </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        {
+                          value: "auto" as const,
+                          label: "Tự động",
+                          sub: "Khuyên dùng",
+                        },
+                        { value: 15 as const, label: "15 Giây", sub: "Ngắn gọn" },
+                        {
+                          value: 22 as const,
+                          label: "22 Giây",
+                          sub: "Tiêu chuẩn",
+                        },
+                        {
+                          value: 30 as const,
+                          label: "30 Giây",
+                          sub: "Chi tiết",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = selectedDuration === opt.value;
+                      return (
+                        <button
+                          key={String(opt.value)}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedDuration(opt.value)}
+                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                            active
+                              ? "border-emerald-500 bg-emerald-500/15 text-white ring-1 ring-emerald-500/30"
+                              : "border-neutral-800 bg-neutral-950/60 text-neutral-400 hover:border-neutral-700"
+                          }`}
+                        >
+                          <div className="font-bold text-xs text-white">
+                            {opt.label}
+                          </div>
+                          <div className="text-[11px] text-neutral-400 mt-0.5">
+                            {opt.sub}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -2546,86 +2358,49 @@ export default function CreateVideoPage() {
                   </div>
                 </div>
 
-                {/* ContentPlanSummary debug panel intentionally hidden to keep Step 2 clean. */}
+                {/* ContentPlanSummary & manual context upload hidden unless context generation fails */}
                 {contextError && (
                   <div
                     role="alert"
-                    className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 space-y-2"
+                    className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 space-y-2.5"
                   >
-                    <p>Chưa có ảnh bối cảnh: {contextError}</p>
-                    {contextRequiresSetup && (
-                      <div className="space-y-2">
-                        <p>
-                          Cấu hình Account ID và API token Cloudflare trong
-                          .env.local, sau đó khởi động lại app. Gemini API key
-                          chỉ dùng cho phân tích và kịch bản.
-                        </p>
-                        <div className="flex flex-wrap gap-3">
-                          <a
-                            href="https://dash.cloudflare.com/"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline"
-                          >
-                            Mở Cloudflare Workers AI
-                          </a>
-                          <a
-                            href="https://developers.cloudflare.com/workers-ai/get-started/rest-api/"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline"
-                          >
-                            Hướng dẫn cấu hình Cloudflare
-                          </a>
-                        </div>
-                      </div>
-                    )}
-                    {contextCanRetry && (
-                      <button
-                        type="button"
-                        disabled={
-                          isGeneratingContext ||
-                          isRegeneratingAngle ||
-                          analyzing
-                        }
-                        onClick={handleRetryContext}
-                        className="px-3 py-2 rounded-lg bg-neutral-800 text-white disabled:opacity-50"
-                      >
-                        {isGeneratingContext
-                          ? "Đang tạo..."
-                          : contextRequiresSetup
-                            ? "Đã cấu hình Cloudflare — kiểm tra lại"
-                            : "Thử tạo bối cảnh lại"}
-                      </button>
-                    )}
+                    <p>Chưa tự tạo được ảnh bối cảnh: {contextError}</p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {contextCanRetry && (
+                        <button
+                          type="button"
+                          disabled={
+                            isGeneratingContext ||
+                            isRegeneratingAngle ||
+                            analyzing
+                          }
+                          onClick={handleRetryContext}
+                          className="px-3 py-1.5 rounded-lg bg-neutral-800 text-white disabled:opacity-50"
+                        >
+                          {isGeneratingContext
+                            ? "Đang tạo..."
+                            : contextRequiresSetup
+                              ? "Kiểm tra lại"
+                              : "Thử tạo lại"}
+                        </button>
+                      )}
+                      <label className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white cursor-pointer">
+                        Tải ảnh bối cảnh từ máy
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleUploadContext}
+                          disabled={
+                            isGeneratingContext ||
+                            isRegeneratingAngle ||
+                            isRenderingVideo ||
+                            analyzing
+                          }
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
                   </div>
-                )}
-                <div className="p-4 rounded-xl border border-neutral-800 bg-neutral-900 text-xs text-neutral-300 space-y-2">
-                  <label className="block font-semibold">
-                    Dùng ảnh bối cảnh có sẵn
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleUploadContext}
-                      disabled={
-                        isGeneratingContext ||
-                        isRegeneratingAngle ||
-                        isRenderingVideo ||
-                        analyzing
-                      }
-                      className="mt-2 block w-full text-neutral-400"
-                    />
-                  </label>
-                  <p className="text-neutral-500">
-                    Tải ảnh rõ toàn bộ sản phẩm để dùng cho cảnh mở đầu và kết
-                    thúc. Thay ảnh bối cảnh không tạo lại voice.
-                  </p>
-                </div>
-                {getContextImage(analysisResult.storyboard.scenes) && (
-                  <p className="text-xs text-emerald-300">
-                    Đã có ảnh bối cảnh. Cảnh mở đầu và kết thúc trong preview và
-                    bản xuất dùng cùng ảnh này.
-                  </p>
                 )}
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -2641,10 +2416,10 @@ export default function CreateVideoPage() {
                           </div>
                           <div>
                             <h3 className="text-xs font-bold text-white tracking-wide uppercase flex items-center gap-1.5">
-                              VIPEE CREATIVE DIRECTOR
+                              Ý TƯỞNG &amp; GIỌNG ĐỌC
                             </h3>
-                            <p className="text-[10px] text-rose-400 font-mono">
-                              Nội dung theo ảnh và thông tin sản phẩm
+                            <p className="text-[10px] text-rose-400">
+                              Kịch bản tự động từ hình ảnh và thông tin sản phẩm
                             </p>
                           </div>
                         </div>
@@ -2671,7 +2446,7 @@ export default function CreateVideoPage() {
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-semibold text-neutral-400 flex items-center gap-1">
-                            💡 Creative Concept:
+                            💡 Ý tưởng chủ đạo:
                           </span>
                           <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20 font-bold uppercase">
                             {analysisResult.contentPlan?.format ||
@@ -2700,7 +2475,7 @@ export default function CreateVideoPage() {
                       {analysisResult.creativePlan?.emotionalArc && (
                         <div className="space-y-1.5">
                           <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-400 block">
-                            Đường cong cảm xúc (Emotional Arc):
+                            Nhịp cảm xúc video:
                           </span>
                           <div className="flex flex-wrap gap-1.5">
                             {analysisResult.creativePlan.emotionalArc.map(
@@ -2818,12 +2593,12 @@ export default function CreateVideoPage() {
                         </div>
                       </div>
 
-                      {/* 4. Human Voice Director & Preset Selector */}
+                      {/* 4. Voice Selector */}
                       <div className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-neutral-200 flex items-center gap-1.5">
                             <Volume2 className="w-3.5 h-3.5 text-rose-400" />
-                            Human Voice Director (Giọng thuyết minh)
+                            Giọng thuyết minh
                           </span>
                           <button
                             type="button"
@@ -2844,14 +2619,14 @@ export default function CreateVideoPage() {
                             ) : (
                               <>
                                 <Play className="w-3 h-3 text-rose-400" />
-                                <span>Nghe thử Voice</span>
+                                <span>Nghe thử</span>
                               </>
                             )}
                           </button>
                         </div>
 
-                        <label className="block space-y-2 text-xs text-neutral-300">
-                          <span>Nhà cung cấp giọng đọc</span>
+                        <label className="block space-y-1.5 text-xs text-neutral-300">
+                          <span>Chọn giọng đọc</span>
                           <select
                             value={voiceProvider}
                             disabled={isRenderingVideo || publishing}
@@ -2881,22 +2656,19 @@ export default function CreateVideoPage() {
                             }}
                             className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-white disabled:opacity-50"
                           >
-                            <option value="google">Google — Test video</option>
-                            <option value="elevenlabs">
-                              ElevenLabs — Video chính thức
+                            <option value="vibi-capcut">
+                              Giọng CapCut tiếng Việt (Khuyên dùng)
                             </option>
-                            <option value="vibi">Vibi — ElevenLabs</option>
-                            <option value="vibi-capcut">Vibi — CapCut</option>
+                            <option value="vibi">
+                              Giọng ElevenLabs (Vibi)
+                            </option>
+                            <option value="elevenlabs">
+                              Giọng ElevenLabs trực tiếp
+                            </option>
+                            <option value="google">
+                              Giọng Google (Thử nghiệm)
+                            </option>
                           </select>
-                          <p className="text-[11px] text-neutral-500">
-                            {voiceProvider === "google"
-                              ? "Giọng Google Translate tiếng Việt. Không sử dụng credits ElevenLabs; các preset phong cách không đổi giọng Google."
-                              : voiceProvider === "vibi"
-                                ? "Giọng ElevenLabs được tạo qua Vibi bằng Voice ID chính đã cấu hình; nghe thử và tạo video đều sử dụng credits Vibi."
-                                : voiceProvider === "vibi-capcut"
-                                  ? "Giọng CapCut tiếng Việt được tạo qua Vibi bằng Voice ID CapCut riêng; mức credits phụ thuộc giá hiển thị của Vibi."
-                                  : "Giọng ElevenLabs, sử dụng credits khi nghe thử và tạo thuyết minh."}
-                          </p>
                         </label>
 
                         {voiceError && (
@@ -2905,81 +2677,25 @@ export default function CreateVideoPage() {
                           </p>
                         )}
 
-                        {/* Presets */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                          {[
-                            {
-                              id: "Natural Friend",
-                              label: "🌿 Bạn bè tự nhiên",
-                            },
-                            { id: "Warm Reviewer", label: "☕ Review ấm áp" },
-                            {
-                              id: "Curious Tester",
-                              label: "🔍 Tò mò trải nghiệm",
-                            },
-                            {
-                              id: "Energetic Seller",
-                              label: "⚡ Năng động sôi nổi",
-                            },
-                            {
-                              id: "Calm Explainer",
-                              label: "🧘 Điềm tĩnh gãy gọn",
-                            },
-                          ].map((preset) => {
-                            const isDisabled = preset.id !== "Natural Friend";
-                            return (
-                              <button
-                                key={preset.id}
-                                type="button"
-                                disabled={isDisabled}
-                                title={
-                                  isDisabled
-                                    ? "Hiện tại chỉ hỗ trợ giọng Bạn bè tự nhiên"
-                                    : undefined
-                                }
-                                onClick={() => {
-                                  if (!isDisabled) {
-                                    setSelectedVoicePreset(
-                                      preset.id as VoicePersonality,
-                                    );
-                                  }
-                                }}
-                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition ${
-                                  selectedVoicePreset === preset.id
-                                    ? "bg-rose-600/20 border-rose-500 text-white font-bold"
-                                    : isDisabled
-                                      ? "bg-neutral-900/50 border-neutral-800/60 text-neutral-600 opacity-45 cursor-not-allowed"
-                                      : "bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white"
-                                }`}
-                              >
-                                {preset.label}
-                              </button>
-                            );
-                          })}
+                        <div className="flex items-center justify-between text-[11px] text-neutral-400">
+                          <span>Phong cách đọc:</span>
+                          <span className="px-2.5 py-1 rounded-lg bg-rose-600/20 border border-rose-500/50 text-white font-semibold">
+                            🌿 Bạn bè tự nhiên
+                          </span>
                         </div>
-
-                        <p className="text-[10px] text-neutral-400 leading-relaxed">
-                          Giọng đọc được tạo theo từng cảnh; thời lượng preview
-                          được cập nhật theo âm thanh thực tế.
-                        </p>
                       </div>
 
-                      {/* 5. Authentic OfferEngine Guard */}
+                      {/* 5. CTA */}
                       <div className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 text-[11px] text-neutral-300 space-y-1.5">
                         <div className="flex items-center gap-1.5 font-bold text-amber-300">
                           <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                          OfferEngine &amp; CTA Tự nhiên:
+                          Lời kêu gọi hành động (CTA):
                         </div>
                         <p className="italic text-white">
                           &quot;
                           {analysisResult.creativePlan?.cta ||
                             analysisResult.strategy.cta}
                           &quot;
-                        </p>
-                        <p className="text-[10px] text-neutral-400">
-                          ✅ Cam kết: Không gán sale ảo, không tạo khan hiếm giả
-                          tạo. Chỉ dùng giá thật hoặc dẫn dắt tự nhiên từ kết
-                          quả câu chuyện.
                         </p>
                       </div>
                     </div>
@@ -2991,7 +2707,7 @@ export default function CreateVideoPage() {
                       <div className="flex items-center justify-between">
                         <h3 className="font-semibold text-sm text-neutral-200 flex items-center gap-2">
                           <Clock className="w-4 h-4 text-rose-400" />
-                          Storyboard Phân Cảnh (Audio-First Sync)
+                          Kịch bản từng cảnh
                         </h3>
                         <span className="text-xs text-neutral-500 font-mono">
                           {analysisResult.storyboard.scenes.length} cảnh •{" "}
@@ -3007,7 +2723,7 @@ export default function CreateVideoPage() {
                           >
                             <div className="flex items-center justify-between">
                               <span className="font-mono font-bold text-rose-400 text-[11px] flex items-center gap-1.5">
-                                Scene {idx + 1} • {scene.type.toUpperCase()}
+                                Cảnh {idx + 1}
                               </span>
                               <span className="text-[10px] px-2 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-neutral-400 font-mono">
                                 {scene.duration.toFixed(1)}s
@@ -3026,50 +2742,10 @@ export default function CreateVideoPage() {
                             </div>
 
                             <div className="pt-1.5 border-t border-neutral-900 text-[11px] text-neutral-400 italic">
-                              🗣️ Lời thoại: &quot;{scene.voice}&quot;
+                              🗣️ &quot;{scene.voice}&quot;
                             </div>
-                            {scene.renderPlan && (
-                              <div className="space-y-1 text-[11px] text-neutral-400">
-                                <p>Mục đích: {scene.renderPlan.purpose}</p>
-                                <p>
-                                  Ảnh:{" "}
-                                  {product.assets.filter(isProductImage)[
-                                    scene.renderPlan.assetIndex
-                                  ]?.name ||
-                                    `Ảnh ${scene.renderPlan.assetIndex + 1}`}{" "}
-                                  ·{" "}
-                                  {scene.renderPlan.framing === "detail"
-                                    ? "Cận chi tiết"
-                                    : "Toàn ảnh"}
-                                </p>
-                                {scene.renderPlan.evidenceIds.length > 0 && (
-                                  <p>
-                                    Nguồn:{" "}
-                                    {scene.renderPlan.evidenceIds
-                                      .map((id) =>
-                                        analysisResult.contentPlan?.facts.find(
-                                          (fact) => fact.id === id,
-                                        )?.source === "image"
-                                          ? "Quan sát ảnh"
-                                          : "Thông tin bạn nhập",
-                                      )
-                                      .join(" · ")}
-                                  </p>
-                                )}
-                              </div>
-                            )}
                           </div>
                         ))}
-                      </div>
-
-                      <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
-                        <span>
-                          Trạng thái:{" "}
-                          <strong>Kịch bản sáng tạo hoàn chỉnh</strong>
-                        </span>
-                        <span className="font-mono text-[11px]">
-                          Vipee Engine Ready
-                        </span>
                       </div>
 
                       {/* PROMINENT BUTTON TO GO TO STEP 3 */}
@@ -3079,8 +2755,7 @@ export default function CreateVideoPage() {
                         className="w-full py-4 px-5 rounded-2xl font-bold text-sm bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-neutral-950 shadow-xl shadow-emerald-500/25 transition flex items-center justify-center gap-2 transform hover:scale-[1.01] cursor-pointer"
                       >
                         <Sparkles className="w-4 h-4 fill-current" />
-                        TIẾP TỤC: TẠO LAYOUT &amp; VIDEO STUDIO (
-                        {analysisResult.storyboard.scenes.length} Phân Cảnh) ➔
+                        TIẾP TỤC: TẠO VIDEO AI &amp; XUẤT MP4 ➔
                       </button>
                     </div>
                   </div>
@@ -3134,13 +2809,11 @@ export default function CreateVideoPage() {
                       </span>
                       <div>
                         <h3 className="text-base font-bold text-white">
-                          Video Studio TikTok (Xem trước 60fps &amp; Xuất MP4)
+                          Xem trước &amp; Xuất Video MP4
                         </h3>
                         <p className="text-xs text-neutral-400">
-                          Đồng bộ hoàn hảo giữa{" "}
-                          {analysisResult.storyboard.scenes.length} layout
-                          thương mại, hình ảnh sản phẩm và thuyết minh tiếng
-                          Việt.
+                          Đồng bộ clip AI, hình ảnh sản phẩm và giọng đọc tiếng
+                          Việt ({analysisResult.storyboard.scenes.length} cảnh).
                         </p>
                       </div>
                     </div>
@@ -3167,7 +2840,7 @@ export default function CreateVideoPage() {
                         renderedVideoUrl={renderedVideoUrl}
                       />
 
-                      {renderedVideoUrl ? (
+                      {renderedVideoUrl && (
                         <a
                           href={renderedVideoUrl}
                           download={`${(product.name || "tiktok_video").replace(/[^a-zA-Z0-9_-]/g, "_")}_1080x1920.mp4`}
@@ -3176,24 +2849,6 @@ export default function CreateVideoPage() {
                           <Download className="w-4 h-4" />
                           Tải video MP4 về máy
                         </a>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={
-                            isRenderingVideo ||
-                            isGeneratingVoice ||
-                            isGeneratingContext ||
-                            !canRenderVisuals ||
-                            !product.assets.some(isProductImage)
-                          }
-                          onClick={handleStartGeneratingVideo}
-                          className="w-full py-3 px-4 rounded-2xl bg-neutral-900 border border-neutral-700 hover:border-emerald-500/50 hover:bg-neutral-800 text-neutral-200 hover:text-white font-semibold text-xs transition flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-50"
-                        >
-                          <Download className="w-4 h-4 text-emerald-400" />
-                          {isRenderingVideo
-                            ? "Đang render video..."
-                            : "Xuất & Tải Video MP4 chuẩn Preview"}
-                        </button>
                       )}
                     </div>
 
@@ -3204,17 +2859,16 @@ export default function CreateVideoPage() {
                         <div className="flex items-center justify-between">
                           <div>
                             <h4 className="font-bold text-sm text-white">
-                              Xuất File Video MP4 (1080x1920)
+                              Xuất File Video MP4 (1080×1920)
                             </h4>
                             <p className="text-xs text-neutral-400 mt-0.5">
-                              Dựng video chất lượng cao qua Remotion Studio
-                              Engine với đầy đủ âm thanh thuyết minh và nhạc nền
-                              TikTok.
+                              Xuất video dọc 9:16 chuẩn TikTok kèm giọng đọc và
+                              nhạc nền.
                             </p>
                           </div>
                           <span className="text-xs font-mono px-2 py-0.5 rounded bg-neutral-800 text-neutral-300">
                             {playbackDuration.toFixed(1)}s •{" "}
-                            {analysisResult.storyboard.scenes.length} scenes
+                            {analysisResult.storyboard.scenes.length} cảnh
                           </span>
                         </div>
 
@@ -3249,12 +2903,14 @@ export default function CreateVideoPage() {
                               isGeneratingVoice ||
                               !canRenderVisuals
                             }
-                            className="w-full py-3.5 px-5 rounded-xl font-bold text-xs uppercase tracking-wide bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-white shadow-lg shadow-rose-900/30 transition flex items-center justify-center gap-2 cursor-pointer"
+                            className="w-full py-3.5 px-5 rounded-xl font-bold text-xs uppercase tracking-wide bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-white shadow-lg shadow-rose-900/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Film className="w-4 h-4" />
                             {renderedVideoUrl
-                              ? "Render lại Video MP4 khác"
-                              : "Bắt đầu Render Video MP4 "}
+                              ? "Xuất lại Video MP4"
+                              : !canRenderVisuals
+                                ? "Hãy tạo Video AI ở trên trước"
+                                : "Xuất Video MP4"}
                           </button>
                         )}
                       </div>
@@ -3384,7 +3040,7 @@ export default function CreateVideoPage() {
                           <div className="pt-3 border-t border-neutral-800 space-y-2.5">
                             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
                               <span className="text-neutral-300">
-                                Chế độ hiển thị (Privacy Level):
+                                Quyền riêng tư:
                               </span>
                               <select
                                 value={privacyLevel}
@@ -3398,17 +3054,17 @@ export default function CreateVideoPage() {
                                 className="max-w-full min-w-0 bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-1 text-xs text-neutral-300"
                               >
                                 <option value="SELF_ONLY">
-                                  SELF_ONLY (Bắt buộc khi đang chờ TikTok duyệt)
+                                  Chỉ mình tôi (Riêng tư)
                                 </option>
                                 <option value="PUBLIC_TO_EVERYONE">
-                                  PUBLIC_TO_EVERYONE (Công khai)
+                                  Công khai
                                 </option>
                               </select>
                             </div>
 
                             <div className="flex items-center justify-between text-xs">
                               <span className="text-neutral-300">
-                                Gắn nhãn nội dung do AI tạo (is_aigc):
+                                Nhãn nội dung AI:
                               </span>
                               <label className="flex items-center gap-2 cursor-pointer text-xs font-medium">
                                 <input
@@ -3428,8 +3084,8 @@ export default function CreateVideoPage() {
                                   }
                                 >
                                   {isAigc || visualMode === "vids-experiment"
-                                    ? "Bật (Gắn nhãn do AI tạo)"
-                                    : "Tắt (Không gắn nhãn AI)"}
+                                    ? "Tự động gắn nhãn AI"
+                                    : "Không gắn nhãn AI"}
                                 </span>
                               </label>
                             </div>
@@ -3440,23 +3096,18 @@ export default function CreateVideoPage() {
                         <div className="pt-2 flex gap-3">
                           <button
                             type="button"
-                            onClick={() => {
-                              if (!renderedVideoUrl && !renderedVideoFile) {
-                                handleStartGeneratingVideo();
-                              } else {
-                                handlePublishToTikTok();
-                              }
-                            }}
+                            onClick={handlePublishToTikTok}
                             disabled={
                               publishing ||
                               isRenderingVideo ||
                               isGeneratingVoice ||
                               !canSendToTikTok ||
+                              (!renderedVideoUrl && !renderedVideoFile) ||
                               ["processing", "inbox", "published"].includes(
                                 publishResult?.phase || "",
                               )
                             }
-                            className="w-full py-3.5 px-5 rounded-xl font-bold text-sm bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-lg shadow-rose-600/30 disabled:opacity-50 transition flex items-center justify-center gap-2 cursor-pointer"
+                            className="w-full py-3.5 px-5 rounded-xl font-bold text-sm bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-lg shadow-rose-600/30 disabled:opacity-50 disabled:cursor-not-allowed transition flex items-center justify-center gap-2 cursor-pointer"
                           >
                             {publishing ? (
                               <>
@@ -3465,15 +3116,10 @@ export default function CreateVideoPage() {
                                   ? "Đang chuyển video sang TikTok..."
                                   : "Đang gửi video tới TikTok..."}
                               </>
-                            ) : isRenderingVideo ? (
-                              <>
-                                <RefreshCw className="w-4 h-4 animate-spin" />
-                                Đang render video chuẩn Preview...
-                              </>
                             ) : !renderedVideoUrl && !renderedVideoFile ? (
                               <>
-                                <Sparkles className="w-4 h-4" />
-                                Render MP4 trước khi gửi
+                                <Send className="w-4 h-4" />
+                                Xuất Video MP4 ở trên để đăng TikTok
                               </>
                             ) : (
                               <>
