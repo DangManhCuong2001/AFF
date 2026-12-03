@@ -25,6 +25,7 @@ import {
   Check,
   ShieldCheck,
   Flame,
+  LayoutDashboard,
 } from "lucide-react";
 import {
   ProductInput,
@@ -89,6 +90,8 @@ import {
   type TikTokUploadSession,
 } from "@/lib/tiktok/upload-client";
 import { useToast } from "@/components/ui/Toast";
+import { trackApiCall, trackProjectMilestone } from "@/lib/ops/client";
+import type { OpsServiceName } from "@/lib/ops/types";
 
 interface CategoryTab {
   id: ProductCategory;
@@ -383,6 +386,7 @@ export default function CreateVideoPage() {
   const [renderedVideoFile, setRenderedVideoFile] = useState<File | null>(null);
 
   const [voiceTimings, setVoiceTimings] = useState<SceneAudioTiming[]>([]);
+  const opsProjectIdRef = React.useRef<string>(`proj-${Date.now()}`);
   // Experiments are opt-in per visit; never persist them as the image-flow default.
   const [visualMode, setVisualMode] = useState<VideoVisualMode>("vids-experiment");
   const [vidsClipLimit, setVidsClipLimit] = useState<1 | 3>(1);
@@ -448,6 +452,17 @@ export default function CreateVideoPage() {
   };
   const sceneVideosSignature = JSON.stringify({ sceneVideos, introVideo });
   useEffect(() => {
+    if (Object.keys(vidsClips.clips).length > 0 && product.name.trim()) {
+      trackProjectMilestone({
+        id: opsProjectIdRef.current,
+        productName: product.name,
+        status: "ai_video_ready",
+        visualMode,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vidsClips.clips]);
+  useEffect(() => {
     setRenderedVideoUrl(null);
     setRenderedVideoFile(null);
   }, [sceneVideosSignature]);
@@ -505,6 +520,15 @@ export default function CreateVideoPage() {
     let isSubscribed = true;
     const controller = new AbortController();
     const fetchStoryboardVoice = async () => {
+      const voiceStart = Date.now();
+      const voiceService: OpsServiceName =
+        voiceProvider === "vibi-capcut"
+          ? "vibi-capcut"
+          : voiceProvider === "vibi"
+            ? "vibi-elevenlabs"
+            : voiceProvider === "elevenlabs"
+              ? "elevenlabs"
+              : "google-tts";
       try {
         setVoiceError(null);
         setIsGeneratingVoice(true);
@@ -542,12 +566,37 @@ export default function CreateVideoPage() {
             if (prev) URL.revokeObjectURL(prev);
             return url;
           });
+          trackApiCall({
+            projectId: opsProjectIdRef.current,
+            service: voiceService,
+            status: "success",
+            durationMs: Date.now() - voiceStart,
+          });
+          const syncedDur = timings.reduce((sum, t) => sum + t.durationSec, 0);
+          if (product.name.trim()) {
+            trackProjectMilestone({
+              id: opsProjectIdRef.current,
+              productName: product.name,
+              status: "voiced",
+              voiceProvider,
+              durationSec: syncedDur,
+              sceneCount: scenes.length,
+            });
+          }
         }
       } catch (err) {
-        if (isSubscribed)
-          setVoiceError(
-            err instanceof Error ? err.message : "Không thể tạo giọng đọc",
-          );
+        if (isSubscribed) {
+          const msg =
+            err instanceof Error ? err.message : "Không thể tạo giọng đọc";
+          setVoiceError(msg);
+          trackApiCall({
+            projectId: opsProjectIdRef.current,
+            service: voiceService,
+            status: "error",
+            durationMs: Date.now() - voiceStart,
+            errorMessage: msg,
+          });
+        }
         console.warn("[AutoVoice] Failed to synthesize storyboard audio:", err);
       } finally {
         if (isSubscribed) setIsGeneratingVoice(false);
@@ -579,6 +628,7 @@ export default function CreateVideoPage() {
     if (!tiktokUrl.trim()) return;
     setImportingUrl(true);
     setImportNotice(null);
+    const importStartedAt = Date.now();
 
     try {
       const res = await fetch("/api/products/import-url", {
@@ -589,6 +639,11 @@ export default function CreateVideoPage() {
       const data = await res.json();
 
       if (data.success && data.product) {
+        trackApiCall({
+          service: "tiktok-import",
+          status: "success",
+          durationMs: Date.now() - importStartedAt,
+        });
         const isBotName = data.product.name
           ?.toLowerCase()
           .includes("security check");
@@ -906,6 +961,10 @@ export default function CreateVideoPage() {
 
     setAnalyzing(true);
     setAnalysisStage("Đang đọc ảnh & chọn cách kể chuyện...");
+    const analyzeStartedAt = Date.now();
+    if (currentStep === 1) {
+      opsProjectIdRef.current = `proj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    }
     try {
       const analysisImages = await prepareAnalysisImages(product.assets, {
         selectionPool: true,
@@ -925,6 +984,13 @@ export default function CreateVideoPage() {
 
       const data = await res.json();
       if (!res.ok || data.error) {
+        trackApiCall({
+          projectId: opsProjectIdRef.current,
+          service: "gemini-analyze",
+          status: "error",
+          durationMs: Date.now() - analyzeStartedAt,
+          errorMessage: data.error || "Không thể phân tích sản phẩm.",
+        });
         toast.error(
           "Phân tích thất bại",
           data.error || "Không thể phân tích sản phẩm.",
@@ -943,6 +1009,41 @@ export default function CreateVideoPage() {
         analysisImages,
       );
       setAnalysisResult(result);
+      const firstThumb = product.assets.find(
+        (a) => isProductImage(a) && a.url && /^https?:\/\//.test(a.url),
+      )?.url;
+      trackProjectMilestone({
+        id: opsProjectIdRef.current,
+        productName: product.name,
+        category: product.category,
+        priceVnd: product.price ? Number(product.price) || null : null,
+        productUrl: product.productUrl || tiktokUrl || null,
+        thumbnailUrl: firstThumb || null,
+        status: "analyzed",
+        voiceProvider,
+        visualMode,
+        durationSec: result.storyboard.scenes.reduce(
+          (sum: number, s: StoryboardScene) => sum + (s.duration || 0),
+          0,
+        ),
+        sceneCount: result.storyboard.scenes.length,
+        caption: data.strategy?.caption || "",
+        hashtags: data.strategy?.hashtags || [],
+        storyboardScenes: result.storyboard.scenes.map(
+          (s: StoryboardScene) => ({
+            id: s.id,
+            headline: s.headline,
+            voice: s.voice,
+            duration: s.duration,
+          }),
+        ),
+      });
+      trackApiCall({
+        projectId: opsProjectIdRef.current,
+        service: "gemini-analyze",
+        status: "success",
+        durationMs: Date.now() - analyzeStartedAt,
+      });
       if (
         data.contentPlan?.aiStatus &&
         data.contentPlan.aiStatus.state !== "completed"
@@ -1409,6 +1510,7 @@ export default function CreateVideoPage() {
         ],
       }));
 
+      const renderStartedAt = Date.now();
       const res = await fetch("/api/video/render", {
         method: "POST",
         body: formData,
@@ -1458,6 +1560,27 @@ export default function CreateVideoPage() {
 
       setRenderedVideoUrl(videoBlobUrl);
       setRenderedVideoFile(file);
+
+      const renderedDur = renderScenes.reduce(
+        (sum, scene) => sum + scene.duration,
+        0,
+      );
+      trackApiCall({
+        projectId: opsProjectIdRef.current,
+        service: "remotion-render",
+        status: "success",
+        durationMs: Date.now() - renderStartedAt,
+      });
+      trackProjectMilestone({
+        id: opsProjectIdRef.current,
+        productName: product.name,
+        status: "rendered",
+        visualMode,
+        durationSec: renderedDur,
+        sceneCount: renderScenes.length,
+        caption,
+        hashtags,
+      });
 
       setGenerationProgress((prev) => ({
         stage: `4/4. Hoàn tất video ${renderScenes.reduce((sum, scene) => sum + scene.duration, 0).toFixed(1)}s theo giọng đọc!`,
@@ -1638,6 +1761,21 @@ export default function CreateVideoPage() {
         "Đã gửi file tới TikTok",
         "Theo dõi kết quả xử lý ở phần trạng thái bên dưới.",
       );
+      trackApiCall({
+        projectId: opsProjectIdRef.current,
+        service: "tiktok-publish",
+        status: "success",
+        durationMs: 1200,
+      });
+      trackProjectMilestone({
+        id: opsProjectIdRef.current,
+        productName: product.name,
+        status: "published",
+        tiktokPublishId: result.publishId,
+        tiktokMode: mode,
+        caption,
+        hashtags,
+      });
     } catch (error) {
       const message =
         (error as Error).message || "Không gửi được video tới TikTok.";
@@ -1691,6 +1829,13 @@ export default function CreateVideoPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 max-w-full">
+            <Link
+              href="/dashboard"
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 hover:border-neutral-700 text-neutral-200 transition flex items-center gap-1.5"
+            >
+              <LayoutDashboard className="w-3.5 h-3.5 text-rose-400" />
+              Dashboard
+            </Link>
             {tiktokConnected ? (
               <div className="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="px-2.5 py-1 text-xs font-semibold text-emerald-400 flex items-center gap-1.5">

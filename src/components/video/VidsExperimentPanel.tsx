@@ -12,6 +12,7 @@ import {VidsReferenceEditor} from './VidsReferenceEditor'
 import {VIDS_MOTION_VERSION, type VidsPhysicalPath} from '@/lib/video/vids-physical-path'
 import {VIDS_PRESENTATION_CROP_PERCENT} from '@/lib/video/vids-framing'
 import {expandPromptForLongDuration} from '@/lib/video/veo-long-duration'
+import {trackApiCall} from '@/lib/ops/client'
 
 interface Clip {
   key: string
@@ -512,11 +513,23 @@ export function VidsExperimentPanel({
           update(shot.sceneId, {clip, useClip: true})
         }
 
+        trackApiCall({
+          service: 'google-vids',
+          status: 'success',
+          durationMs: Date.now() - startedAt,
+        })
         setNotice('Tạo video AI thành công! Clip đã tự động gắn vào video preview — bạn có thể bấm Xuất Video MP4 ngay.')
       }
     } catch (error) {
       if (mounted.current) {
-        setNotice(error instanceof Error ? error.message : 'Chưa tạo được video AI.')
+        const errMsg = error instanceof Error ? error.message : 'Chưa tạo được video AI.'
+        setNotice(errMsg)
+        trackApiCall({
+          service: 'google-vids',
+          status: 'error',
+          durationMs: Date.now() - startedAt,
+          errorMessage: errMsg,
+        })
       }
     } finally {
       clearInterval(timer)
