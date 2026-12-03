@@ -137,7 +137,8 @@ export async function POST(request: NextRequest) {
     if (state.remainingJobs < 1) throw new Error('LOCAL_JOB_LIMIT')
     // Persist before sending: an interrupted request must never cause a second generation.
     await writeVidsClip({key, status: 'pending'})
-    const response = await bridge(request, '/jobs', {kind: 'generate', engine: 'create-ui', image: value.image, prompt: value.prompt, confirmGeneration: true})
+    const durationSec = Number.isInteger(value.durationSec) && value.durationSec >= 4 && value.durationSec <= 20 ? value.durationSec : undefined
+    const response = await bridge(request, '/jobs', {kind: 'generate', engine: 'create-ui', image: value.image, prompt: value.prompt, ...(durationSec ? {durationSec} : {}), confirmGeneration: true})
     if (!response.ok) {
       await unlink(path.join(VIDS_CACHE_DIR, `${key}.json`))
       const error = await response.json()

@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
       for (const item of metadata) {
         const file = formData.get(`sceneVideo:${item.sceneId}`)
         if (item.frameAspect !== undefined && !validVidsFrameAspect(item.frameAspect)) throw new Error('Khung hình clip thử nghiệm không hợp lệ.')
-        if (!scenes.some(scene => scene.id === item.sceneId && scene.renderPlan) || !Number.isFinite(item.durationSec) || item.durationSec <= 0 || item.durationSec > 15 || !(file instanceof File) || file.size > 32 * 1024 * 1024) throw new Error('Clip thử nghiệm không hợp lệ.')
+        if (!scenes.some(scene => scene.id === item.sceneId && scene.renderPlan) || !Number.isFinite(item.durationSec) || item.durationSec <= 0 || item.durationSec > 25 || !(file instanceof File) || file.size > 32 * 1024 * 1024) throw new Error('Clip thử nghiệm không hợp lệ.')
         const bytes = Buffer.from(await file.arrayBuffer())
         if (bytes.length < 24 || bytes.toString('ascii', 4, 8) !== 'ftyp') throw new Error('Clip thử nghiệm phải là MP4.')
         const clip = {src: `data:video/mp4;base64,${bytes.toString('base64')}`, durationSec: item.durationSec, frameAspect: item.frameAspect}

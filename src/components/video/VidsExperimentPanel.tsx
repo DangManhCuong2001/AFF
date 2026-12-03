@@ -118,6 +118,7 @@ async function localBridgeRequest(value: Record<string, unknown>, token: string)
         engine: 'create-ui',
         image: value.image,
         prompt: value.prompt,
+        durationSec: typeof value.durationSec === 'number' ? value.durationSec : 15,
         confirmGeneration: true,
       }),
     })
@@ -444,10 +445,16 @@ export function VidsExperimentPanel({
         if (!mounted.current || signatureRef.current !== signature || stop.current) break
         setWorkerState('ready')
 
-        const promptToUse = item.motion?.prompt || shot.prompt
+        const rawPrompt = item.motion?.prompt || shot.prompt
+        const promptToUse = rawPrompt
+          .replace(/\b8-second\b/gi, '15-second')
+          .replace(/\b8 seconds\b/gi, '15 seconds')
+          .replace(/0\.5–6\.2s/g, '0.5–12s')
+          .replace(/0\.8–6\.2s/g, '0.8–12s')
+          .replace(/6\.2–8s/g, '12–15s')
         // On localhost, if motion plan didn't pass strict physical-path gate, dispatch cleanly via direct bridge so user is never blocked
         const useDirect = !isLocal || !item.motion?.ready
-        setNotice('Đã gửi sang Google Vids — đang tạo clip AI 8 giây (thường mất 45–60 giây)...')
+        setNotice('Đã gửi sang Google Vids — đang tạo clip AI 15 giây (thường mất 1–2 phút)...')
 
         let clip: Clip =
           item.clip?.status === 'pending' || item.clip?.status === 'running'
@@ -458,6 +465,7 @@ export function VidsExperimentPanel({
                     action: 'generate',
                     image: item.image,
                     prompt: promptToUse,
+                    durationSec: 15,
                     productName: product.name,
                     motionVersion: item.motion?.version,
                     confirmGeneration: true,
@@ -583,7 +591,7 @@ export function VidsExperimentPanel({
           {/* Compact status header; hide token box automatically once connected */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-white">
-              Tạo clip AI mở đầu (8 giây)
+              Tạo clip AI mở đầu (15 giây)
             </span>
             <div className="flex items-center gap-2">
               <span
@@ -677,7 +685,7 @@ export function VidsExperimentPanel({
                     disabled={busy || preparing || disabled || !firstItem?.image || !hasValidToken}
                     className="w-full sm:w-auto rounded-xl bg-emerald-600 hover:bg-emerald-500 px-6 py-3 text-sm font-semibold text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {busy ? `Đang tạo video AI… (${elapsedSec}s)` : '✨ Tạo video AI (8 giây)'}
+                    {busy ? `Đang tạo video AI… (${elapsedSec}s)` : '✨ Tạo video AI (15 giây)'}
                   </button>
                 ) : (
                   <div className="flex flex-wrap items-center gap-3 w-full justify-between">

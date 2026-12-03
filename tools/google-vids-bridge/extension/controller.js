@@ -122,7 +122,7 @@ async function perform(job) {
     show(job.kind === 'upload' ? 'Đang kiểm tra upload ảnh. Không gọi Generate.' : 'Đang tải ảnh và tạo một clip trong Google Vids…');
     submitted = true;
     if (['create-ui', 'fashion-ingredients'].includes(job.engine)) heartbeat = setInterval(() => {void api('/worker/status', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({installed: true, protocolVersion: 4, version: chrome.runtime.getManifest().version, nativeProtocol: 1, nativeReady: false, fashionIngredientsProtocol: 1, fashionIngredientsReady: false, ready: false, uploadReady: false, busy: true, uiTools: true})}).catch(() => {});}, 3000);
-    const result = ['create-ui', 'fashion-ingredients'].includes(job.engine) ? await nativePage('generate-create', {id: job.id, prompt: job.prompt, ...(job.engine === 'fashion-ingredients' ? {images: job.images} : {image: job.image}), confirmGeneration: true}) : await inPage('run', {prompt: job.prompt, image: job.image, uploadOnly: job.kind === 'upload'});
+    const result = ['create-ui', 'fashion-ingredients'].includes(job.engine) ? await nativePage('generate-create', {id: job.id, prompt: job.prompt, ...(job.durationSec ? {durationSec: job.durationSec} : {}), ...(job.engine === 'fashion-ingredients' ? {images: job.images} : {image: job.image}), confirmGeneration: true}) : await inPage('run', {prompt: job.prompt, image: job.image, uploadOnly: job.kind === 'upload'});
     if (!result?.ok) {
       await reportFailure(job.id, result?.code || 'PAGE_DISCONNECTED', result?.uncertain ?? true, result?.detail);
       show(`Đã ghi nhận: ${result?.code || 'PAGE_DISCONNECTED'}${result?.detail ? ' - ' + result.detail : ''}. Sẵn sàng nhận tác vụ mới.`);

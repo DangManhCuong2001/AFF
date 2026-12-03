@@ -76,7 +76,7 @@ export function planVidsShots(product: ProductInput, scenes: StoryboardScene[], 
       title: scene.headline,
       referenceCrop: suggestVidsCrop(insight?.productBounds),
       identityNotes,
-      expectedDurationSec: 8,
+      expectedDurationSec: 15,
       actionLabel: interaction.label,
       actionNote: interaction.reason,
       // No narration/headline in the prompt: editing sales copy reuses the footage.

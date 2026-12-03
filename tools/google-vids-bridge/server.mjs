@@ -516,12 +516,19 @@ export function createBridge({
             ? fashionImageInputs(value.images)
             : null;
         const image = images ? null : imageInput(value.image);
+        const durationSec =
+          Number.isInteger(value.durationSec) &&
+          value.durationSec >= 4 &&
+          value.durationSec <= 20
+            ? value.durationSec
+            : undefined;
         const job = {
           id: randomUUID(),
           kind,
           engine,
           status: "pending",
           prompt: kind === "generate" ? value.prompt.trim() : "",
+          ...(durationSec ? { durationSec } : {}),
           ...(images ? { images } : { image }),
           createdAt: Date.now(),
         };
@@ -559,6 +566,7 @@ export function createBridge({
               kind: job.kind,
               engine: job.engine || "legacy",
               prompt: job.prompt,
+              ...(job.durationSec ? { durationSec: job.durationSec } : {}),
               ...(job.images ? { images: job.images } : { image: job.image }),
             },
           });

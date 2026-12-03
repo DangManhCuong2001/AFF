@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 21;
+  const BUILD = 22;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -41,19 +41,21 @@
       return true;
     if (
       !/\b(16:9|Landscape|Ngang)\b/i.test(txt) &&
-      /\b(?:8s|8\s*seconds?)\b/i.test(txt)
+      /\b(?:\d+s|\d+\s*seconds?)\b/i.test(txt)
     )
       return true;
     return false;
   };
-  const isEightSeconds = (el) => {
+  const hasDuration = (el, sec = 8) => {
     if (!el) return false;
     const txt = elementText(el);
-    if (/\b(8\s*s(econds?)?|8\s*giây)\b/i.test(txt) || txt.includes("8s"))
-      return true;
+    const reText = new RegExp(`\\b(${sec}\\s*s(econds?)?|${sec}\\s*giây)\\b`, "i");
+    if (reText.test(txt) || txt.includes(`${sec}s`)) return true;
     const html = el.innerHTML || "";
-    return /\b8s\b/i.test(html);
+    const reHtml = new RegExp(`\\b${sec}s\\b`, "i");
+    return reHtml.test(html);
   };
+  const isEightSeconds = (el) => hasDuration(el, 8);
   const controls = () =>
     [
       ...document.querySelectorAll(
@@ -83,8 +85,8 @@
         /Generation settings/i.test(txt) ||
         /\bVeo\b/i.test(txt) ||
         (/\b(?:720p|1080p)\b/i.test(txt) &&
-          /\b(?:8s|8\s*seconds?)\b/i.test(txt)) ||
-        (txt.includes("📱") && txt.includes("8s")) ||
+          /\b(?:\d+s|\d+\s*seconds?)\b/i.test(txt)) ||
+        (txt.includes("📱") && /\b\d+s\b/i.test(txt)) ||
         ((txt.includes("Omni") ||
           txt.includes("Veo") ||
           txt.includes("720p")) &&
@@ -92,7 +94,7 @@
       );
     });
   }
-  function config() {
+  function config(targetSec = 8) {
     const el = settings();
     return {
       mode: controls().some(
@@ -105,6 +107,7 @@
         : "other",
       portrait: isPortrait(el),
       eightSeconds: isEightSeconds(el),
+      durationMatched: hasDuration(el, targetSec),
       summary: safe(elementText(el)),
     };
   }
@@ -273,12 +276,12 @@
     press(el);
     await pause(200);
   }
-  async function configure() {
+  async function configure(targetSec = 8) {
     await selectCreate();
-    if (!config().portrait || !config().eightSeconds) {
+    if (!config(targetSec).portrait || !config(targetSec).durationMatched) {
       await openSettings();
       await pause(300);
-      if (!config().portrait) {
+      if (!config(targetSec).portrait) {
         const portrait = controls().filter(
           (el) =>
             isPortrait(el) ||
@@ -286,25 +289,15 @@
         );
         if (portrait.length >= 1) {
           press(portrait[0]);
-          await pause(150);
-        }
-        if (portrait.length >= 1) {
-          press(portrait[0]);
           await pause(200);
         }
       }
-      if (!config().eightSeconds) {
-        const eight = controls().filter(
-          (el) =>
-            isEightSeconds(el) ||
-            /\b(8\s*s(econds?)?|8\s*giây)\b/i.test(elementText(el)),
+      if (!config(targetSec).durationMatched) {
+        const durationOption = controls().filter((el) =>
+          hasDuration(el, targetSec),
         );
-        if (eight.length >= 1) {
-          press(eight[0]);
-          await pause(150);
-        }
-        if (eight.length >= 1) {
-          press(eight[0]);
+        if (durationOption.length >= 1) {
+          press(durationOption[0]);
           await pause(200);
         } else {
           const field = await until(
@@ -318,14 +311,14 @@
           Object.getOwnPropertyDescriptor(
             HTMLInputElement.prototype,
             "value",
-          ).set.call(field, "8");
+          ).set.call(field, String(targetSec));
           field.dispatchEvent(new Event("input", { bubbles: true }));
           field.dispatchEvent(new Event("change", { bubbles: true }));
           await pause(200);
         }
       }
       await until(
-        () => config().portrait && config().eightSeconds,
+        () => config(targetSec).portrait && config(targetSec).durationMatched,
         "NATIVE_SETTINGS_NOT_APPLIED",
       );
       const setBtn = settings();
@@ -334,7 +327,7 @@
         await pause(200);
       }
       await until(
-        () => config().portrait && config().eightSeconds,
+        () => config(targetSec).portrait && config(targetSec).durationMatched,
         "NATIVE_SETTINGS_NOT_APPLIED",
         6000,
       );
@@ -666,8 +659,14 @@
     )
       throw error("NATIVE_INVALID_INPUT");
     job = { ...job, images, prompt: normalizedPrompt(job.prompt) };
+    const targetSec =
+      Number.isInteger(job?.durationSec) &&
+      job.durationSec >= 4 &&
+      job.durationSec <= 20
+        ? job.durationSec
+        : 8;
     const key = await fingerprint(job);
-    await configure();
+    await configure(targetSec);
     if (
       prepared?.key === key &&
       promptText(promptField() || {}) === job.prompt.trim()
@@ -761,7 +760,8 @@
     // Vids can silently reset the aspect ratio to Landscape when an image is
     // attached as an ingredient. Re-apply and verify the requested settings
     // after all uploads, so Generate can never leave with the wrong ratio.
-    if (!config().portrait || !config().eightSeconds) await configure();
+    if (!config(targetSec).portrait || !config(targetSec).durationMatched)
+      await configure(targetSec);
     await fillPrompt(job.prompt.trim());
     await until(
       () => {
@@ -774,9 +774,9 @@
       25000,
     );
     if (
-      config().mode !== "create" ||
-      !config().portrait ||
-      !config().eightSeconds
+      config(targetSec).mode !== "create" ||
+      !config(targetSec).portrait ||
+      !config(targetSec).durationMatched
     )
       throw error("NATIVE_SETTINGS_CHANGED");
     prepared = { key, handles, prompt: job.prompt.trim() };

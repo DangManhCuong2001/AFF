@@ -61,7 +61,7 @@ export async function saveVidsVideo(key: string, bytes: Buffer): Promise<StoredV
     })
     const duration = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(metadata)
     const durationSec = duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : 0
-    if (!/Video:/.test(metadata) || durationSec <= 0 || durationSec > 15) throw new Error('INVALID_CLIP_DURATION')
+    if (!/Video:/.test(metadata) || durationSec <= 0 || durationSec > 25) throw new Error('INVALID_CLIP_DURATION')
     await rename(temporary, clipFilePath(key))
     const record: StoredVidsClip = {key, status: 'complete', durationSec}
     await writeVidsClip(record)
