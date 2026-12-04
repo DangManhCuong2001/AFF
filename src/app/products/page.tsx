@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import {useCallback, useEffect, useMemo, useState} from 'react'
-import {ExternalLink, Film, Package, RefreshCw, Search} from 'lucide-react'
+import {CheckCircle2, ExternalLink, Film, Package, Play, Plus, RefreshCw, Search} from 'lucide-react'
 import {StudioHeader} from '@/components/layout/StudioHeader'
 import type {ProductLibraryRecord} from '@/lib/ops/products'
 
@@ -19,6 +19,12 @@ const statusLabel: Record<ProductLibraryRecord['latestStatus'], string> = {
   published: 'Đã đăng TikTok',
   failed: 'Gặp lỗi',
 }
+
+const formatVnd = (value: number | null) =>
+  value == null ? 'Chưa có giá' : `${Math.round(value).toLocaleString('vi-VN')}đ`
+
+const formatDate = (value: string) =>
+  new Date(value).toLocaleDateString('vi-VN', {day: '2-digit', month: '2-digit', year: 'numeric'})
 
 export default function ProductsPage() {
   const [data, setData] = useState<ProductResponse | null>(null)
@@ -132,60 +138,61 @@ export default function ProductsPage() {
               </Link>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-neutral-950/70 text-neutral-400 border-b border-neutral-800">
-                  <tr>
-                    <th className="py-3 px-4 font-medium">Sản phẩm</th>
-                    <th className="py-3 px-4 font-medium">Phiên sản xuất</th>
-                    <th className="py-3 px-4 font-medium">Trạng thái mới nhất</th>
-                    <th className="py-3 px-4 font-medium">Video</th>
-                    <th className="py-3 px-4 font-medium text-right">Liên kết</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-800/70">
-                  {products.map((product) => (
-                    <tr key={product.key} className="hover:bg-neutral-800/30">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3 max-w-sm">
-                          {product.thumbnailUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img src={product.thumbnailUrl} alt="" className="w-10 h-10 rounded-lg object-cover bg-neutral-950 border border-neutral-800" />
-                          ) : (
-                            <div className="w-10 h-10 rounded-lg bg-neutral-950 border border-neutral-800 flex items-center justify-center">
-                              <Film className="w-4 h-4 text-neutral-600" />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="font-semibold text-white truncate">{product.productName}</p>
-                            <p className="text-[11px] text-neutral-500">{product.category}</p>
-                          </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 md:p-5">
+              {products.map((product) => (
+                <article key={product.key} className="rounded-2xl bg-neutral-950/70 border border-neutral-800 overflow-hidden hover:border-neutral-700 transition">
+                  <div className="flex gap-4 p-4">
+                    {product.thumbnailUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img src={product.thumbnailUrl} alt="" className="w-20 h-20 rounded-xl object-cover bg-neutral-950 border border-neutral-800 shrink-0" />
+                    ) : (
+                      <div className="w-20 h-20 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center shrink-0">
+                        <Package className="w-6 h-6 text-neutral-600" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-semibold text-white leading-snug line-clamp-2">{product.productName}</h3>
+                          <p className="text-xs text-neutral-500 mt-1 uppercase tracking-wide">{product.category} • {formatVnd(product.priceVnd)}</p>
                         </div>
-                      </td>
-                      <td className="py-3 px-4 text-neutral-300">{product.projectCount}</td>
-                      <td className="py-3 px-4">
-                        <span className="inline-flex px-2.5 py-0.5 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-300">
+                        <span className="inline-flex shrink-0 items-center gap-1 px-2 py-1 rounded-full bg-neutral-900 border border-neutral-700 text-[10px] text-neutral-300">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                           {statusLabel[product.latestStatus]}
                         </span>
-                      </td>
-                      <td className="py-3 px-4 text-neutral-300">
-                        {product.renderedCount} MP4
-                        {product.publishedCount > 0 ? ` • ${product.publishedCount} đã đăng` : ''}
-                      </td>
-                      <td className="py-3 px-4 text-right space-x-3">
-                        <Link href="/dashboard" className="text-rose-300 hover:text-rose-200 inline-flex items-center gap-1">
-                          <Film className="w-3.5 h-3.5" /> Dự án
-                        </Link>
-                        {product.productUrl && (
-                          <a href={product.productUrl} target="_blank" rel="noreferrer" className="text-neutral-400 hover:text-white inline-flex items-center gap-1">
-                            <ExternalLink className="w-3.5 h-3.5" /> Nguồn
-                          </a>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 border-y border-neutral-800 bg-neutral-900/40 text-center">
+                    <div className="py-3 border-r border-neutral-800"><p className="text-lg font-bold text-white">{product.projectCount}</p><p className="text-[10px] text-neutral-500">Phiên tạo</p></div>
+                    <div className="py-3 border-r border-neutral-800"><p className="text-lg font-bold text-emerald-300">{product.renderedCount}</p><p className="text-[10px] text-neutral-500">Video MP4</p></div>
+                    <div className="py-3"><p className="text-lg font-bold text-rose-300">{product.publishedCount}</p><p className="text-[10px] text-neutral-500">Đã đăng</p></div>
+                  </div>
+
+                  <div className="p-4 space-y-3">
+                    <p className="text-[11px] text-neutral-500">Cập nhật {formatDate(product.latestProjectUpdatedAt)}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href="/create" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
+                        <Plus className="w-3.5 h-3.5" /> Tạo video mới
+                      </Link>
+                      {product.latestVideoUrl && (
+                        <a href={product.latestVideoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-xs font-semibold text-emerald-300 transition">
+                          <Play className="w-3.5 h-3.5" /> Xem video mới nhất
+                        </a>
+                      )}
+                      <Link href="/dashboard" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
+                        <Film className="w-3.5 h-3.5" /> Lịch sử phiên
+                      </Link>
+                      {product.productUrl && (
+                        <a href={product.productUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-2 py-2 text-xs text-neutral-500 hover:text-white transition" title="Mở nguồn sản phẩm">
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
             </div>
           )}
         </section>
