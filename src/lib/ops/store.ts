@@ -451,6 +451,14 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
 }
 
 const STORAGE_BUCKET = 'vipee-videos'
+const STORAGE_REQUEST_TIMEOUT_MS = 45_000
+
+async function fetchStorageWithTimeout(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
+  return fetch(input, {
+    ...init,
+    signal: AbortSignal.timeout(STORAGE_REQUEST_TIMEOUT_MS),
+  })
+}
 
 export async function uploadProjectVideo(
   projectId: string,
@@ -464,7 +472,7 @@ export async function uploadProjectVideo(
   }
 
   // Ensure public storage bucket exists (idempotent; ignore 409 already exists)
-  await fetch(`${cfg.url}/storage/v1/bucket`, {
+  await fetchStorageWithTimeout(`${cfg.url}/storage/v1/bucket`, {
     method: 'POST',
     headers: {
       apikey: cfg.key,
@@ -481,16 +489,19 @@ export async function uploadProjectVideo(
   }).catch(() => {})
 
   const objectPath = `${safeId}.mp4`
-  const uploadRes = await fetch(`${cfg.url}/storage/v1/object/${STORAGE_BUCKET}/${objectPath}`, {
-    method: 'POST',
-    headers: {
-      apikey: cfg.key,
-      Authorization: `Bearer ${cfg.key}`,
-      'Content-Type': contentType,
-      'x-upsert': 'true',
+  const uploadRes = await fetchStorageWithTimeout(
+    `${cfg.url}/storage/v1/object/${STORAGE_BUCKET}/${objectPath}`,
+    {
+      method: 'POST',
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+        'Content-Type': contentType,
+        'x-upsert': 'true',
+      },
+      body: new Uint8Array(buffer),
     },
-    body: new Uint8Array(buffer),
-  })
+  )
 
   if (!uploadRes.ok) {
     const errText = await uploadRes.text().catch(() => '')
