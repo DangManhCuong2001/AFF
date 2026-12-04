@@ -93,6 +93,11 @@ function mergeStatus(prev: ProjectStatus | undefined, next: ProjectStatus): Proj
   return STATUS_RANK[next] >= STATUS_RANK[prev] ? next : prev
 }
 
+function isMissingVideoUrlColumnError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /video_url.*(column|schema cache)|Could not find the 'video_url' column/i.test(message)
+}
+
 export async function upsertVideoProject(
   input: Omit<VideoProjectRecord, 'createdAt' | 'updatedAt' | 'estimatedCostVnd'> & {
     estimatedCostVnd?: number
@@ -137,11 +142,25 @@ export async function upsertVideoProject(
         updated_at: now,
       }
 
-      await supabaseFetch('video_projects', {
-        method: 'POST',
-        headers: {Prefer: 'resolution=merge-duplicates,return=minimal'},
-        body: JSON.stringify(row),
-      })
+      try {
+        await supabaseFetch('video_projects', {
+          method: 'POST',
+          headers: {Prefer: 'resolution=merge-duplicates,return=minimal'},
+          body: JSON.stringify(row),
+        })
+      } catch (error) {
+        // Older production schemas may not have received the video_url migration yet.
+        // Keep operational metadata in Supabase instead of silently switching stores.
+        if (!isMissingVideoUrlColumnError(error)) throw error
+        const legacyRow = Object.fromEntries(
+          Object.entries(row).filter(([key]) => key !== 'video_url'),
+        )
+        await supabaseFetch('video_projects', {
+          method: 'POST',
+          headers: {Prefer: 'resolution=merge-duplicates,return=minimal'},
+          body: JSON.stringify(legacyRow),
+        })
+      }
 
       return {
         storageMode: 'supabase',
@@ -489,7 +508,19 @@ export async function uploadProjectVideo(
       }),
     })
   } catch (error) {
-    console.warn('[ops/store] Failed to patch video_url on video_projects:', error)
+    if (isMissingVideoUrlColumnError(error)) {
+      // Preserve the rendered milestone on schemas awaiting the video_url migration.
+      try {
+        await supabaseFetch(`video_projects?id=eq.${encodeURIComponent(projectId)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({status: 'rendered', updated_at: new Date().toISOString()}),
+        })
+      } catch (statusError) {
+        console.warn('[ops/store] Failed to patch rendered status on video_projects:', statusError)
+      }
+    } else {
+      console.warn('[ops/store] Failed to patch video_url on video_projects:', error)
+    }
   }
 
   return {storageMode: 'supabase', videoUrl}

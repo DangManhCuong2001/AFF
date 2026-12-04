@@ -392,8 +392,9 @@ export default function CreateVideoPage() {
 
   const [voiceTimings, setVoiceTimings] = useState<SceneAudioTiming[]>([]);
   const opsProjectIdRef = React.useRef<string>(`proj-${Date.now()}`);
-  // Experiments are opt-in per visit; never persist them as the image-flow default.
-  const [visualMode, setVisualMode] = useState<VideoVisualMode>("vids-experiment");
+  // Keep the reliable image flow as the demo default. Vids remains opt-in and
+  // requires the local Google Vids bridge to be connected.
+  const [visualMode, setVisualMode] = useState<VideoVisualMode>("images");
   const [vidsClipLimit, setVidsClipLimit] = useState<1 | 3>(1);
   const [vidsClips, setVidsClips] = useState<{
     signature: string;
