@@ -227,6 +227,10 @@ export async function renderVideoOnClient(
     container: exportConfig.container,
     videoCodec: exportConfig.videoCodec,
     audioCodec: exportConfig.audioCodec,
+    // Keep 1080x1920 quality while staying below serverless request limits
+    // when the rendered MP4 is persisted to Supabase Storage.
+    videoBitrate: 1_800_000,
+    audioBitrate: 96_000,
     onProgress: ({ progress }) => {
       const pct = Math.min(98, Math.max(10, Math.round(10 + progress * 88)))
       opts.onProgress?.(pct, `Đang kết xuất khung hình Remotion: ${pct}%`)
