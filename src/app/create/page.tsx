@@ -1503,7 +1503,7 @@ export default function CreateVideoPage() {
             caption,
             hashtags,
           });
-          void uploadProjectVideoAsset(
+          const storedVideoUrl = await uploadProjectVideoAsset(
             opsProjectIdRef.current,
             clientResult.file,
           );
@@ -1514,6 +1514,9 @@ export default function CreateVideoPage() {
             logs: [
               ...prev.logs,
               `Xuất thành công: ${clientResult.fileName} (${(clientResult.blob.size / 1024).toFixed(1)} KB)`,
+              storedVideoUrl
+                ? "Đã lưu bản MP4 trên Supabase Storage, có thể mở lại sau khi đóng trình duyệt."
+                : "Chưa lưu được bản MP4 lên Storage; hãy tải video về máy để dự phòng.",
               "Video đã xuất, sẵn sàng xem lại và đăng lên TikTok.",
             ],
           }));
@@ -1614,7 +1617,7 @@ export default function CreateVideoPage() {
         caption,
         hashtags,
       });
-      void uploadProjectVideoAsset(opsProjectIdRef.current, file);
+      const storedVideoUrl = await uploadProjectVideoAsset(opsProjectIdRef.current, file);
 
       setGenerationProgress((prev) => ({
         stage: `4/4. Hoàn tất video ${renderScenes.reduce((sum, scene) => sum + scene.duration, 0).toFixed(1)}s theo giọng đọc!`,
@@ -1622,6 +1625,9 @@ export default function CreateVideoPage() {
         logs: [
           ...prev.logs,
           `Xuất thành công: ${fileName} (${(fileSizeBytes / 1024).toFixed(1)} KB)`,
+          storedVideoUrl
+            ? "Đã lưu bản MP4 trên Supabase Storage, có thể mở lại sau khi đóng trình duyệt."
+            : "Chưa lưu được bản MP4 lên Storage; hãy tải video về máy để dự phòng.",
           "Video MP4 sẵn sàng xem trước và đăng trực tiếp lên TikTok!",
         ],
       }));
