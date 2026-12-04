@@ -1,10 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import {LayoutDashboard, Sparkles} from 'lucide-react'
+import {LayoutDashboard, Package, Sparkles} from 'lucide-react'
 
 interface StudioNavTabsProps {
-  active: 'create' | 'dashboard'
+  active: 'create' | 'dashboard' | 'products'
 }
 
 export function StudioNavTabs({active}: StudioNavTabsProps) {
@@ -36,6 +36,18 @@ export function StudioNavTabs({active}: StudioNavTabsProps) {
       >
         <LayoutDashboard className="w-3.5 h-3.5" />
         Dashboard
+      </Link>
+      <Link
+        href="/products"
+        aria-current={active === 'products' ? 'page' : undefined}
+        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+          active === 'products'
+            ? 'bg-rose-600 text-white shadow-sm'
+            : 'text-neutral-400 hover:text-white'
+        }`}
+      >
+        <Package className="w-3.5 h-3.5" />
+        Sản phẩm
       </Link>
     </nav>
   )
