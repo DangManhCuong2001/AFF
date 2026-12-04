@@ -149,46 +149,97 @@ export default function DashboardPage() {
     }
   }
 
-  const handleExportCsv = () => {
+  const handleExportExcel = () => {
     if (!filteredProjects.length) return
-    const escapeCell = (val: unknown) => {
-      const s = String(val ?? '').replace(/"/g, '""')
-      return `"${s}"`
-    }
-    const headers = [
-      'Mã dự án',
-      'Tên sản phẩm',
-      'Trạng thái',
-      'Giọng đọc',
-      'Số cảnh',
-      'Thời lượng (s)',
-      'Chi phí (VND)',
-      'Link video MP4',
-      'Link sản phẩm',
-      'Cập nhật',
+    const escapeXml = (val: unknown) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;')
+
+    const columns: Array<{label: string; width: number}> = [
+      {label: 'Mã dự án', width: 150},
+      {label: 'Tên sản phẩm', width: 280},
+      {label: 'Trạng thái', width: 110},
+      {label: 'Giọng đọc', width: 100},
+      {label: 'Số cảnh', width: 70},
+      {label: 'Thời lượng (s)', width: 95},
+      {label: 'Chi phí (VND)', width: 100},
+      {label: 'Link video MP4', width: 240},
+      {label: 'Link sản phẩm', width: 240},
+      {label: 'Cập nhật', width: 120},
     ]
-    const rows = filteredProjects.map((p) => [
-      p.id,
-      p.productName,
-      STATUS_LABEL[p.status]?.text || p.status,
-      p.voiceProvider,
-      p.sceneCount,
-      p.durationSec.toFixed(1),
-      p.estimatedCostVnd || 0,
-      p.videoUrl || '',
-      p.productUrl || '',
-      formatTime(p.updatedAt),
-    ])
-    const csv =
-      '\uFEFF' + [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\n')
-    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'})
+
+    const headerCells = columns
+      .map(
+        (c) =>
+          `<Cell ss:StyleID="Header"><Data ss:Type="String">${escapeXml(c.label)}</Data></Cell>`,
+      )
+      .join('')
+
+    const dataRows = filteredProjects
+      .map((p) => {
+        const cells: Array<{type: 'String' | 'Number'; value: string | number}> = [
+          {type: 'String', value: p.id},
+          {type: 'String', value: p.productName},
+          {type: 'String', value: STATUS_LABEL[p.status]?.text || p.status},
+          {type: 'String', value: p.voiceProvider},
+          {type: 'Number', value: p.sceneCount || 0},
+          {type: 'Number', value: Number(p.durationSec.toFixed(1))},
+          {type: 'Number', value: p.estimatedCostVnd || 0},
+          {type: 'String', value: p.videoUrl || ''},
+          {type: 'String', value: p.productUrl || ''},
+          {type: 'String', value: formatTime(p.updatedAt)},
+        ]
+        return `<Row>${cells
+          .map(
+            (cell) =>
+              `<Cell ss:StyleID="Cell"><Data ss:Type="${cell.type}">${escapeXml(cell.value)}</Data></Cell>`,
+          )
+          .join('')}</Row>`
+      })
+      .join('\n')
+
+    const colDefs = columns
+      .map((c) => `<Column ss:AutoFitWidth="0" ss:Width="${c.width}"/>`)
+      .join('')
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:o="urn:schemas-microsoft-com:office:office"
+  xmlns:x="urn:schemas-microsoft-com:office:excel"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <Styles>
+    <Style ss:ID="Header">
+      <Font ss:Bold="1" ss:Color="#FFFFFF" ss:Size="11"/>
+      <Interior ss:Color="#1F2937" ss:Pattern="Solid"/>
+      <Alignment ss:Vertical="Center"/>
+    </Style>
+    <Style ss:ID="Cell">
+      <Font ss:Size="10"/>
+      <Alignment ss:Vertical="Center"/>
+    </Style>
+  </Styles>
+  <Worksheet ss:Name="Vipee Projects">
+    <Table>
+      ${colDefs}
+      <Row ss:Height="24">${headerCells}</Row>
+      ${dataRows}
+    </Table>
+  </Worksheet>
+</Workbook>`
+
+    const blob = new Blob([xml], {type: 'application/vnd.ms-excel;charset=utf-8'})
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `vipee-projects-${new Date().toISOString().slice(0, 10)}.csv`
+    a.download = `vipee-projects-${new Date().toISOString().slice(0, 10)}.xls`
     a.click()
     URL.revokeObjectURL(url)
-    toast.success('Đã xuất báo cáo CSV', 'Bạn có thể mở trực tiếp bằng Excel.')
+    toast.success('Đã xuất file Excel', 'Mở bằng WPS Office / Excel sẽ chia cột chuẩn.')
   }
 
   return (
@@ -370,12 +421,12 @@ export default function DashboardPage() {
               </select>
               <button
                 type="button"
-                onClick={handleExportCsv}
+                onClick={handleExportExcel}
                 disabled={filteredProjects.length === 0}
                 className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 hover:text-white text-neutral-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-400" />
-                Xuất Excel (CSV)
+                Xuất Excel
               </button>
             </div>
           </div>
