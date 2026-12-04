@@ -158,26 +158,37 @@ export async function uploadProjectVideoAsset(
   file: File,
 ): Promise<string | null> {
   try {
-    const form = new FormData()
-    form.append('projectId', projectId)
-    form.append('file', file)
-    const res = await fetch('/api/ops/videos', {
+    const signed = await fetch('/api/ops/videos/sign', {
       method: 'POST',
-      body: form,
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({projectId}),
     })
-    if (!res.ok) return null
-    const data = (await res.json()) as {videoUrl?: string | null}
-    if (data.videoUrl) {
+    if (!signed.ok) return null
+    const upload = (await signed.json()) as {uploadUrl?: string; videoUrl?: string}
+    if (!upload.uploadUrl || !upload.videoUrl) return null
+    const uploaded = await fetch(upload.uploadUrl, {
+      method: 'PUT',
+      headers: {'Content-Type': file.type || 'video/mp4', 'x-upsert': 'true'},
+      body: file,
+    })
+    if (!uploaded.ok) return null
+    const linked = await fetch('/api/ops/videos/complete', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({projectId, videoUrl: upload.videoUrl}),
+    })
+    if (!linked.ok) return null
+    if (upload.videoUrl) {
       const list = readLocal<VideoProjectRecord>(PROJECTS_KEY)
       const proj = list.find((p) => p.id === projectId)
       if (proj) {
-        proj.videoUrl = data.videoUrl
+        proj.videoUrl = upload.videoUrl
         proj.status = 'rendered'
         proj.updatedAt = new Date().toISOString()
         writeLocal(PROJECTS_KEY, list)
       }
     }
-    return data.videoUrl || null
+    return upload.videoUrl
   } catch {
     return null
   }

@@ -460,6 +460,46 @@ async function fetchStorageWithTimeout(input: RequestInfo | URL, init: RequestIn
   })
 }
 
+export async function createProjectVideoUploadUrl(projectId: string): Promise<{
+  uploadUrl: string
+  videoUrl: string
+}> {
+  const cfg = getSupabaseConfig()
+  if (!cfg) throw new Error('SUPABASE_NOT_CONFIGURED')
+  const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100)
+  const objectPath = `${safeId}.mp4`
+  const response = await fetchStorageWithTimeout(
+    `${cfg.url}/storage/v1/object/upload/sign/${STORAGE_BUCKET}/${objectPath}`,
+    {
+      method: 'POST',
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({upsert: true}),
+    },
+  )
+  if (!response.ok) {
+    const error = await response.text().catch(() => '')
+    throw new Error(`Supabase signed upload failed (${response.status}): ${error.slice(0, 200)}`)
+  }
+  const data = (await response.json()) as {token?: string}
+  if (!data.token) throw new Error('Supabase không trả về upload token.')
+  const uploadUrl = `${cfg.url}/storage/v1/object/upload/sign/${STORAGE_BUCKET}/${objectPath}?token=${encodeURIComponent(data.token)}`
+  return {
+    uploadUrl,
+    videoUrl: `${cfg.url}/storage/v1/object/public/${STORAGE_BUCKET}/${objectPath}`,
+  }
+}
+
+export async function linkProjectVideo(projectId: string, videoUrl: string): Promise<void> {
+  await supabaseFetch(`video_projects?id=eq.${encodeURIComponent(projectId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({video_url: videoUrl, status: 'rendered', updated_at: new Date().toISOString()}),
+  })
+}
+
 export async function uploadProjectVideo(
   projectId: string,
   buffer: Buffer,
