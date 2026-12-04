@@ -2,7 +2,6 @@
 
 import React, {useCallback, useEffect, useMemo, useState} from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
 import {
   Activity,
   CheckCircle2,
@@ -28,7 +27,7 @@ import type {
 } from '@/lib/ops/types'
 import {mergeWithLocalFallback, removeLocalProject} from '@/lib/ops/client'
 import {useToast} from '@/components/ui/Toast'
-import {StudioNavTabs} from '@/components/layout/StudioNavTabs'
+import {StudioHeader} from '@/components/layout/StudioHeader'
 
 const STATUS_LABEL: Record<ProjectStatus, {text: string; tone: string}> = {
   analyzed: {
@@ -247,34 +246,11 @@ export default function DashboardPage() {
     <div className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8 font-sans">
       <div className="max-w-6xl mx-auto space-y-8">
         {/* Top Header */}
-        <header className="border-b border-neutral-800 pb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="relative rounded-xl overflow-hidden border border-white/10 shadow-lg shadow-rose-500/20 shrink-0"
-            >
-              <Image
-                src="/vipee-icon-512.png"
-                alt="Vipee Logo"
-                width={44}
-                height={44}
-                priority
-                className="object-cover"
-              />
-            </Link>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-                Dashboard Vận Hành
-              </h1>
-              <p className="text-sm text-neutral-400 mt-0.5">
-                Theo dõi lịch sử sản xuất video, hiệu năng API và chi phí dịch vụ theo thời gian thực
-              </p>
-            </div>
-          </div>
-
-          <div className="flex w-full md:w-auto flex-col md:flex-row items-stretch md:items-center gap-2.5">
-            <StudioNavTabs active="dashboard" />
-
+        <StudioHeader
+          active="dashboard"
+          title="Dashboard Vận Hành"
+          subtitle="Theo dõi lịch sử sản xuất video, hiệu năng API và chi phí dịch vụ theo thời gian thực"
+        >
             <button
               type="button"
               onClick={() => setShowSchemaHint((prev) => !prev)}
@@ -299,8 +275,7 @@ export default function DashboardPage() {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
-          </div>
-        </header>
+        </StudioHeader>
 
         {showSchemaHint && (
           <div className="p-4 rounded-2xl bg-neutral-900/90 border border-neutral-800 text-xs text-neutral-300 space-y-2">

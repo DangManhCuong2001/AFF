@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {ExternalLink, Film, Package, RefreshCw, Search} from 'lucide-react'
-import {StudioNavTabs} from '@/components/layout/StudioNavTabs'
+import {StudioHeader} from '@/components/layout/StudioHeader'
 import type {ProductLibraryRecord} from '@/lib/ops/products'
 
 type ProductResponse = {
@@ -59,20 +59,11 @@ export default function ProductsPage() {
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8 font-sans">
       <div className="max-w-6xl mx-auto space-y-8">
-        <header className="border-b border-neutral-800 pb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-rose-600/15 border border-rose-500/30 flex items-center justify-center">
-              <Package className="w-5 h-5 text-rose-300" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-white">Thư viện sản phẩm</h1>
-              <p className="text-sm text-neutral-400 mt-0.5">
-                Dữ liệu được gom trực tiếp từ các phiên sản xuất video thật
-              </p>
-            </div>
-          </div>
-          <div className="flex w-full md:w-auto flex-col md:flex-row items-stretch md:items-center gap-2.5">
-            <StudioNavTabs active="products" />
+        <StudioHeader
+          active="products"
+          title="Thư viện sản phẩm"
+          subtitle="Dữ liệu được gom trực tiếp từ các phiên sản xuất video thật"
+        >
             <button
               type="button"
               onClick={() => void load()}
@@ -82,8 +73,7 @@ export default function ProductsPage() {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
-          </div>
-        </header>
+        </StudioHeader>
 
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800">

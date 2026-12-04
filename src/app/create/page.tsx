@@ -1,8 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
-import Image from "next/image";
 import {
   Sparkles,
   Link as LinkIcon,
@@ -26,7 +24,7 @@ import {
   ShieldCheck,
   Flame,
 } from "lucide-react";
-import { StudioNavTabs } from "@/components/layout/StudioNavTabs";
+import { StudioHeader } from "@/components/layout/StudioHeader";
 import {
   ProductInput,
   ProductCategory,
@@ -1840,36 +1838,11 @@ export default function CreateVideoPage() {
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8 font-sans selection:bg-rose-500/30 selection:text-white">
       <div className="max-w-6xl mx-auto space-y-8">
-        {/* Top Header */}
-        <header className="border-b border-neutral-800 pb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <Link
-                href="/"
-                className="relative rounded-xl overflow-hidden border border-white/10 shadow-lg shadow-rose-500/20 shrink-0"
-              >
-                <Image
-                  src="/vipee-icon-512.png"
-                  alt="Vipee Logo"
-                  width={44}
-                  height={44}
-                  priority
-                  className="object-cover"
-                />
-              </Link>
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-                  Vipee Studio
-                </h1>
-                <p className="text-sm text-neutral-400 mt-0.5">
-                  Tạo video review TikTok Affiliate tự động từ link sản phẩm
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex w-full md:w-auto flex-col md:flex-row items-stretch md:items-center gap-3 max-w-full">
-            <StudioNavTabs active="create" />
+        <StudioHeader
+          active="create"
+          title="Vipee Studio"
+          subtitle="Tạo video review TikTok Affiliate tự động từ link sản phẩm"
+        >
             {tiktokConnected ? (
               <div className="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-900 border border-neutral-800">
                 <span className="px-2.5 py-1 text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
@@ -1894,8 +1867,7 @@ export default function CreateVideoPage() {
                 Kết nối TikTok
               </a>
             )}
-          </div>
-        </header>
+        </StudioHeader>
 
         {/* Compact Category Pill Bar — shown only in Step 1 so Steps 2–3 stay focused */}
         {currentStep === 1 && (
