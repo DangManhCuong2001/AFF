@@ -38,6 +38,7 @@ const UpsertProjectSchema = z.object({
   storyboardScenes: z.array(SceneSchema).default([]),
   tiktokPublishId: z.string().max(200).nullable().optional(),
   tiktokMode: z.string().max(40).nullable().optional(),
+  videoUrl: z.string().max(3000).nullable().optional(),
   estimatedCostVnd: z.number().nonnegative().optional(),
 })
 

@@ -37,10 +37,13 @@ create table if not exists public.video_projects (
   storyboard_scenes jsonb not null default '[]'::jsonb,
   tiktok_publish_id text,
   tiktok_mode text,
+  video_url text,
   estimated_cost_vnd numeric not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.video_projects add column if not exists video_url text;
 
 create index if not exists idx_video_projects_updated_at
   on public.video_projects (updated_at desc);

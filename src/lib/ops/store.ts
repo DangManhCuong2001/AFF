@@ -130,6 +130,9 @@ export async function upsertVideoProject(
         storyboard_scenes: input.storyboardScenes || [],
         tiktok_publish_id: input.tiktokPublishId ?? existing?.tiktok_publish_id ?? null,
         tiktok_mode: input.tiktokMode ?? existing?.tiktok_mode ?? null,
+        ...(input.videoUrl !== undefined || existing?.video_url
+          ? {video_url: input.videoUrl ?? existing?.video_url ?? null}
+          : {}),
         estimated_cost_vnd: cost,
         updated_at: now,
       }
@@ -169,6 +172,7 @@ export async function upsertVideoProject(
     status,
     tiktokPublishId: input.tiktokPublishId ?? existing?.tiktokPublishId ?? null,
     tiktokMode: input.tiktokMode ?? existing?.tiktokMode ?? null,
+    videoUrl: input.videoUrl ?? existing?.videoUrl ?? null,
     estimatedCostVnd,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
@@ -399,6 +403,7 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
           : [],
         tiktokPublishId: row.tiktok_publish_id ? String(row.tiktok_publish_id) : null,
         tiktokMode: row.tiktok_mode ? String(row.tiktok_mode) : null,
+        videoUrl: row.video_url ? String(row.video_url) : null,
         estimatedCostVnd: Number(row.estimated_cost_vnd || 0),
         createdAt: String(row.created_at || new Date().toISOString()),
         updatedAt: String(row.updated_at || new Date().toISOString()),
@@ -424,4 +429,68 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
 
   const store = await readLocalStore()
   return buildDashboardSnapshot('local', store.projects, store.logs)
+}
+
+const STORAGE_BUCKET = 'vipee-videos'
+
+export async function uploadProjectVideo(
+  projectId: string,
+  buffer: Buffer,
+  contentType = 'video/mp4',
+): Promise<{storageMode: 'supabase' | 'local'; videoUrl: string | null}> {
+  const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100)
+  const cfg = getSupabaseConfig()
+  if (!cfg) {
+    return {storageMode: 'local', videoUrl: null}
+  }
+
+  // Ensure public storage bucket exists (idempotent; ignore 409 already exists)
+  await fetch(`${cfg.url}/storage/v1/bucket`, {
+    method: 'POST',
+    headers: {
+      apikey: cfg.key,
+      Authorization: `Bearer ${cfg.key}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      id: STORAGE_BUCKET,
+      name: STORAGE_BUCKET,
+      public: true,
+      file_size_limit: 52_428_800,
+      allowed_mime_types: ['video/mp4'],
+    }),
+  }).catch(() => {})
+
+  const objectPath = `${safeId}.mp4`
+  const uploadRes = await fetch(`${cfg.url}/storage/v1/object/${STORAGE_BUCKET}/${objectPath}`, {
+    method: 'POST',
+    headers: {
+      apikey: cfg.key,
+      Authorization: `Bearer ${cfg.key}`,
+      'Content-Type': contentType,
+      'x-upsert': 'true',
+    },
+    body: new Uint8Array(buffer),
+  })
+
+  if (!uploadRes.ok) {
+    const errText = await uploadRes.text().catch(() => '')
+    throw new Error(`Supabase Storage upload failed (${uploadRes.status}): ${errText.slice(0, 200)}`)
+  }
+
+  const videoUrl = `${cfg.url}/storage/v1/object/public/${STORAGE_BUCKET}/${objectPath}`
+  try {
+    await supabaseFetch(`video_projects?id=eq.${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        video_url: videoUrl,
+        status: 'rendered',
+        updated_at: new Date().toISOString(),
+      }),
+    })
+  } catch (error) {
+    console.warn('[ops/store] Failed to patch video_url on video_projects:', error)
+  }
+
+  return {storageMode: 'supabase', videoUrl}
 }

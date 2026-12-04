@@ -126,7 +126,10 @@ export async function renderVideoOnClient(
     const decoded = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes)
     assertNarrationDuration(opts.scenes, decoded.duration)
   }
-  const resolvedBgmUrl = await prepareAssetUrl(opts.bgmAudioUrl || '/music/lofi-beat.mp3')
+  const resolvedBgmUrl =
+    opts.bgmAudioUrl === ''
+      ? ''
+      : await prepareAssetUrl(opts.bgmAudioUrl || '/music/lofi-beat.mp3')
   const sceneVideos = opts.sceneVideos ? Object.fromEntries(await Promise.all(Object.entries(opts.sceneVideos).map(async ([id, clip]) => [id, {...clip, src: await prepareAssetUrl(clip.src)}]))) : undefined
 
   // 1. Build Exact Speech Timings matching RemotionPlayerPreview

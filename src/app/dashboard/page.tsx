@@ -10,8 +10,10 @@ import {
   Coins,
   Copy,
   Database,
+  Download,
   ExternalLink,
   Film,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -145,6 +147,48 @@ export default function DashboardPage() {
     } catch {
       toast.error('Không sao chép được', 'Hãy chọn và copy thủ công.')
     }
+  }
+
+  const handleExportCsv = () => {
+    if (!filteredProjects.length) return
+    const escapeCell = (val: unknown) => {
+      const s = String(val ?? '').replace(/"/g, '""')
+      return `"${s}"`
+    }
+    const headers = [
+      'Mã dự án',
+      'Tên sản phẩm',
+      'Trạng thái',
+      'Giọng đọc',
+      'Số cảnh',
+      'Thời lượng (s)',
+      'Chi phí (VND)',
+      'Link video MP4',
+      'Link sản phẩm',
+      'Cập nhật',
+    ]
+    const rows = filteredProjects.map((p) => [
+      p.id,
+      p.productName,
+      STATUS_LABEL[p.status]?.text || p.status,
+      p.voiceProvider,
+      p.sceneCount,
+      p.durationSec.toFixed(1),
+      p.estimatedCostVnd || 0,
+      p.videoUrl || '',
+      p.productUrl || '',
+      formatTime(p.updatedAt),
+    ])
+    const csv =
+      '\uFEFF' + [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\n')
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'})
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `vipee-projects-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success('Đã xuất báo cáo CSV', 'Bạn có thể mở trực tiếp bằng Excel.')
   }
 
   return (
@@ -324,6 +368,15 @@ export default function DashboardPage() {
                 <option value="rendered">Đã xuất MP4</option>
                 <option value="published">Đã đăng TikTok</option>
               </select>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={filteredProjects.length === 0}
+                className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 hover:text-white text-neutral-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                Xuất Excel (CSV)
+              </button>
             </div>
           </div>
 
@@ -412,11 +465,24 @@ export default function DashboardPage() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="inline-flex items-center gap-1.5">
+                            {project.videoUrl && (
+                              <a
+                                href={project.videoUrl}
+                                download={`${project.productName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.mp4`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Tải video MP4 đã lưu trên Supabase Storage"
+                                className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </a>
+                            )}
                             <button
                               type="button"
                               onClick={() => setSelectedProject(project)}
-                              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] cursor-pointer flex items-center gap-1"
                             >
+                              {project.videoUrl && <Play className="w-3 h-3 text-rose-400" />}
                               Chi tiết
                             </button>
                             <button
@@ -576,6 +642,37 @@ export default function DashboardPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {selectedProject.videoUrl && (
+              <div className="rounded-2xl bg-neutral-950 border border-neutral-800 p-4 flex flex-col sm:flex-row items-center gap-4">
+                <video
+                  src={selectedProject.videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-40 aspect-[9/16] rounded-xl bg-black border border-neutral-800 object-cover shrink-0"
+                />
+                <div className="space-y-3 text-xs text-neutral-300 flex-1">
+                  <div>
+                    <p className="font-semibold text-white">Video MP4 đã lưu trên Cloud</p>
+                    <p className="text-neutral-400 mt-0.5">
+                      Lưu trữ trên Supabase Storage — bạn có thể xem lại hoặc tải về trên bất kỳ
+                      thiết bị nào.
+                    </p>
+                  </div>
+                  <a
+                    href={selectedProject.videoUrl}
+                    download={`${selectedProject.productName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.mp4`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Tải video MP4 về máy
+                  </a>
+                </div>
+              </div>
+            )}
 
             {selectedProject.productUrl && (
               <a

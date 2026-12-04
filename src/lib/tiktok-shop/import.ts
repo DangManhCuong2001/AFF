@@ -23,21 +23,24 @@ import { upgradeTikTokImageUrl } from '@/lib/tiktok/image-utils'
  */
 export function extractPriceFromText(text: string): number | undefined {
   if (!text) return undefined
+  // Never match random alphanumeric tokens inside URLs (e.g. `_d=df0gal7kgiclc9` -> "7k")
+  const nonUrlText = text.replace(/https?:\/\/[^\s"'<>]+/gi, ' ').trim()
+  if (!nonUrlText) return undefined
   const patterns = [
-    /(?:giá|chỉ|deal|từ)?\s*₫\s*(\d{1,3}(?:[.,]\d{3})+|\d+)/i,
-    /(?:giá|chỉ|deal|từ)?\s*(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|₫|vnd|vnđ)?/i,
-    /(?:giá|chỉ|deal|từ)?\s*(\d+)\s*(?:[kK]|k₫|kđ)/i,
-    /(?:giá|chỉ|deal|từ)\s*[:\s]*(\d{4,})/i,
+    /(?:giá|chỉ|deal|từ)?\s*₫\s*(\d{1,3}(?:[.,]\d{3})+|\d+)\b/i,
+    /(?:giá|chỉ|deal|từ)?\s*(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|₫|vnd|vnđ)\b/i,
+    /(?:giá|chỉ|deal|từ)?\s*\b(\d{1,3})\s*(?:k|k₫|kđ)\b/i,
+    /(?:giá|chỉ|deal|từ)\s*[:\s]*(\d{4,})\b/i,
   ]
   for (const pat of patterns) {
-    const match = text.match(pat)
+    const match = nonUrlText.match(pat)
     if (match && match[1]) {
       const isK = /[kK]/i.test(match[0])
       const digits = match[1].replace(/[^\d]/g, '')
       if (digits) {
         const num = parseInt(digits, 10)
-        if (isK && num < 1000) return num * 1000
-        if (num >= 1000) return num
+        if (isK && num >= 10 && num < 1000) return num * 1000
+        if (num >= 10000) return num
       }
     }
   }

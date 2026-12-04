@@ -59,6 +59,7 @@ export interface SaveProjectPayload {
   storyboardScenes?: StoryboardSceneSummary[]
   tiktokPublishId?: string | null
   tiktokMode?: string | null
+  videoUrl?: string | null
 }
 
 export function trackProjectMilestone(payload: SaveProjectPayload) {
@@ -88,6 +89,7 @@ export function trackProjectMilestone(payload: SaveProjectPayload) {
     storyboardScenes: payload.storyboardScenes ?? existing?.storyboardScenes ?? [],
     tiktokPublishId: payload.tiktokPublishId ?? existing?.tiktokPublishId ?? null,
     tiktokMode: payload.tiktokMode ?? existing?.tiktokMode ?? null,
+    videoUrl: payload.videoUrl ?? existing?.videoUrl ?? null,
     estimatedCostVnd: existing?.estimatedCostVnd ?? 0,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
@@ -149,6 +151,36 @@ export function trackApiCall(input: {
   }).catch(() => {
     // Non-blocking telemetry
   })
+}
+
+export async function uploadProjectVideoAsset(
+  projectId: string,
+  file: File,
+): Promise<string | null> {
+  try {
+    const form = new FormData()
+    form.append('projectId', projectId)
+    form.append('file', file)
+    const res = await fetch('/api/ops/videos', {
+      method: 'POST',
+      body: form,
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as {videoUrl?: string | null}
+    if (data.videoUrl) {
+      const list = readLocal<VideoProjectRecord>(PROJECTS_KEY)
+      const proj = list.find((p) => p.id === projectId)
+      if (proj) {
+        proj.videoUrl = data.videoUrl
+        proj.status = 'rendered'
+        proj.updatedAt = new Date().toISOString()
+        writeLocal(PROJECTS_KEY, list)
+      }
+    }
+    return data.videoUrl || null
+  } catch {
+    return null
+  }
 }
 
 export function removeLocalProject(id: string) {

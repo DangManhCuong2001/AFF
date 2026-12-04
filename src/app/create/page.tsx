@@ -90,7 +90,11 @@ import {
   type TikTokUploadSession,
 } from "@/lib/tiktok/upload-client";
 import { useToast } from "@/components/ui/Toast";
-import { trackApiCall, trackProjectMilestone } from "@/lib/ops/client";
+import {
+  trackApiCall,
+  trackProjectMilestone,
+  uploadProjectVideoAsset,
+} from "@/lib/ops/client";
 import type { OpsServiceName } from "@/lib/ops/types";
 
 interface CategoryTab {
@@ -384,6 +388,7 @@ export default function CreateVideoPage() {
   // Rendered video state
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
   const [renderedVideoFile, setRenderedVideoFile] = useState<File | null>(null);
+  const [enableBgm, setEnableBgm] = useState(true);
 
   const [voiceTimings, setVoiceTimings] = useState<SceneAudioTiming[]>([]);
   const opsProjectIdRef = React.useRef<string>(`proj-${Date.now()}`);
@@ -1463,7 +1468,7 @@ export default function CreateVideoPage() {
             scenes: renderScenes,
             imageUrls: renderImageUrls,
             voiceAudioUrl: activeVoiceUrl || undefined,
-            bgmAudioUrl: "/music/lofi-beat.mp3",
+            bgmAudioUrl: enableBgm ? "/music/lofi-beat.mp3" : "",
             fps: 30,
             onProgress: (pct, msg) => {
               setGenerationProgress((p) => ({
@@ -1497,6 +1502,10 @@ export default function CreateVideoPage() {
             caption,
             hashtags,
           });
+          void uploadProjectVideoAsset(
+            opsProjectIdRef.current,
+            clientResult.file,
+          );
 
           setGenerationProgress((prev) => ({
             stage: `4/4. Hoàn tất video ${renderScenes.reduce((sum, scene) => sum + scene.duration, 0).toFixed(1)}s theo giọng đọc!`,
@@ -1604,6 +1613,7 @@ export default function CreateVideoPage() {
         caption,
         hashtags,
       });
+      void uploadProjectVideoAsset(opsProjectIdRef.current, file);
 
       setGenerationProgress((prev) => ({
         stage: `4/4. Hoàn tất video ${renderScenes.reduce((sum, scene) => sum + scene.duration, 0).toFixed(1)}s theo giọng đọc!`,
@@ -3168,6 +3178,7 @@ export default function CreateVideoPage() {
                         voiceAudioUrl={
                           storyboardVoiceUrl || voicePreviewUrl || undefined
                         }
+                        bgmAudioUrl={enableBgm ? "/music/lofi-beat.mp3" : ""}
                         renderedVideoUrl={renderedVideoUrl}
                       />
                     )}
@@ -3235,23 +3246,39 @@ export default function CreateVideoPage() {
                               {analysisResult.storyboard.scenes.length} cảnh
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={handleStartGeneratingVideo}
-                            disabled={
-                              isRenderingVideo ||
-                              isGeneratingVoice ||
-                              !canRenderVisuals
-                            }
-                            className="px-4 py-2 rounded-xl font-semibold text-xs bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-md shadow-rose-900/25 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                          >
-                            <Film className="w-3.5 h-3.5" />
-                            {renderedVideoUrl
-                              ? "Xuất lại MP4"
-                              : !canRenderVisuals
-                                ? "Chờ tạo Video AI"
-                                : "Xuất Video MP4"}
-                          </button>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <label className="flex items-center gap-1.5 text-[11px] text-neutral-300 cursor-pointer select-none px-2.5 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 hover:border-neutral-700">
+                              <input
+                                type="checkbox"
+                                checked={enableBgm}
+                                disabled={isRenderingVideo}
+                                onChange={(e) => {
+                                  setEnableBgm(e.target.checked);
+                                  setRenderedVideoUrl(null);
+                                  setRenderedVideoFile(null);
+                                }}
+                                className="rounded border-neutral-700 text-rose-600 focus:ring-0"
+                              />
+                              Nhạc nền
+                            </label>
+                            <button
+                              type="button"
+                              onClick={handleStartGeneratingVideo}
+                              disabled={
+                                isRenderingVideo ||
+                                isGeneratingVoice ||
+                                !canRenderVisuals
+                              }
+                              className="px-4 py-2 rounded-xl font-semibold text-xs bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-md shadow-rose-900/25 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                            >
+                              <Film className="w-3.5 h-3.5" />
+                              {renderedVideoUrl
+                                ? "Xuất lại MP4"
+                                : !canRenderVisuals
+                                  ? "Chờ tạo Video AI"
+                                  : "Xuất Video MP4"}
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>

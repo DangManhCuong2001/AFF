@@ -42,6 +42,7 @@ export interface VideoProjectRecord {
   storyboardScenes: StoryboardSceneSummary[]
   tiktokPublishId?: string | null
   tiktokMode?: string | null
+  videoUrl?: string | null
   estimatedCostVnd: number
   createdAt: string
   updatedAt: string
