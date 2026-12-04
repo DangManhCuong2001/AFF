@@ -71,7 +71,7 @@ export default function ProductsPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex w-full md:w-auto flex-col md:flex-row items-stretch md:items-center gap-2.5">
             <StudioNavTabs active="products" />
             <button
               type="button"

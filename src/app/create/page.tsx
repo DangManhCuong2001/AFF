@@ -1868,7 +1868,7 @@ export default function CreateVideoPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 max-w-full">
+          <div className="flex w-full md:w-auto flex-col md:flex-row items-stretch md:items-center gap-3 max-w-full">
             <StudioNavTabs active="create" />
             {tiktokConnected ? (
               <div className="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-900 border border-neutral-800">

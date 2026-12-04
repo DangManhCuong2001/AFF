@@ -105,7 +105,8 @@ export default function DashboardPage() {
   }, [toast])
 
   useEffect(() => {
-    void loadDashboard()
+    const timer = window.setTimeout(() => void loadDashboard(), 0)
+    return () => window.clearTimeout(timer)
   }, [loadDashboard])
 
   const filteredProjects = useMemo(() => {
@@ -271,7 +272,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex w-full md:w-auto flex-col md:flex-row items-stretch md:items-center gap-2.5">
             <StudioNavTabs active="dashboard" />
 
             <button
