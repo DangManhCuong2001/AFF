@@ -20,6 +20,24 @@ const statusLabel: Record<VideoProjectRecord['status'], string> = {
 
 const formatDate = (value: string) => new Date(value).toLocaleString('vi-VN', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh'})
 const formatVnd = (value: number | null | undefined) => value == null ? 'Chưa có giá' : `${Math.round(value).toLocaleString('vi-VN')}đ`
+const formatDuration = (value: number) => `${Number(value || 0).toFixed(1)}s`
+
+function ProductDetailLoading({label}: {label: string}) {
+  return (
+    <main className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8 font-sans">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <StudioHeader active="products" title="Workspace sản phẩm" subtitle="Thông tin, tài sản nội dung và lịch sử sản xuất">
+          <Link href="/products" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white"><ArrowLeft className="w-3.5 h-3.5" /> Thư viện</Link>
+        </StudioHeader>
+        <section className="grid grid-cols-1 lg:grid-cols-[1.2fr_2fr] gap-5">
+          <div className="h-64 rounded-2xl bg-neutral-900/70 border border-neutral-800 animate-pulse" />
+          <div className="h-64 rounded-2xl bg-neutral-900/70 border border-neutral-800 flex items-center justify-center"><LoadingState label={label} /></div>
+        </section>
+        <div className="h-48 rounded-2xl bg-neutral-900/70 border border-neutral-800 animate-pulse" />
+      </div>
+    </main>
+  )
+}
 
 function ProductDetailContent() {
   const [data, setData] = useState<DetailResponse | null>(null)
@@ -54,9 +72,9 @@ function ProductDetailContent() {
     void load()
   }, [queryKey])
 
-  if (!hydrated) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang mở workspace sản phẩm..." /></div></main>
-  if (error) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><Link href="/products" className="text-sm text-neutral-400 hover:text-white">← Quay lại thư viện</Link><p className="mt-12 text-rose-300">{error}</p></div></main>
-  if (!data) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang tải workspace sản phẩm..." /></div></main>
+  if (!hydrated) return <ProductDetailLoading label="Đang mở workspace sản phẩm..." />
+  if (error) return <ProductDetailLoading label={error} />
+  if (!data) return <ProductDetailLoading label="Đang tải workspace sản phẩm..." />
 
   const {product, projects} = data
   const latestProject = projects[0]
@@ -81,13 +99,13 @@ function ProductDetailContent() {
 
           <div className="rounded-2xl bg-neutral-900/70 border border-neutral-800 p-5 space-y-4">
             <h2 className="font-bold text-white">Tóm tắt nội dung gần nhất</h2>
-            {latestProject ? <><div className="flex flex-wrap gap-2 text-xs"><span className="px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800">{statusLabel[latestProject.status]}</span><span className="px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800">{latestProject.durationSec}s · {latestProject.sceneCount} cảnh</span><span className="px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800">{formatDate(latestProject.updatedAt)}</span></div><p className="text-sm text-neutral-300 leading-relaxed">{latestProject.caption || 'Chưa có caption được lưu cho phiên gần nhất.'}</p><div className="flex flex-wrap gap-2">{latestProject.hashtags.map((tag) => <span key={tag} className="inline-flex items-center gap-1 text-xs text-rose-200 bg-rose-500/10 rounded-full px-2 py-1"><Hash className="w-3 h-3" />{tag.replace(/^#/, '')}</span>)}</div></> : <p className="text-sm text-neutral-500">Sản phẩm chưa có phiên sản xuất. Hãy tạo video đầu tiên.</p>}
+            {latestProject ? <><div className="flex flex-wrap gap-2 text-xs"><span className="px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800">{statusLabel[latestProject.status]}</span><span className="px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800">{formatDuration(latestProject.durationSec)} · {latestProject.sceneCount} cảnh</span><span className="px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800">{formatDate(latestProject.updatedAt)}</span></div><p className="text-sm text-neutral-300 leading-relaxed">{latestProject.caption || 'Chưa có caption được lưu cho phiên gần nhất.'}</p><div className="flex flex-wrap gap-2">{latestProject.hashtags.map((tag) => <span key={tag} className="inline-flex items-center gap-1 text-xs text-rose-200 bg-rose-500/10 rounded-full px-2 py-1"><Hash className="w-3 h-3" />{tag.replace(/^#/, '')}</span>)}</div></> : <p className="text-sm text-neutral-500">Sản phẩm chưa có phiên sản xuất. Hãy tạo video đầu tiên.</p>}
           </div>
         </section>
 
         <section className="rounded-2xl bg-neutral-900/70 border border-neutral-800 overflow-hidden">
           <div className="p-5 border-b border-neutral-800"><h2 className="font-bold text-white">Lịch sử phiên sản xuất</h2><p className="text-xs text-neutral-500 mt-1">Theo dõi các phiên bản nội dung đã tạo cho sản phẩm này.</p></div>
-          {projects.length === 0 ? <div className="p-10 text-center text-sm text-neutral-500">Chưa có lịch sử video.</div> : <div className="divide-y divide-neutral-800">{projects.map((project) => <article key={project.id} className="p-5 flex flex-col lg:flex-row lg:items-center gap-4"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-white">{formatDate(project.updatedAt)}</span><span className="text-[10px] px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800 text-neutral-300">{statusLabel[project.status]}</span></div><p className="text-xs text-neutral-500 mt-2">{project.durationSec}s · {project.sceneCount} cảnh · {project.voiceProvider}</p><p className="text-sm text-neutral-300 mt-3 line-clamp-2">{project.caption || 'Chưa có caption.'}</p></div><div className="flex flex-wrap gap-2 shrink-0">{project.videoUrl && <a href={project.videoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-300"><Play className="w-3.5 h-3.5" /> Xem MP4</a>}<Link href={`/dashboard?project=${encodeURIComponent(project.id)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-semibold text-neutral-300"><Film className="w-3.5 h-3.5" /> Dashboard</Link></div></article>)}</div>}
+          {projects.length === 0 ? <div className="p-10 text-center text-sm text-neutral-500">Chưa có lịch sử video.</div> : <div className="divide-y divide-neutral-800">{projects.map((project) => <article key={project.id} className="p-5 flex flex-col lg:flex-row lg:items-center gap-4"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-white">{formatDate(project.updatedAt)}</span><span className="text-[10px] px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800 text-neutral-300">{statusLabel[project.status]}</span></div><p className="text-xs text-neutral-500 mt-2">{formatDuration(project.durationSec)} · {project.sceneCount} cảnh · {project.voiceProvider}</p><p className="text-sm text-neutral-300 mt-3 line-clamp-2">{project.caption || 'Chưa có caption.'}</p></div><div className="flex flex-wrap gap-2 shrink-0">{project.videoUrl && <a href={project.videoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-300"><Play className="w-3.5 h-3.5" /> Xem MP4</a>}<Link href={`/dashboard?project=${encodeURIComponent(project.id)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-semibold text-neutral-300"><Film className="w-3.5 h-3.5" /> Dashboard</Link></div></article>)}</div>}
         </section>
 
         <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -101,7 +119,7 @@ function ProductDetailContent() {
 
 export default function ProductDetailPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang mở workspace sản phẩm..." /></div></main>}>
+    <Suspense fallback={<ProductDetailLoading label="Đang mở workspace sản phẩm..." />}>
       <ProductDetailContent />
     </Suspense>
   )
