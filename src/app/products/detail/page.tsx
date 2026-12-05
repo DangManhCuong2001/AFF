@@ -43,7 +43,7 @@ export default function ProductDetailPage() {
   const latestProject = projects[0]
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8 font-sans">
+    <main suppressHydrationWarning className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8 font-sans">
       <div className="max-w-6xl mx-auto space-y-6">
         <StudioHeader active="products" title="Workspace sản phẩm" subtitle="Thông tin, tài sản nội dung và lịch sử sản xuất">
           <Link href="/products" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white"><ArrowLeft className="w-3.5 h-3.5" /> Thư viện</Link>
