@@ -21,11 +21,11 @@ export function StudioNavTabs({active}: StudioNavTabsProps) {
           key={key}
           href={href}
           aria-current={active === key ? 'page' : undefined}
-          className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-rose-500 sm:px-4 ${active === key
+          className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-rose-500 sm:px-4 ${active === key
             ? 'bg-neutral-800 text-white shadow-sm'
             : 'text-neutral-400 hover:bg-neutral-800/70 hover:text-white'}`}
         >
-          <Icon className={`h-4 w-4 shrink-0 ${active === key ? 'text-rose-400' : ''}`} />
+          <Icon className={`h-4 w-4 shrink-0 max-[350px]:hidden ${active === key ? 'text-rose-400' : ''}`} />
           <span className="truncate">{label}</span>
         </Link>
       ))}
