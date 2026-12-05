@@ -17,7 +17,7 @@ const statusLabel: Record<VideoProjectRecord['status'], string> = {
   rendered: 'Đã xuất MP4', published: 'Đã đăng TikTok', failed: 'Gặp lỗi',
 }
 
-const formatDate = (value: string) => new Date(value).toLocaleString('vi-VN', {dateStyle: 'medium', timeStyle: 'short'})
+const formatDate = (value: string) => new Date(value).toLocaleString('vi-VN', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh'})
 const formatVnd = (value: number | null | undefined) => value == null ? 'Chưa có giá' : `${Math.round(value).toLocaleString('vi-VN')}đ`
 
 export default function ProductDetailPage() {
