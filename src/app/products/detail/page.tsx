@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import {useSearchParams} from 'next/navigation'
+import {Suspense} from 'react'
 import {useEffect, useState} from 'react'
 import {ArrowLeft, ExternalLink, FileText, Film, Hash, Play, Sparkles} from 'lucide-react'
 import {StudioHeader} from '@/components/layout/StudioHeader'
@@ -20,7 +21,7 @@ const statusLabel: Record<VideoProjectRecord['status'], string> = {
 const formatDate = (value: string) => new Date(value).toLocaleString('vi-VN', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh'})
 const formatVnd = (value: number | null | undefined) => value == null ? 'Chưa có giá' : `${Math.round(value).toLocaleString('vi-VN')}đ`
 
-export default function ProductDetailPage() {
+function ProductDetailContent() {
   const [data, setData] = useState<DetailResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
@@ -95,5 +96,13 @@ export default function ProductDetailPage() {
         </section>
       </div>
     </main>
+  )
+}
+
+export default function ProductDetailPage() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang mở workspace sản phẩm..." /></div></main>}>
+      <ProductDetailContent />
+    </Suspense>
   )
 }
