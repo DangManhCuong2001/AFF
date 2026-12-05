@@ -7,12 +7,13 @@ export const dynamic = 'force-dynamic'
 export async function GET(request: NextRequest) {
   const key = request.nextUrl.searchParams.get('key')?.trim().toLowerCase()
   if (!key) return NextResponse.json({error: 'Thiếu mã sản phẩm.'}, {status: 400})
+  const normalizedKey = key.startsWith('tiktok-product:') ? key : productIdentity(key)
 
   try {
     const snapshot = await getDashboardSnapshot()
-    const projects = snapshot.projects.filter((project) => productKey(project) === key)
+    const projects = snapshot.projects.filter((project) => productKey(project) === normalizedKey)
     const libraryProduct = buildProductLibrary(projects)[0]
-    const catalog = (await getCatalogProducts()).find((item) => productIdentity(item.productUrl, item.category, item.productName) === key)
+    const catalog = (await getCatalogProducts()).find((item) => productIdentity(item.productUrl, item.category, item.productName) === normalizedKey)
 
     if (!libraryProduct && !catalog) {
       return NextResponse.json({error: 'Không tìm thấy sản phẩm.'}, {status: 404})
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       storageMode: snapshot.storageMode,
       product: libraryProduct || {
-        key,
+        key: normalizedKey,
         productName: catalog?.productName,
         category: catalog?.category,
         priceVnd: catalog?.priceVnd,
