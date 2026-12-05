@@ -618,6 +618,7 @@ export default function CreateVideoPage() {
 
   // Load Seed Product
   const handleLoadSeed = () => {
+    catalogProductIdRef.current = null;
     setSelectedCategory("home");
     setProduct({
       ...CABLE_ORGANIZER_SEED_PRODUCT,
@@ -631,6 +632,8 @@ export default function CreateVideoPage() {
   // Handle TikTok Shop URL Import
   const handleImportUrl = async () => {
     if (!tiktokUrl.trim()) return;
+    setProduct((prev) => ({...prev, name: "", price: "", description: "", productUrl: tiktokUrl.trim(), shopProductId: undefined, assets: []}));
+    catalogProductIdRef.current = null;
     setImportingUrl(true);
     setImportNotice(null);
     const importStartedAt = Date.now();
