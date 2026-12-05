@@ -73,7 +73,7 @@ function ProductDetailContent() {
   }, [queryKey])
 
   if (!hydrated) return <ProductDetailLoading label="Đang mở workspace sản phẩm..." />
-  if (error) return <ProductDetailLoading label={error} />
+  if (error) return <main className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8"><div className="max-w-6xl mx-auto space-y-8"><StudioHeader active="products" title="Workspace sản phẩm" subtitle="Thông tin, tài sản nội dung và lịch sử sản xuất"><Link href="/products" className="px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs">← Thư viện</Link></StudioHeader><div role="alert" className="rounded-2xl border border-rose-500/30 bg-neutral-900 p-8 text-center space-y-4"><p className="text-rose-300">{error}</p><button type="button" onClick={() => window.location.reload()} className="px-4 py-2 rounded-xl bg-rose-600 text-sm font-semibold text-white">Thử lại</button></div></div></main>
   if (!data) return <ProductDetailLoading label="Đang tải workspace sản phẩm..." />
 
   const {product, projects} = data
@@ -103,7 +103,7 @@ function ProductDetailContent() {
           </div>
         </section>
 
-        <section className="rounded-2xl bg-neutral-900/70 border border-neutral-800 overflow-hidden">
+        <section id="history" className="scroll-mt-6 rounded-2xl bg-neutral-900/70 border border-neutral-800 overflow-hidden">
           <div className="p-5 border-b border-neutral-800"><h2 className="font-bold text-white">Lịch sử phiên sản xuất</h2><p className="text-xs text-neutral-500 mt-1">Theo dõi các phiên bản nội dung đã tạo cho sản phẩm này.</p></div>
           {projects.length === 0 ? <div className="p-10 text-center text-sm text-neutral-500">Chưa có lịch sử video.</div> : <div className="divide-y divide-neutral-800">{projects.map((project) => <article key={project.id} className="p-5 flex flex-col lg:flex-row lg:items-center gap-4"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-white">{formatDate(project.updatedAt)}</span><span className="text-[10px] px-2 py-1 rounded-full bg-neutral-950 border border-neutral-800 text-neutral-300">{statusLabel[project.status]}</span></div><p className="text-xs text-neutral-500 mt-2">{formatDuration(project.durationSec)} · {project.sceneCount} cảnh · {project.voiceProvider}</p><p className="text-sm text-neutral-300 mt-3 line-clamp-2">{project.caption || 'Chưa có caption.'}</p></div><div className="flex flex-wrap gap-2 shrink-0">{project.videoUrl && <a href={project.videoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-300"><Play className="w-3.5 h-3.5" /> Xem MP4</a>}<Link href={`/dashboard?project=${encodeURIComponent(project.id)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-semibold text-neutral-300"><Film className="w-3.5 h-3.5" /> Dashboard</Link></div></article>)}</div>}
         </section>

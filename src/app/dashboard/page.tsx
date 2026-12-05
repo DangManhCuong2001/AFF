@@ -108,6 +108,16 @@ export default function DashboardPage() {
     return () => window.clearTimeout(timer)
   }, [loadDashboard])
 
+  useEffect(() => {
+    const projectId = new URLSearchParams(window.location.search).get('project')
+    if (!projectId || !snapshot) return
+    const project = snapshot.projects.find((item) => item.id === projectId)
+    if (project) {
+      const timer = window.setTimeout(() => setSelectedProject(project), 0)
+      return () => window.clearTimeout(timer)
+    }
+  }, [snapshot])
+
   const filteredProjects = useMemo(() => {
     const list = snapshot?.projects || []
     return list.filter((p) => {

@@ -131,20 +131,20 @@ export default function ProductsPage() {
             </button>
         </StudioHeader>
 
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800">
+        <section className="grid grid-cols-3 gap-2 sm:gap-4">
+          <div className="p-3 sm:p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800">
             <p className="text-xs text-neutral-400">Sản phẩm đã xử lý</p>
-            <p className="text-3xl font-bold text-white mt-2">{data?.products.length || 0}</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white mt-2">{data?.products.length || 0}</p>
           </div>
-          <div className="p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800">
+          <div className="p-3 sm:p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800">
             <p className="text-xs text-neutral-400">Tổng phiên sản xuất</p>
-            <p className="text-3xl font-bold text-white mt-2">
+            <p className="text-2xl sm:text-3xl font-bold text-white mt-2">
               {(data?.products || []).reduce((sum, product) => sum + product.projectCount, 0)}
             </p>
           </div>
-          <div className="p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800">
+          <div className="p-3 sm:p-5 rounded-2xl bg-neutral-900/70 border border-neutral-800">
             <p className="text-xs text-neutral-400">Đã xuất MP4</p>
-            <p className="text-3xl font-bold text-emerald-300 mt-2">
+            <p className="text-2xl sm:text-3xl font-bold text-emerald-300 mt-2">
               {(data?.products || []).reduce((sum, product) => sum + product.renderedCount, 0)}
             </p>
           </div>
@@ -234,7 +234,7 @@ export default function ProductsPage() {
                           <Play className="w-3.5 h-3.5" /> Xem video mới nhất
                         </a>
                       )}
-                      <Link href="/dashboard" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
+                      <Link href={`/products/detail?key=${encodeURIComponent(product.key)}#history`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
                         <Film className="w-3.5 h-3.5" /> Lịch sử phiên
                       </Link>
                       {product.productUrl && (
