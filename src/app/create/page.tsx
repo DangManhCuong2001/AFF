@@ -705,6 +705,35 @@ export default function CreateVideoPage() {
     }
   };
 
+  useEffect(() => {
+    const savedUrl = new URLSearchParams(window.location.search).get("url");
+    if (!savedUrl) return;
+    setTiktokUrl(savedUrl);
+    const timer = window.setTimeout(() => {
+      void fetch("/api/products/import-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: savedUrl }),
+      })
+        .then((response) => response.json())
+        .then((data) => {
+          if (!data.success || !data.product) return;
+          setProduct((prev) => ({
+            ...prev,
+            name: data.product.name || prev.name,
+            price: data.product.price ? String(data.product.price) : prev.price,
+            description: data.product.description || prev.description,
+            productUrl: data.product.productUrl || savedUrl,
+            shopProductId: data.product.shopProductId || prev.shopProductId,
+            assets: data.product.assets?.length ? data.product.assets : prev.assets,
+          }));
+          setImportNotice({message: "Đã mở sản phẩm từ Kho sản phẩm.", requiresFallback: false});
+        })
+        .catch(() => undefined);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Handle Asset Upload
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;

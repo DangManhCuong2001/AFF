@@ -14,6 +14,18 @@ import {
 
 export * from './types'
 
+export interface CatalogProductRecord {
+  id: string
+  shopProductId: string | null
+  productName: string
+  category: string
+  priceVnd: number | null
+  productUrl: string | null
+  thumbnailUrl: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 interface LocalOpsFile {
   projects: VideoProjectRecord[]
   logs: ApiUsageLogRecord[]
@@ -448,6 +460,65 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
 
   const store = await readLocalStore()
   return buildDashboardSnapshot('local', store.projects, store.logs)
+}
+
+export async function getCatalogProducts(): Promise<CatalogProductRecord[]> {
+  const cfg = getSupabaseConfig()
+  if (!cfg) return []
+  const rows = (await supabaseFetch(
+    'products?select=id,shop_product_id,name,category,price_vnd,product_url,thumbnail_url,created_at,updated_at&order=updated_at.desc',
+  )) as Array<Record<string, unknown>>
+  return (rows || []).map((row) => ({
+    id: String(row.id),
+    shopProductId: row.shop_product_id ? String(row.shop_product_id) : null,
+    productName: String(row.name || ''),
+    category: String(row.category || 'home'),
+    priceVnd: row.price_vnd != null ? Number(row.price_vnd) : null,
+    productUrl: row.product_url ? String(row.product_url) : null,
+    thumbnailUrl: row.thumbnail_url ? String(row.thumbnail_url) : null,
+    createdAt: String(row.created_at || new Date().toISOString()),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  }))
+}
+
+export async function upsertCatalogProduct(input: {
+  productName: string
+  category?: string
+  priceVnd?: number | null
+  productUrl?: string | null
+  shopProductId?: string | null
+  thumbnailUrl?: string | null
+}): Promise<CatalogProductRecord> {
+  const cfg = getSupabaseConfig()
+  if (!cfg) throw new Error('SUPABASE_NOT_CONFIGURED')
+  const now = new Date().toISOString()
+  const shopProductId = input.shopProductId || input.productUrl || null
+  const payload = {
+    shop_product_id: shopProductId,
+    name: input.productName,
+    category: input.category || 'home',
+    price_vnd: input.priceVnd ?? null,
+    product_url: input.productUrl ?? null,
+    thumbnail_url: input.thumbnailUrl ?? null,
+    updated_at: now,
+  }
+  const rows = (await supabaseFetch('products', {
+    method: 'POST',
+    headers: {Prefer: 'resolution=merge-duplicates,return=representation'},
+    body: JSON.stringify(payload),
+  })) as Array<Record<string, unknown>>
+  const row = rows?.[0]
+  return {
+    id: String(row?.id || shopProductId || crypto.randomUUID()),
+    shopProductId: row?.shop_product_id ? String(row.shop_product_id) : shopProductId,
+    productName: String(row?.name || input.productName),
+    category: String(row?.category || input.category || 'home'),
+    priceVnd: row?.price_vnd != null ? Number(row.price_vnd) : input.priceVnd ?? null,
+    productUrl: row?.product_url ? String(row.product_url) : input.productUrl ?? null,
+    thumbnailUrl: row?.thumbnail_url ? String(row.thumbnail_url) : input.thumbnailUrl ?? null,
+    createdAt: String(row?.created_at || now),
+    updatedAt: String(row?.updated_at || now),
+  }
 }
 
 const STORAGE_BUCKET = 'vipee-videos'

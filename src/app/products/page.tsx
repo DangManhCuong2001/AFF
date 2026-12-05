@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import {useCallback, useEffect, useMemo, useState} from 'react'
-import {CheckCircle2, ExternalLink, Film, Package, Play, Plus, RefreshCw, Search} from 'lucide-react'
+import {CheckCircle2, ExternalLink, Film, Package, Play, Plus, RefreshCw, Search, X} from 'lucide-react'
 import {StudioHeader} from '@/components/layout/StudioHeader'
 import type {ProductLibraryRecord} from '@/lib/ops/products'
 
@@ -31,6 +31,10 @@ export default function ProductsPage() {
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [showAddProduct, setShowAddProduct] = useState(false)
+  const [newProductUrl, setNewProductUrl] = useState('')
+  const [addingProduct, setAddingProduct] = useState(false)
+  const [addProductError, setAddProductError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -51,6 +55,44 @@ export default function ProductsPage() {
     return () => window.clearTimeout(timer)
   }, [load])
 
+  const handleAddProduct = async () => {
+    if (!newProductUrl.trim()) return
+    setAddingProduct(true)
+    setAddProductError(null)
+    try {
+      const imported = await fetch('/api/products/import-url', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({url: newProductUrl.trim()}),
+      })
+      const importedData = await imported.json()
+      if (!imported.ok || !importedData.product?.name) {
+        throw new Error(importedData.message || 'Không lấy được thông tin sản phẩm từ link.')
+      }
+      const product = importedData.product
+      const saved = await fetch('/api/products', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          productName: product.name,
+          category: product.category || 'home',
+          priceVnd: product.price ? Number(product.price) : null,
+          productUrl: product.productUrl || newProductUrl.trim(),
+          shopProductId: product.shopProductId || null,
+          thumbnailUrl: product.assets?.find((asset: {url?: string; isPrimary?: boolean}) => asset.isPrimary)?.url || product.assets?.[0]?.url || null,
+        }),
+      })
+      if (!saved.ok) throw new Error((await saved.json()).error || 'Không thể lưu sản phẩm.')
+      setNewProductUrl('')
+      setShowAddProduct(false)
+      await load()
+    } catch (addError) {
+      setAddProductError(addError instanceof Error ? addError.message : 'Không thể thêm sản phẩm.')
+    } finally {
+      setAddingProduct(false)
+    }
+  }
+
   const products = useMemo(() => {
     const normalized = query.trim().toLowerCase()
     if (!normalized) return data?.products || []
@@ -70,6 +112,13 @@ export default function ProductsPage() {
           title="Thư viện sản phẩm"
           subtitle="Dữ liệu được gom trực tiếp từ các phiên sản xuất video thật"
         >
+            <button
+              type="button"
+              onClick={() => { setShowAddProduct(true); setAddProductError(null) }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Thêm sản phẩm
+            </button>
             <button
               type="button"
               onClick={() => void load()}
@@ -173,7 +222,7 @@ export default function ProductsPage() {
                   <div className="p-4 space-y-3">
                     <p className="text-[11px] text-neutral-500">Cập nhật {formatDate(product.latestProjectUpdatedAt)}</p>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link href="/create" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
+                      <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}` : '/create'} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
                         <Plus className="w-3.5 h-3.5" /> Tạo video mới
                       </Link>
                       {product.latestVideoUrl && (
@@ -197,6 +246,29 @@ export default function ProductsPage() {
           )}
         </section>
       </div>
+
+      {showAddProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onClick={() => setShowAddProduct(false)}>
+          <div className="w-full max-w-lg rounded-3xl bg-neutral-900 border border-neutral-800 p-6 space-y-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-white">Thêm sản phẩm mới</h2>
+                <p className="text-xs text-neutral-400 mt-1">Dán link TikTok Shop để lưu sản phẩm trước khi tạo video.</p>
+              </div>
+              <button type="button" onClick={() => setShowAddProduct(false)} className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800"><X className="w-4 h-4" /></button>
+            </div>
+            <label className="block space-y-2">
+              <span className="text-xs font-semibold text-neutral-300">Link sản phẩm TikTok Shop</span>
+              <input value={newProductUrl} onChange={(event) => setNewProductUrl(event.target.value)} placeholder="https://www.tiktok.com/view/product/..." className="w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-3 text-sm text-white placeholder:text-neutral-600 focus:outline-none focus:border-rose-500" autoFocus />
+            </label>
+            {addProductError && <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">{addProductError}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowAddProduct(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-neutral-300">Hủy</button>
+              <button type="button" disabled={addingProduct || !newProductUrl.trim()} onClick={() => void handleAddProduct()} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white">{addingProduct ? 'Đang lấy dữ liệu...' : 'Lưu sản phẩm'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   )
 }
