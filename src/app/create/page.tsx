@@ -706,6 +706,27 @@ export default function CreateVideoPage() {
   };
 
   useEffect(() => {
+    const savedProduct = new URLSearchParams(window.location.search).get("product");
+    if (savedProduct) {
+      setInputMode("manual");
+      const timer = window.setTimeout(() => {
+        void fetch(`/api/products/detail?key=${encodeURIComponent(savedProduct)}`, {cache: "no-store"})
+          .then((response) => response.ok ? response.json() : Promise.reject(new Error("Không tải được sản phẩm.")))
+          .then((data) => {
+            const item = data.product;
+            if (!item) return;
+            setProduct((prev) => ({...prev, name: item.productName || prev.name,
+              price: item.priceVnd != null ? String(item.priceVnd) : prev.price,
+              category: item.category || prev.category,
+              productUrl: item.productUrl || "",
+              assets: item.thumbnailUrl ? [{id: `catalog-${Date.now()}`, url: item.thumbnailUrl, name: `${item.productName}.jpg`, type: "PRODUCT_IMAGE", isPrimary: true}] : prev.assets,
+            }));
+            setImportNotice({message: "Đã mở sản phẩm từ thư viện. Hãy bổ sung ảnh thật trước khi tạo video.", requiresFallback: false});
+          })
+          .catch(() => setImportNotice({message: "Không tải được sản phẩm đã lưu. Hãy quay lại thư viện và thử lại.", requiresFallback: true}));
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
     const savedUrl = new URLSearchParams(window.location.search).get("url");
     if (!savedUrl) return;
     setTiktokUrl(savedUrl);

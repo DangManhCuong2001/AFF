@@ -34,6 +34,11 @@ export default function ProductsPage() {
   const [error, setError] = useState<string | null>(null)
   const [showAddProduct, setShowAddProduct] = useState(false)
   const [newProductUrl, setNewProductUrl] = useState('')
+  const [addMode, setAddMode] = useState<'link' | 'manual'>('link')
+  const [manualName, setManualName] = useState('')
+  const [manualPrice, setManualPrice] = useState('')
+  const [manualCategory, setManualCategory] = useState('home')
+  const [manualImageUrl, setManualImageUrl] = useState('')
   const [addingProduct, setAddingProduct] = useState(false)
   const [addProductError, setAddProductError] = useState<string | null>(null)
 
@@ -57,10 +62,16 @@ export default function ProductsPage() {
   }, [load])
 
   const handleAddProduct = async () => {
-    if (!newProductUrl.trim()) return
+    if (addMode === 'link' && !newProductUrl.trim()) return
+    if (addMode === 'manual' && !manualName.trim()) return
     setAddingProduct(true)
     setAddProductError(null)
     try {
+      let product: {name: string; category?: string; price?: number; productUrl?: string | null; shopProductId?: string | null; assets?: Array<{url?: string; isPrimary?: boolean}>}
+      if (addMode === 'manual') {
+        product = {name: manualName.trim(), category: manualCategory, price: manualPrice ? Number(manualPrice) : undefined,
+          productUrl: null, shopProductId: null, assets: manualImageUrl.trim() ? [{url: manualImageUrl.trim()}] : []}
+      } else {
       const imported = await fetch('/api/products/import-url', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -70,7 +81,8 @@ export default function ProductsPage() {
       if (!imported.ok || !importedData.product?.name) {
         throw new Error(importedData.message || 'Không lấy được thông tin sản phẩm từ link.')
       }
-      const product = importedData.product
+      product = importedData.product
+      }
       const saved = await fetch('/api/products', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -78,13 +90,16 @@ export default function ProductsPage() {
           productName: product.name,
           category: product.category || 'home',
           priceVnd: product.price ? Number(product.price) : null,
-          productUrl: product.productUrl || newProductUrl.trim(),
+          productUrl: addMode === 'manual' ? null : product.productUrl || newProductUrl.trim(),
           shopProductId: product.shopProductId || null,
           thumbnailUrl: product.assets?.find((asset: {url?: string; isPrimary?: boolean}) => asset.isPrimary)?.url || product.assets?.[0]?.url || null,
         }),
       })
       if (!saved.ok) throw new Error((await saved.json()).error || 'Không thể lưu sản phẩm.')
       setNewProductUrl('')
+      setManualName('')
+      setManualPrice('')
+      setManualImageUrl('')
       setShowAddProduct(false)
       await load()
     } catch (addError) {
@@ -226,7 +241,7 @@ export default function ProductsPage() {
                       <Link href={`/products/detail?key=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
                         <Package className="w-3.5 h-3.5" /> Chi tiết sản phẩm
                       </Link>
-                      <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}` : '/create'} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
+                      <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}` : `/create?product=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
                         <Plus className="w-3.5 h-3.5" /> Tạo video mới
                       </Link>
                       {product.latestVideoUrl && (
@@ -257,18 +272,27 @@ export default function ProductsPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-white">Thêm sản phẩm mới</h2>
-                <p className="text-xs text-neutral-400 mt-1">Dán link TikTok Shop để lưu sản phẩm trước khi tạo video.</p>
+                <p className="text-xs text-neutral-400 mt-1">Chọn cách nhập phù hợp với dữ liệu bạn đang có.</p>
               </div>
               <button type="button" onClick={() => setShowAddProduct(false)} className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800"><X className="w-4 h-4" /></button>
             </div>
-            <label className="block space-y-2">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-neutral-950 p-1" role="tablist" aria-label="Cách thêm sản phẩm">
+              <button type="button" role="tab" aria-selected={addMode === 'link'} onClick={() => {setAddMode('link'); setAddProductError(null)}} className={`rounded-lg px-3 py-2 text-xs font-semibold ${addMode === 'link' ? 'bg-rose-600 text-white' : 'text-neutral-400 hover:text-white'}`}>Từ link TikTok Shop</button>
+              <button type="button" role="tab" aria-selected={addMode === 'manual'} onClick={() => {setAddMode('manual'); setAddProductError(null)}} className={`rounded-lg px-3 py-2 text-xs font-semibold ${addMode === 'manual' ? 'bg-rose-600 text-white' : 'text-neutral-400 hover:text-white'}`}>Nhập thủ công</button>
+            </div>
+            {addMode === 'link' ? <label className="block space-y-2">
               <span className="text-xs font-semibold text-neutral-300">Link sản phẩm TikTok Shop</span>
               <input value={newProductUrl} onChange={(event) => setNewProductUrl(event.target.value)} placeholder="https://www.tiktok.com/view/product/..." className="w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-3 text-sm text-white placeholder:text-neutral-600 focus:outline-none focus:border-rose-500" autoFocus />
-            </label>
+            </label> : <div className="space-y-3">
+              <label className="block space-y-1"><span className="text-xs font-semibold text-neutral-300">Tên sản phẩm *</span><input value={manualName} onChange={(event) => setManualName(event.target.value)} maxLength={180} autoFocus placeholder="VD: Nồi cơm điện Fujihome RC10ALS" className="w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-2.5 text-sm text-white" /></label>
+              <div className="grid grid-cols-2 gap-3"><label className="block space-y-1"><span className="text-xs font-semibold text-neutral-300">Giá tham khảo (đ)</span><input type="number" min="0" value={manualPrice} onChange={(event) => setManualPrice(event.target.value)} placeholder="Để trống nếu chưa rõ" className="w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-2.5 text-sm text-white" /></label><label className="block space-y-1"><span className="text-xs font-semibold text-neutral-300">Ngành hàng</span><select value={manualCategory} onChange={(event) => setManualCategory(event.target.value)} className="w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-2.5 text-sm text-white"><option value="home">Gia dụng</option><option value="fashion">Thời trang</option><option value="beauty">Làm đẹp</option><option value="tech">Công nghệ</option><option value="other">Khác</option></select></label></div>
+              <label className="block space-y-1"><span className="text-xs font-semibold text-neutral-300">URL ảnh đại diện (tùy chọn)</span><input type="url" value={manualImageUrl} onChange={(event) => setManualImageUrl(event.target.value)} placeholder="https://..." className="w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-2.5 text-sm text-white" /></label>
+              <p className="text-xs text-neutral-500">Bạn có thể tải ảnh thật lên khi bắt đầu tạo video.</p>
+            </div>}
             {addProductError && <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">{addProductError}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowAddProduct(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-neutral-300">Hủy</button>
-              <button type="button" disabled={addingProduct || !newProductUrl.trim()} onClick={() => void handleAddProduct()} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white">{addingProduct ? <LoadingDots label="Đang lấy dữ liệu" /> : 'Lưu sản phẩm'}</button>
+              <button type="button" disabled={addingProduct || (addMode === 'link' ? !newProductUrl.trim() : !manualName.trim())} onClick={() => void handleAddProduct()} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white">{addingProduct ? <LoadingDots label={addMode === 'link' ? 'Đang lấy dữ liệu' : 'Đang lưu'} /> : 'Lưu sản phẩm'}</button>
             </div>
           </div>
         </div>

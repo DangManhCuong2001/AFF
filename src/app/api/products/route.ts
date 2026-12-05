@@ -52,6 +52,17 @@ export async function POST(req: NextRequest) {
       thumbnailUrl?: string | null
     }
     if (!body.productName?.trim()) return NextResponse.json({error: 'Thiếu tên sản phẩm.'}, {status: 400})
+    if (body.priceVnd != null && (!Number.isFinite(body.priceVnd) || body.priceVnd < 0)) return NextResponse.json({error: 'Giá sản phẩm không hợp lệ.'}, {status: 400})
+    if (body.thumbnailUrl) {
+      try { if (!['http:', 'https:'].includes(new URL(body.thumbnailUrl).protocol)) throw new Error() }
+      catch { return NextResponse.json({error: 'URL ảnh không hợp lệ.'}, {status: 400}) }
+    }
+    if (!body.productUrl) {
+      const catalog = await getCatalogProducts()
+      if (catalog.some((item) => !item.productUrl && item.category === (body.category || 'home') && item.productName.trim().toLowerCase() === body.productName?.trim().toLowerCase())) {
+        return NextResponse.json({error: 'Sản phẩm này đã có trong thư viện.'}, {status: 409})
+      }
+    }
     return NextResponse.json({product: await upsertCatalogProduct({...body, productName: body.productName.trim()})})
   } catch (error) {
     return NextResponse.json({error: error instanceof Error ? error.message : 'Không thể lưu sản phẩm.'}, {status: 500})

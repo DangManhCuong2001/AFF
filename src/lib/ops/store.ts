@@ -502,7 +502,7 @@ export async function upsertCatalogProduct(input: {
     thumbnail_url: input.thumbnailUrl ?? null,
     updated_at: now,
   }
-  const rows = (await supabaseFetch('products', {
+  const rows = (await supabaseFetch(shopProductId ? 'products?on_conflict=shop_product_id' : 'products', {
     method: 'POST',
     headers: {Prefer: 'resolution=merge-duplicates,return=representation'},
     body: JSON.stringify(payload),
