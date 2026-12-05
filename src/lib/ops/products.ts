@@ -16,7 +16,7 @@ export interface ProductLibraryRecord {
   latestVideoUrl: string | null
 }
 
-function productKey(project: VideoProjectRecord): string {
+export function productKey(project: VideoProjectRecord): string {
   return (project.productUrl || `${project.category}:${project.productName}`)
     .trim()
     .toLowerCase()

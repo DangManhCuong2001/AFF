@@ -4,6 +4,7 @@ import Link from 'next/link'
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {CheckCircle2, ExternalLink, Film, Package, Play, Plus, RefreshCw, Search, X} from 'lucide-react'
 import {StudioHeader} from '@/components/layout/StudioHeader'
+import {LoadingDots, LoadingState} from '@/components/ui/LoadingState'
 import type {ProductLibraryRecord} from '@/lib/ops/products'
 
 type ProductResponse = {
@@ -169,7 +170,7 @@ export default function ProductsPage() {
           </div>
 
           {loading ? (
-            <div className="p-12 text-center text-sm text-neutral-400">Đang tải sản phẩm...</div>
+            <LoadingState label="Đang tải thư viện sản phẩm..." />
           ) : error ? (
             <div className="p-12 text-center space-y-3">
               <p className="text-sm text-rose-300">{error}</p>
@@ -222,6 +223,9 @@ export default function ProductsPage() {
                   <div className="p-4 space-y-3">
                     <p className="text-[11px] text-neutral-500">Cập nhật {formatDate(product.latestProjectUpdatedAt)}</p>
                     <div className="flex flex-wrap items-center gap-2">
+                      <Link href={`/products/detail?key=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
+                        <Package className="w-3.5 h-3.5" /> Chi tiết sản phẩm
+                      </Link>
                       <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}` : '/create'} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
                         <Plus className="w-3.5 h-3.5" /> Tạo video mới
                       </Link>
@@ -264,7 +268,7 @@ export default function ProductsPage() {
             {addProductError && <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">{addProductError}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowAddProduct(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-neutral-300">Hủy</button>
-              <button type="button" disabled={addingProduct || !newProductUrl.trim()} onClick={() => void handleAddProduct()} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white">{addingProduct ? 'Đang lấy dữ liệu...' : 'Lưu sản phẩm'}</button>
+              <button type="button" disabled={addingProduct || !newProductUrl.trim()} onClick={() => void handleAddProduct()} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white">{addingProduct ? <LoadingDots label="Đang lấy dữ liệu" /> : 'Lưu sản phẩm'}</button>
             </div>
           </div>
         </div>
