@@ -44,7 +44,7 @@ export default function ProductDetailPage() {
   }, [queryKey])
 
   if (!hydrated) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang mở workspace sản phẩm..." /></div></main>
-  if (error || !queryKey) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><Link href="/products" className="text-sm text-neutral-400 hover:text-white">← Quay lại thư viện</Link><p className="mt-12 text-rose-300">{error || 'Thiếu mã sản phẩm.'}</p></div></main>
+  if (error || !queryKey) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><Link href="/products" className="text-sm text-neutral-400 hover:text-white">← Quay lại thư viện</Link><p className="mt-12 text-rose-300">{error || 'Hãy mở sản phẩm từ nút Chi tiết sản phẩm trong thư viện.'}</p></div></main>
   if (!data) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang tải workspace sản phẩm..." /></div></main>
 
   const {product, projects} = data

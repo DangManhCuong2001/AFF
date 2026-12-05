@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server'
 import {getCatalogProducts, getDashboardSnapshot, upsertCatalogProduct} from '@/lib/ops/store'
-import {buildProductLibrary} from '@/lib/ops/products'
+import {buildProductLibrary, productIdentity} from '@/lib/ops/products'
 import {NextRequest} from 'next/server'
 
 export const dynamic = 'force-dynamic'
@@ -13,7 +13,7 @@ export async function GET() {
     const catalog = await getCatalogProducts()
     const byKey = new Map(products.map((product) => [product.key, product]))
     for (const item of catalog) {
-      const key = (item.productUrl || `${item.category}:${item.productName}`).trim().toLowerCase()
+      const key = productIdentity(item.productUrl, item.category, item.productName)
       if (!byKey.has(key)) {
         products.push({
           key,

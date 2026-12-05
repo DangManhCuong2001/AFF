@@ -1,6 +1,6 @@
 import {NextRequest, NextResponse} from 'next/server'
 import {getCatalogProducts, getDashboardSnapshot} from '@/lib/ops/store'
-import {buildProductLibrary, productKey} from '@/lib/ops/products'
+import {buildProductLibrary, productIdentity, productKey} from '@/lib/ops/products'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,9 +12,7 @@ export async function GET(request: NextRequest) {
     const snapshot = await getDashboardSnapshot()
     const projects = snapshot.projects.filter((project) => productKey(project) === key)
     const libraryProduct = buildProductLibrary(projects)[0]
-    const catalog = (await getCatalogProducts()).find((item) =>
-      (item.productUrl || `${item.category}:${item.productName}`).trim().toLowerCase() === key,
-    )
+    const catalog = (await getCatalogProducts()).find((item) => productIdentity(item.productUrl, item.category, item.productName) === key)
 
     if (!libraryProduct && !catalog) {
       return NextResponse.json({error: 'Không tìm thấy sản phẩm.'}, {status: 404})

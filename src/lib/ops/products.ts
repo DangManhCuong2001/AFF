@@ -17,9 +17,13 @@ export interface ProductLibraryRecord {
 }
 
 export function productKey(project: VideoProjectRecord): string {
-  return (project.productUrl || `${project.category}:${project.productName}`)
-    .trim()
-    .toLowerCase()
+  return productIdentity(project.productUrl, project.category, project.productName)
+}
+
+export function productIdentity(productUrl?: string | null, category?: string, productName?: string): string {
+  const source = productUrl?.trim() || `${category || 'home'}:${productName || ''}`
+  const productId = source.match(/(?:product|pdp)[^0-9]{0,3}(\d{10,})/i)?.[1]
+  return productId ? `tiktok-product:${productId}` : source.toLowerCase()
 }
 
 /** Groups real production projects into a reusable product library view. */
