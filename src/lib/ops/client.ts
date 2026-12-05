@@ -44,6 +44,7 @@ function writeLocal<T>(key: string, value: T[]) {
 
 export interface SaveProjectPayload {
   id: string
+  productId?: string | null
   productName: string
   category?: string
   priceVnd?: number | null
@@ -74,6 +75,7 @@ export function trackProjectMilestone(payload: SaveProjectPayload) {
 
   const record: VideoProjectRecord = {
     id: payload.id,
+    productId: payload.productId ?? existing?.productId ?? null,
     productName: payload.productName,
     category: payload.category || 'home',
     priceVnd: payload.priceVnd ?? existing?.priceVnd ?? null,

@@ -124,6 +124,13 @@ export async function upsertVideoProject(
         `video_projects?id=eq.${encodeURIComponent(input.id)}&select=*&limit=1`,
       )) as Array<Record<string, unknown>>
       const existing = existingRows?.[0]
+      let productId = input.productId || (existing?.product_id ? String(existing.product_id) : null)
+      if (!productId) {
+        const catalog = await getCatalogProducts()
+        const fromUrl = input.productUrl ? catalog.find((item) => item.productUrl === input.productUrl || (item.shopProductId && input.productUrl?.includes(item.shopProductId))) : null
+        const match = fromUrl || catalog.find((item) => item.category === (input.category || 'home') && item.productName.trim().toLowerCase() === input.productName.trim().toLowerCase())
+        productId = match?.id || (await upsertCatalogProduct({productName: input.productName, category: input.category, priceVnd: input.priceVnd, productUrl: input.productUrl, thumbnailUrl: input.thumbnailUrl})).id
+      }
       const status = mergeStatus(existing?.status as ProjectStatus | undefined, input.status)
       const cost =
         typeof input.estimatedCostVnd === 'number'
@@ -132,6 +139,7 @@ export async function upsertVideoProject(
 
       const row = {
         id: input.id,
+        product_id: productId,
         product_name: input.productName,
         category: input.category || 'home',
         price_vnd: input.priceVnd ?? null,
@@ -178,6 +186,7 @@ export async function upsertVideoProject(
         storageMode: 'supabase',
         project: {
           ...input,
+          productId,
           status,
           estimatedCostVnd: cost,
           createdAt: String(existing?.created_at || now),
@@ -200,6 +209,7 @@ export async function upsertVideoProject(
 
   const record: VideoProjectRecord = {
     ...input,
+    productId: input.productId ?? existing?.productId ?? null,
     status,
     tiktokPublishId: input.tiktokPublishId ?? existing?.tiktokPublishId ?? null,
     tiktokMode: input.tiktokMode ?? existing?.tiktokMode ?? null,
@@ -417,6 +427,7 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
 
       const projects: VideoProjectRecord[] = (rawProjects || []).map((row) => ({
         id: String(row.id),
+        productId: row.product_id ? String(row.product_id) : null,
         productName: String(row.product_name || ''),
         category: String(row.category || 'home'),
         priceVnd: row.price_vnd != null ? Number(row.price_vnd) : null,

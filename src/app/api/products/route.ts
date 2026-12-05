@@ -9,14 +9,25 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   try {
     const snapshot = await getDashboardSnapshot()
-    const products = buildProductLibrary(snapshot.projects)
     const catalog = await getCatalogProducts()
+    const catalogById = new Map(catalog.map((item) => [item.id, item]))
+    const products = buildProductLibrary(snapshot.projects.map((project) => {
+      const item = project.productId ? catalogById.get(project.productId) : null
+      return item ? {...project, productName: item.productName, category: item.category, productUrl: item.productUrl,
+        priceVnd: item.priceVnd, thumbnailUrl: item.thumbnailUrl || project.thumbnailUrl} : project
+    }))
     const byKey = new Map(products.map((product) => [product.key, product]))
     for (const item of catalog) {
       const key = productIdentity(item.productUrl, item.category, item.productName)
+      const existing = byKey.get(key)
+      if (existing) {
+        existing.catalogId = item.id
+        continue
+      }
       if (!byKey.has(key)) {
         products.push({
           key,
+          catalogId: item.id,
           productName: item.productName,
           category: item.category,
           priceVnd: item.priceVnd,

@@ -11,9 +11,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const snapshot = await getDashboardSnapshot()
-    const projects = snapshot.projects.filter((project) => productKey(project) === normalizedKey)
-    const libraryProduct = buildProductLibrary(projects)[0]
     const catalog = (await getCatalogProducts()).find((item) => productIdentity(item.productUrl, item.category, item.productName) === normalizedKey)
+    const projects = snapshot.projects.filter((project) => (catalog && project.productId === catalog.id) || productKey(project) === normalizedKey)
+    const libraryProduct = buildProductLibrary(projects)[0]
 
     if (!libraryProduct && !catalog) {
       return NextResponse.json({error: 'Không tìm thấy sản phẩm.'}, {status: 404})
@@ -21,8 +21,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       storageMode: snapshot.storageMode,
-      product: libraryProduct || {
+      product: libraryProduct ? {...libraryProduct, catalogId: catalog?.id || libraryProduct.catalogId} : {
         key: normalizedKey,
+        catalogId: catalog?.id,
         productName: catalog?.productName,
         category: catalog?.category,
         priceVnd: catalog?.priceVnd,

@@ -2,6 +2,7 @@ import type {ProjectStatus, VideoProjectRecord} from './types'
 
 export interface ProductLibraryRecord {
   key: string
+  catalogId?: string | null
   productName: string
   category: string
   priceVnd: number | null
@@ -39,6 +40,7 @@ export function buildProductLibrary(projects: VideoProjectRecord[]): ProductLibr
     if (!current) {
       groups.set(key, {
         key,
+        catalogId: project.productId ?? null,
         productName: project.productName,
         category: project.category,
         priceVnd: project.priceVnd ?? null,
@@ -56,6 +58,7 @@ export function buildProductLibrary(projects: VideoProjectRecord[]): ProductLibr
     }
 
     current.projectCount += 1
+    if (!current.catalogId && project.productId) current.catalogId = project.productId
     if (project.status === 'rendered' || project.status === 'published') current.renderedCount += 1
     if (project.status === 'published') current.publishedCount += 1
     if (!current.thumbnailUrl && project.thumbnailUrl) current.thumbnailUrl = project.thumbnailUrl

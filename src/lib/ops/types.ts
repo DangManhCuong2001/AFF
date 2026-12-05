@@ -27,6 +27,7 @@ export interface StoryboardSceneSummary {
 
 export interface VideoProjectRecord {
   id: string
+  productId?: string | null
   productName: string
   category: string
   priceVnd?: number | null

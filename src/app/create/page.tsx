@@ -390,6 +390,7 @@ export default function CreateVideoPage() {
 
   const [voiceTimings, setVoiceTimings] = useState<SceneAudioTiming[]>([]);
   const opsProjectIdRef = React.useRef<string>(`proj-${Date.now()}`);
+  const catalogProductIdRef = React.useRef<string | null>(null);
   // Keep the reliable image flow as the demo default. Vids remains opt-in and
   // requires the local Google Vids bridge to be connected.
   const [visualMode, setVisualMode] = useState<VideoVisualMode>("images");
@@ -707,6 +708,8 @@ export default function CreateVideoPage() {
 
   useEffect(() => {
     const savedProduct = new URLSearchParams(window.location.search).get("product");
+    const catalogId = new URLSearchParams(window.location.search).get("productId");
+    if (catalogId) catalogProductIdRef.current = catalogId;
     if (savedProduct) {
       setInputMode("manual");
       const timer = window.setTimeout(() => {
@@ -715,6 +718,7 @@ export default function CreateVideoPage() {
           .then((data) => {
             const item = data.product;
             if (!item) return;
+            catalogProductIdRef.current = item.catalogId || null;
             setProduct((prev) => ({...prev, name: item.productName || prev.name,
               price: item.priceVnd != null ? String(item.priceVnd) : prev.price,
               category: item.category || prev.category,
@@ -1068,6 +1072,7 @@ export default function CreateVideoPage() {
       )?.url;
       void trackProjectMilestone({
         id: opsProjectIdRef.current,
+        productId: catalogProductIdRef.current,
         productName: product.name,
         category: product.category,
         priceVnd: product.price ? Number(product.price) || null : null,

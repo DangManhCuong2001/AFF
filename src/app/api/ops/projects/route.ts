@@ -11,6 +11,7 @@ const SceneSchema = z.object({
 
 const UpsertProjectSchema = z.object({
   id: z.string().min(1).max(120),
+  productId: z.string().uuid().nullable().optional(),
   productName: z.string().min(1).max(500),
   category: z.string().default('home'),
   priceVnd: z.number().nonnegative().nullable().optional(),

@@ -241,7 +241,7 @@ export default function ProductsPage() {
                       <Link href={`/products/detail?key=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
                         <Package className="w-3.5 h-3.5" /> Chi tiết sản phẩm
                       </Link>
-                      <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}` : `/create?product=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
+                      <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}${product.catalogId ? `&productId=${encodeURIComponent(product.catalogId)}` : ''}` : `/create?product=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
                         <Plus className="w-3.5 h-3.5" /> Tạo video mới
                       </Link>
                       {product.latestVideoUrl && (
