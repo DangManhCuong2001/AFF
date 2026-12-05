@@ -633,7 +633,8 @@ export default function CreateVideoPage() {
   const handleImportUrl = async () => {
     if (!tiktokUrl.trim()) return;
     setProduct((prev) => ({...prev, name: "", price: "", description: "", productUrl: tiktokUrl.trim(), shopProductId: undefined, assets: []}));
-    catalogProductIdRef.current = null;
+    const linkedUrl = new URLSearchParams(window.location.search).get("url");
+    if (linkedUrl !== tiktokUrl.trim()) catalogProductIdRef.current = null;
     setImportingUrl(true);
     setImportNotice(null);
     const importStartedAt = Date.now();
@@ -710,8 +711,45 @@ export default function CreateVideoPage() {
   };
 
   useEffect(() => {
-    const savedProduct = new URLSearchParams(window.location.search).get("product");
-    const catalogId = new URLSearchParams(window.location.search).get("productId");
+    const params = new URLSearchParams(window.location.search);
+    const savedProduct = params.get("product");
+    const catalogId = params.get("productId");
+    const savedUrl = params.get("url");
+    if (savedUrl) {
+      catalogProductIdRef.current = catalogId;
+      setTiktokUrl(savedUrl);
+      setInputMode("url");
+      setImportingUrl(true);
+      const timer = window.setTimeout(() => {
+        void fetch("/api/products/import-url", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({url: savedUrl}),
+        })
+          .then((response) => response.json())
+          .then((data) => {
+            if (!data.success || !data.product) {
+              setImportNotice({message: data.message || data.error || "Không thể lấy thông tin từ link TikTok Shop. Hãy thử quét lại.", requiresFallback: true});
+              return;
+            }
+            const safeName = data.product.name?.toLowerCase().includes("security check") ? "" : data.product.name;
+            setProduct((prev) => ({
+              ...prev,
+              name: safeName || prev.name,
+              price: data.product.price ? String(data.product.price) : prev.price,
+              description: data.product.description || prev.description,
+              productUrl: data.product.productUrl || savedUrl,
+              shopProductId: data.product.shopProductId || prev.shopProductId,
+              assets: data.product.assets?.length ? data.product.assets : prev.assets,
+            }));
+            const needsMoreData = !safeName || !data.product.assets?.length;
+            setImportNotice({message: needsMoreData ? "Đã quét link nhưng còn thiếu tên hoặc ảnh sản phẩm. Hãy thử quét lại hoặc bổ sung thông tin." : "Đã lấy thông tin và ảnh sản phẩm từ link TikTok Shop.", requiresFallback: needsMoreData});
+          })
+          .catch(() => setImportNotice({message: "Không kết nối được để quét link TikTok Shop. Hãy thử lại.", requiresFallback: true}))
+          .finally(() => setImportingUrl(false));
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
     if (catalogId) {
       setInputMode("manual");
       const timer = window.setTimeout(() => {
@@ -754,32 +792,6 @@ export default function CreateVideoPage() {
       }, 0);
       return () => window.clearTimeout(timer);
     }
-    const savedUrl = new URLSearchParams(window.location.search).get("url");
-    if (!savedUrl) return;
-    setTiktokUrl(savedUrl);
-    const timer = window.setTimeout(() => {
-      void fetch("/api/products/import-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: savedUrl }),
-      })
-        .then((response) => response.json())
-        .then((data) => {
-          if (!data.success || !data.product) return;
-          setProduct((prev) => ({
-            ...prev,
-            name: data.product.name || prev.name,
-            price: data.product.price ? String(data.product.price) : prev.price,
-            description: data.product.description || prev.description,
-            productUrl: data.product.productUrl || savedUrl,
-            shopProductId: data.product.shopProductId || prev.shopProductId,
-            assets: data.product.assets?.length ? data.product.assets : prev.assets,
-          }));
-          setImportNotice({message: "Đã mở sản phẩm từ Kho sản phẩm.", requiresFallback: false});
-        })
-        .catch(() => undefined);
-    }, 0);
-    return () => window.clearTimeout(timer);
   }, []);
 
   // Handle Asset Upload
