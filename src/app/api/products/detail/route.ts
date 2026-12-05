@@ -5,15 +5,24 @@ import {buildProductLibrary, productIdentity, productKey} from '@/lib/ops/produc
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
+  const id = request.nextUrl.searchParams.get('id')?.trim()
   const key = request.nextUrl.searchParams.get('key')?.trim().toLowerCase()
-  if (!key) return NextResponse.json({error: 'Thiếu mã sản phẩm.'}, {status: 400})
-  const normalizedKey = key.startsWith('tiktok-product:') ? key : productIdentity(key)
+  if (!id && !key) return NextResponse.json({error: 'Thiếu mã sản phẩm.'}, {status: 400})
+  const normalizedKey = key ? (key.startsWith('tiktok-product:') ? key : productIdentity(key)) : null
 
   try {
     const snapshot = await getDashboardSnapshot()
-    const catalog = (await getCatalogProducts()).find((item) => productIdentity(item.productUrl, item.category, item.productName) === normalizedKey)
-    const projects = snapshot.projects.filter((project) => (catalog && project.productId === catalog.id) || productKey(project) === normalizedKey)
-    const libraryProduct = buildProductLibrary(projects)[0]
+    const catalog = (await getCatalogProducts()).find((item) => id ? item.id === id : productIdentity(item.productUrl, item.category, item.productName) === normalizedKey)
+    const catalogKey = catalog ? productIdentity(catalog.productUrl, catalog.category, catalog.productName) : null
+    const projects = snapshot.projects.filter((project) => (catalog && project.productId === catalog.id) || (catalogKey && productKey(project) === catalogKey) || (!id && productKey(project) === normalizedKey))
+    const libraryProduct = buildProductLibrary(catalog ? projects.map((project) => ({
+      ...project,
+      productName: catalog.productName,
+      category: catalog.category,
+      productUrl: catalog.productUrl,
+      priceVnd: catalog.priceVnd,
+      thumbnailUrl: catalog.thumbnailUrl || project.thumbnailUrl,
+    })) : projects)[0]
 
     if (!libraryProduct && !catalog) {
       return NextResponse.json({error: 'Không tìm thấy sản phẩm.'}, {status: 404})
@@ -21,8 +30,16 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       storageMode: snapshot.storageMode,
-      product: libraryProduct ? {...libraryProduct, catalogId: catalog?.id || libraryProduct.catalogId} : {
-        key: normalizedKey,
+      product: libraryProduct ? {...libraryProduct,
+        key: catalog ? productIdentity(catalog.productUrl, catalog.category, catalog.productName) : libraryProduct.key,
+        catalogId: catalog?.id || libraryProduct.catalogId,
+        productName: catalog?.productName || libraryProduct.productName,
+        category: catalog?.category || libraryProduct.category,
+        priceVnd: catalog ? catalog.priceVnd : libraryProduct.priceVnd,
+        productUrl: catalog ? catalog.productUrl : libraryProduct.productUrl,
+        thumbnailUrl: catalog?.thumbnailUrl || libraryProduct.thumbnailUrl,
+      } : {
+        key: normalizedKey || productIdentity(catalog?.productUrl, catalog?.category, catalog?.productName),
         catalogId: catalog?.id,
         productName: catalog?.productName,
         category: catalog?.category,

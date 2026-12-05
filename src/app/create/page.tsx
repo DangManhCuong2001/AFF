@@ -709,7 +709,27 @@ export default function CreateVideoPage() {
   useEffect(() => {
     const savedProduct = new URLSearchParams(window.location.search).get("product");
     const catalogId = new URLSearchParams(window.location.search).get("productId");
-    if (catalogId) catalogProductIdRef.current = catalogId;
+    if (catalogId) {
+      setInputMode("manual");
+      const timer = window.setTimeout(() => {
+        void fetch(`/api/products/detail?id=${encodeURIComponent(catalogId)}`, {cache: "no-store"})
+          .then((response) => response.ok ? response.json() : Promise.reject(new Error("Không tải được sản phẩm.")))
+          .then((data) => {
+            const item = data.product;
+            if (!item) throw new Error("Không tìm thấy sản phẩm.");
+            catalogProductIdRef.current = item.catalogId;
+            setProduct((prev) => ({...prev, name: item.productName || prev.name,
+              price: item.priceVnd != null ? String(item.priceVnd) : prev.price,
+              category: item.category || prev.category,
+              productUrl: item.productUrl || "",
+              assets: item.thumbnailUrl ? [{id: `catalog-${item.catalogId}`, url: item.thumbnailUrl, name: `${item.productName}.jpg`, type: "PRODUCT_IMAGE", isPrimary: true}] : prev.assets,
+            }));
+            setImportNotice({message: "Đã nạp thông tin sản phẩm từ thư viện. Bạn có thể bổ sung ảnh thật trước khi tạo video.", requiresFallback: false});
+          })
+          .catch(() => setImportNotice({message: "Không tải được sản phẩm đã lưu. Hãy quay lại thư viện và thử lại.", requiresFallback: true}));
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
     if (savedProduct) {
       setInputMode("manual");
       const timer = window.setTimeout(() => {

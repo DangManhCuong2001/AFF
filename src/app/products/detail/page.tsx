@@ -5,7 +5,7 @@ import Image from 'next/image'
 import {useSearchParams} from 'next/navigation'
 import {Suspense} from 'react'
 import {useEffect, useState} from 'react'
-import {ArrowLeft, ExternalLink, FileText, Film, Hash, Play, Sparkles} from 'lucide-react'
+import {ArrowLeft, ExternalLink, FileText, Film, Hash, Pencil, Play, Sparkles} from 'lucide-react'
 import {StudioHeader} from '@/components/layout/StudioHeader'
 import {LoadingState} from '@/components/ui/LoadingState'
 import type {ProductLibraryRecord} from '@/lib/ops/products'
@@ -43,7 +43,13 @@ function ProductDetailContent() {
   const [data, setData] = useState<DetailResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
-  const queryKey = useSearchParams().get('key')
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+  const [draft, setDraft] = useState({productName: '', priceVnd: '', thumbnailUrl: ''})
+  const searchParams = useSearchParams()
+  const queryId = searchParams.get('id')
+  const queryKey = searchParams.get('key')
 
   useEffect(() => {
     // The page reads a client URL query, so wait one paint before rendering its data-dependent tree.
@@ -55,13 +61,13 @@ function ProductDetailContent() {
     const load = async () => {
       try {
         let key = queryKey
-        if (!key) {
+        if (!key && !queryId) {
           const libraryResponse = await fetch('/api/products', {cache: 'no-store'})
           const library = await libraryResponse.json() as {products?: Array<{key?: string}>}
           key = library.products?.[0]?.key || null
         }
-        if (!key) throw new Error('Chưa có sản phẩm trong thư viện.')
-        const response = await fetch(`/api/products/detail?key=${encodeURIComponent(key)}`, {cache: 'no-store'})
+        if (!key && !queryId) throw new Error('Chưa có sản phẩm trong thư viện.')
+        const response = await fetch(`/api/products/detail?${queryId ? `id=${encodeURIComponent(queryId)}` : `key=${encodeURIComponent(key!)}`}`, {cache: 'no-store'})
         const payload = await response.json()
         if (!response.ok) throw new Error(payload.error || 'Không thể tải sản phẩm.')
         setData(payload as DetailResponse)
@@ -70,7 +76,7 @@ function ProductDetailContent() {
       }
     }
     void load()
-  }, [queryKey])
+  }, [queryId, queryKey])
 
   if (!hydrated) return <ProductDetailLoading label="Đang mở workspace sản phẩm..." />
   if (error) return <main className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8"><div className="max-w-6xl mx-auto space-y-8"><StudioHeader active="products" title="Workspace sản phẩm" subtitle="Thông tin, tài sản nội dung và lịch sử sản xuất"><Link href="/products" className="px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs">← Thư viện</Link></StudioHeader><div role="alert" className="rounded-2xl border border-rose-500/30 bg-neutral-900 p-8 text-center space-y-4"><p className="text-rose-300">{error}</p><button type="button" onClick={() => window.location.reload()} className="px-4 py-2 rounded-xl bg-rose-600 text-sm font-semibold text-white">Thử lại</button></div></div></main>
@@ -78,13 +84,41 @@ function ProductDetailContent() {
 
   const {product, projects} = data
   const latestProject = projects[0]
+  const startEditing = () => {
+    setDraft({productName: product.productName, priceVnd: product.priceVnd == null ? '' : String(product.priceVnd), thumbnailUrl: product.thumbnailUrl || ''})
+    setEditError(null)
+    setEditing(true)
+  }
+  const saveProduct = async () => {
+    if (!product.catalogId) return
+    setSaving(true)
+    setEditError(null)
+    try {
+      const response = await fetch('/api/products', {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+        id: product.catalogId, productName: draft.productName.trim(), category: product.category,
+        priceVnd: draft.priceVnd.trim() ? Number(draft.priceVnd) : null,
+        thumbnailUrl: draft.thumbnailUrl.trim() || null,
+      })})
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Không thể lưu sản phẩm.')
+      setData((previous) => previous ? {...previous, product: {...previous.product,
+        productName: result.product.productName, priceVnd: result.product.priceVnd,
+        thumbnailUrl: result.product.thumbnailUrl,
+      }} : previous)
+      setEditing(false)
+    } catch (saveError) {
+      setEditError(saveError instanceof Error ? saveError.message : 'Không thể lưu sản phẩm.')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <main suppressHydrationWarning className="min-h-screen bg-neutral-950 text-neutral-100 p-4 md:p-8 font-sans">
       <div className="max-w-6xl mx-auto space-y-6">
         <StudioHeader active="products" title="Workspace sản phẩm" subtitle="Thông tin, tài sản nội dung và lịch sử sản xuất">
           <Link href="/products" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white"><ArrowLeft className="w-3.5 h-3.5" /> Thư viện</Link>
-          <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}${product.catalogId ? `&productId=${encodeURIComponent(product.catalogId)}` : ''}` : `/create?product=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white"><Sparkles className="w-3.5 h-3.5" /> Tạo video mới</Link>
+          <Link href={product.catalogId ? `/create?productId=${encodeURIComponent(product.catalogId)}` : product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}` : `/create?product=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white"><Sparkles className="w-3.5 h-3.5" /> Tạo video mới</Link>
         </StudioHeader>
 
         <section className="grid grid-cols-1 lg:grid-cols-[1.2fr_2fr] gap-5">
@@ -94,6 +128,15 @@ function ProductDetailContent() {
               <div className="min-w-0"><h2 className="text-lg font-bold text-white leading-snug">{product.productName}</h2><p className="text-xs text-neutral-500 mt-2 uppercase">{product.category} · {formatVnd(product.priceVnd)}</p></div>
             </div>
             <div className="grid grid-cols-3 gap-2 mt-5 text-center"><div className="rounded-xl bg-neutral-950 p-3"><b className="text-xl">{product.projectCount}</b><p className="text-[10px] text-neutral-500">Phiên tạo</p></div><div className="rounded-xl bg-neutral-950 p-3"><b className="text-xl text-emerald-300">{product.renderedCount}</b><p className="text-[10px] text-neutral-500">MP4</p></div><div className="rounded-xl bg-neutral-950 p-3"><b className="text-xl text-rose-300">{product.publishedCount}</b><p className="text-[10px] text-neutral-500">Đã đăng</p></div></div>
+            {product.catalogId && <div className="mt-5">
+              {editing ? <div className="space-y-3 rounded-xl border border-neutral-700 bg-neutral-950 p-4">
+                <label className="block text-xs text-neutral-400">Tên sản phẩm<input value={draft.productName} onChange={(event) => setDraft({...draft, productName: event.target.value})} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white" /></label>
+                <label className="block text-xs text-neutral-400">Giá bán (VND)<input type="number" min="0" value={draft.priceVnd} onChange={(event) => setDraft({...draft, priceVnd: event.target.value})} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white" /></label>
+                <label className="block text-xs text-neutral-400">URL ảnh sản phẩm<input type="url" value={draft.thumbnailUrl} onChange={(event) => setDraft({...draft, thumbnailUrl: event.target.value})} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white" /></label>
+                {editError && <p role="alert" className="text-xs text-rose-300">{editError}</p>}
+                <div className="flex gap-2"><button type="button" onClick={() => void saveProduct()} disabled={saving} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saving ? 'Đang lưu...' : 'Lưu thay đổi'}</button><button type="button" onClick={() => setEditing(false)} disabled={saving} className="rounded-lg border border-neutral-700 px-3 py-2 text-xs text-neutral-300">Hủy</button></div>
+              </div> : <button type="button" onClick={startEditing} className="inline-flex items-center gap-1.5 text-xs text-neutral-400 hover:text-white"><Pencil className="h-3.5 w-3.5" /> Chỉnh sửa thông tin</button>}
+            </div>}
             {product.productUrl && <a href={product.productUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 mt-5 text-xs text-neutral-400 hover:text-white"><ExternalLink className="w-3.5 h-3.5" /> Mở nguồn sản phẩm</a>}
           </div>
 

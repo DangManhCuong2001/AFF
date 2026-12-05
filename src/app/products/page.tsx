@@ -238,10 +238,10 @@ export default function ProductsPage() {
                   <div className="p-4 space-y-3">
                     <p className="text-[11px] text-neutral-500">Cập nhật {formatDate(product.latestProjectUpdatedAt)}</p>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link href={`/products/detail?key=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
+                      <Link href={`/products/detail?${product.catalogId ? `id=${encodeURIComponent(product.catalogId)}` : `key=${encodeURIComponent(product.key)}`}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
                         <Package className="w-3.5 h-3.5" /> Chi tiết sản phẩm
                       </Link>
-                      <Link href={product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}${product.catalogId ? `&productId=${encodeURIComponent(product.catalogId)}` : ''}` : `/create?product=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
+                      <Link href={product.catalogId ? `/create?productId=${encodeURIComponent(product.catalogId)}` : product.productUrl ? `/create?url=${encodeURIComponent(product.productUrl)}` : `/create?product=${encodeURIComponent(product.key)}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
                         <Plus className="w-3.5 h-3.5" /> Tạo video mới
                       </Link>
                       {product.latestVideoUrl && (
@@ -249,7 +249,7 @@ export default function ProductsPage() {
                           <Play className="w-3.5 h-3.5" /> Xem video mới nhất
                         </a>
                       )}
-                      <Link href={`/products/detail?key=${encodeURIComponent(product.key)}#history`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
+                      <Link href={`/products/detail?${product.catalogId ? `id=${encodeURIComponent(product.catalogId)}` : `key=${encodeURIComponent(product.key)}`}#history`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 transition">
                         <Film className="w-3.5 h-3.5" /> Lịch sử phiên
                       </Link>
                       {product.productUrl && (

@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server'
-import {getCatalogProducts, getDashboardSnapshot, upsertCatalogProduct} from '@/lib/ops/store'
+import {getCatalogProducts, getDashboardSnapshot, updateCatalogProduct, upsertCatalogProduct} from '@/lib/ops/store'
 import {buildProductLibrary, productIdentity} from '@/lib/ops/products'
 import {NextRequest} from 'next/server'
 
@@ -77,5 +77,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({product: await upsertCatalogProduct({...body, productName: body.productName.trim()})})
   } catch (error) {
     return NextResponse.json({error: error instanceof Error ? error.message : 'Không thể lưu sản phẩm.'}, {status: 500})
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const body = (await req.json()) as {
+      id?: string
+      productName?: string
+      category?: string
+      priceVnd?: number | null
+      thumbnailUrl?: string | null
+    }
+    if (!body.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id)) return NextResponse.json({error: 'Mã sản phẩm không hợp lệ.'}, {status: 400})
+    if (!body.productName?.trim()) return NextResponse.json({error: 'Thiếu tên sản phẩm.'}, {status: 400})
+    if (body.priceVnd != null && (!Number.isFinite(body.priceVnd) || body.priceVnd < 0)) return NextResponse.json({error: 'Giá sản phẩm không hợp lệ.'}, {status: 400})
+    if (body.thumbnailUrl) {
+      try { if (!['http:', 'https:'].includes(new URL(body.thumbnailUrl).protocol)) throw new Error() }
+      catch { return NextResponse.json({error: 'URL ảnh không hợp lệ.'}, {status: 400}) }
+    }
+    return NextResponse.json({product: await updateCatalogProduct(body.id, {
+      productName: body.productName.trim(),
+      category: body.category?.trim() || 'home',
+      priceVnd: body.priceVnd ?? null,
+      thumbnailUrl: body.thumbnailUrl?.trim() || null,
+    })})
+  } catch (error) {
+    return NextResponse.json({error: error instanceof Error ? error.message : 'Không thể cập nhật sản phẩm.'}, {status: 500})
   }
 }

@@ -124,9 +124,13 @@ export async function upsertVideoProject(
         `video_projects?id=eq.${encodeURIComponent(input.id)}&select=*&limit=1`,
       )) as Array<Record<string, unknown>>
       const existing = existingRows?.[0]
-      let productId = input.productId || (existing?.product_id ? String(existing.product_id) : null)
+      const catalog = await getCatalogProducts()
+      let productId = input.productId && catalog.some((item) => item.id === input.productId)
+        ? input.productId
+        : existing?.product_id && catalog.some((item) => item.id === existing.product_id)
+          ? String(existing.product_id)
+          : null
       if (!productId) {
-        const catalog = await getCatalogProducts()
         const fromUrl = input.productUrl ? catalog.find((item) => item.productUrl === input.productUrl || (item.shopProductId && input.productUrl?.includes(item.shopProductId))) : null
         const match = fromUrl || catalog.find((item) => item.category === (input.category || 'home') && item.productName.trim().toLowerCase() === input.productName.trim().toLowerCase())
         productId = match?.id || (await upsertCatalogProduct({productName: input.productName, category: input.category, priceVnd: input.priceVnd, productUrl: input.productUrl, thumbnailUrl: input.thumbnailUrl})).id
@@ -529,6 +533,38 @@ export async function upsertCatalogProduct(input: {
     thumbnailUrl: row?.thumbnail_url ? String(row.thumbnail_url) : input.thumbnailUrl ?? null,
     createdAt: String(row?.created_at || now),
     updatedAt: String(row?.updated_at || now),
+  }
+}
+
+export async function updateCatalogProduct(id: string, input: {
+  productName: string
+  category: string
+  priceVnd: number | null
+  thumbnailUrl: string | null
+}): Promise<CatalogProductRecord> {
+  const rows = (await supabaseFetch(`products?id=eq.${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: {Prefer: 'return=representation'},
+    body: JSON.stringify({
+      name: input.productName,
+      category: input.category,
+      price_vnd: input.priceVnd,
+      thumbnail_url: input.thumbnailUrl,
+      updated_at: new Date().toISOString(),
+    }),
+  })) as Array<Record<string, unknown>>
+  const row = rows?.[0]
+  if (!row) throw new Error('Không tìm thấy sản phẩm để cập nhật.')
+  return {
+    id: String(row.id),
+    shopProductId: row.shop_product_id ? String(row.shop_product_id) : null,
+    productName: String(row.name),
+    category: String(row.category || 'home'),
+    priceVnd: row.price_vnd != null ? Number(row.price_vnd) : null,
+    productUrl: row.product_url ? String(row.product_url) : null,
+    thumbnailUrl: row.thumbnail_url ? String(row.thumbnail_url) : null,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   }
 }
 
