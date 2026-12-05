@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
+import {useSearchParams} from 'next/navigation'
 import {useEffect, useState} from 'react'
 import {ArrowLeft, ExternalLink, FileText, Film, Hash, Play, Sparkles} from 'lucide-react'
 import {StudioHeader} from '@/components/layout/StudioHeader'
@@ -22,7 +23,7 @@ const formatVnd = (value: number | null | undefined) => value == null ? 'Chưa c
 export default function ProductDetailPage() {
   const [data, setData] = useState<DetailResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [queryKey] = useState(() => typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('key'))
+  const queryKey = useSearchParams().get('key')
 
   useEffect(() => {
     if (!queryKey) return
