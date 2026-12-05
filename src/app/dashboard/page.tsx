@@ -258,8 +258,8 @@ export default function DashboardPage() {
         {/* Top Header */}
         <StudioHeader
           active="dashboard"
-          title="Dashboard Vận Hành"
-          subtitle="Theo dõi lịch sử sản xuất video, hiệu năng API và chi phí dịch vụ theo thời gian thực"
+          title="Dashboard"
+          subtitle="Theo dõi video, hiệu năng API và chi phí dịch vụ"
         >
             <button
               type="button"

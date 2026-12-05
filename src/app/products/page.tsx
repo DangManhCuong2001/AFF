@@ -125,8 +125,8 @@ export default function ProductsPage() {
       <div className="max-w-6xl mx-auto space-y-8">
         <StudioHeader
           active="products"
-          title="Thư viện sản phẩm"
-          subtitle="Dữ liệu được gom trực tiếp từ các phiên sản xuất video thật"
+          title="Sản phẩm"
+          subtitle="Quản lý sản phẩm và xem video đã tạo cho từng sản phẩm"
         >
             <button
               type="button"

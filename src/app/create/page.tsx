@@ -1930,8 +1930,8 @@ export default function CreateVideoPage() {
       <div className="max-w-6xl mx-auto space-y-8">
         <StudioHeader
           active="create"
-          title="Vipee Studio"
-          subtitle="Tạo video review TikTok Affiliate tự động từ link sản phẩm"
+          title="Tạo video"
+          subtitle="Dán link TikTok Shop, tạo nội dung và xuất video MP4"
         >
             {tiktokConnected ? (
               <div className="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-900 border border-neutral-800">

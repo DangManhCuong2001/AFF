@@ -7,51 +7,28 @@ interface StudioNavTabsProps {
   active: 'create' | 'dashboard' | 'products'
 }
 
+const items = [
+  {key: 'create', href: '/create', label: 'Tạo video', icon: Sparkles},
+  {key: 'products', href: '/products', label: 'Sản phẩm', icon: Package},
+  {key: 'dashboard', href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard},
+] as const
+
 export function StudioNavTabs({active}: StudioNavTabsProps) {
   return (
-    <nav
-      aria-label="Điều hướng Vipee Studio"
-      className="flex w-full md:w-auto items-center gap-1 p-1 rounded-2xl bg-neutral-950/90 border border-neutral-800/90 shadow-lg shadow-black/10 overflow-x-auto"
-    >
-      <Link
-        href="/create"
-        aria-current={active === 'create' ? 'page' : undefined}
-        title="Tạo video mới"
-        className={`min-w-max flex-1 md:flex-none justify-center px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-          active === 'create'
-            ? 'bg-rose-600 text-white shadow-sm shadow-rose-950/40'
-            : 'text-neutral-400 hover:text-white hover:bg-neutral-900'
-        }`}
-      >
-        <Sparkles className="w-3.5 h-3.5" />
-        Tạo video
-      </Link>
-      <Link
-        href="/dashboard"
-        aria-current={active === 'dashboard' ? 'page' : undefined}
-        title="Dashboard vận hành"
-        className={`min-w-max flex-1 md:flex-none justify-center px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-          active === 'dashboard'
-            ? 'bg-rose-600 text-white shadow-sm shadow-rose-950/40'
-            : 'text-neutral-400 hover:text-white hover:bg-neutral-900'
-        }`}
-      >
-        <LayoutDashboard className="w-3.5 h-3.5" />
-        Dashboard
-      </Link>
-      <Link
-        href="/products"
-        aria-current={active === 'products' ? 'page' : undefined}
-        title="Thư viện sản phẩm"
-        className={`min-w-max flex-1 md:flex-none justify-center px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-          active === 'products'
-            ? 'bg-rose-600 text-white shadow-sm shadow-rose-950/40'
-            : 'text-neutral-400 hover:text-white hover:bg-neutral-900'
-        }`}
-      >
-        <Package className="w-3.5 h-3.5" />
-        Sản phẩm
-      </Link>
+    <nav aria-label="Điều hướng chính" className="grid w-full grid-cols-3 gap-1 rounded-xl border border-neutral-800 bg-neutral-900/70 p-1 sm:flex sm:w-auto">
+      {items.map(({key, href, label, icon: Icon}) => (
+        <Link
+          key={key}
+          href={href}
+          aria-current={active === key ? 'page' : undefined}
+          className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-rose-500 sm:px-4 ${active === key
+            ? 'bg-neutral-800 text-white shadow-sm'
+            : 'text-neutral-400 hover:bg-neutral-800/70 hover:text-white'}`}
+        >
+          <Icon className={`h-4 w-4 shrink-0 ${active === key ? 'text-rose-400' : ''}`} />
+          <span className="truncate">{label}</span>
+        </Link>
+      ))}
     </nav>
   )
 }
