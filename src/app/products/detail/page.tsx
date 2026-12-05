@@ -23,7 +23,14 @@ const formatVnd = (value: number | null | undefined) => value == null ? 'Chưa c
 export default function ProductDetailPage() {
   const [data, setData] = useState<DetailResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [hydrated, setHydrated] = useState(false)
   const queryKey = useSearchParams().get('key')
+
+  useEffect(() => {
+    // The page reads a client URL query, so wait one paint before rendering its data-dependent tree.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHydrated(true)
+  }, [])
 
   useEffect(() => {
     if (!queryKey) return
@@ -36,6 +43,7 @@ export default function ProductDetailPage() {
       .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Không thể tải sản phẩm.'))
   }, [queryKey])
 
+  if (!hydrated) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang mở workspace sản phẩm..." /></div></main>
   if (error || !queryKey) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><Link href="/products" className="text-sm text-neutral-400 hover:text-white">← Quay lại thư viện</Link><p className="mt-12 text-rose-300">{error || 'Thiếu mã sản phẩm.'}</p></div></main>
   if (!data) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang tải workspace sản phẩm..." /></div></main>
 
