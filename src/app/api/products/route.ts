@@ -87,11 +87,25 @@ export async function PATCH(req: NextRequest) {
       productName?: string
       category?: string
       priceVnd?: number | null
+      productUrl?: string | null
       thumbnailUrl?: string | null
     }
     if (!body.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id)) return NextResponse.json({error: 'Mã sản phẩm không hợp lệ.'}, {status: 400})
     if (!body.productName?.trim()) return NextResponse.json({error: 'Thiếu tên sản phẩm.'}, {status: 400})
     if (body.priceVnd != null && (!Number.isFinite(body.priceVnd) || body.priceVnd < 0)) return NextResponse.json({error: 'Giá sản phẩm không hợp lệ.'}, {status: 400})
+    if (body.productUrl) {
+      try {
+        const url = new URL(body.productUrl)
+        if (url.protocol !== 'https:' || !['tiktok.com', 'shop.tiktok.com', 'www.tiktok.com', 'vt.tiktok.com', 'vm.tiktok.com'].includes(url.hostname)) throw new Error()
+      } catch { return NextResponse.json({error: 'Link TikTok Shop không hợp lệ.'}, {status: 400}) }
+    }
+    const current = (await getCatalogProducts()).find((item) => item.id === body.id)
+    if (!current) return NextResponse.json({error: 'Không tìm thấy sản phẩm.'}, {status: 404})
+    const currentTikTokId = current.shopProductId?.match(/^\d{10,}$/)?.[0] || current.productUrl?.match(/(?:product|pdp)\/(\d{10,})/i)?.[1]
+    const nextTikTokId = body.productUrl?.match(/(?:product|pdp)\/(\d{10,})/i)?.[1]
+    if (currentTikTokId && nextTikTokId && currentTikTokId !== nextTikTokId) {
+      return NextResponse.json({error: 'Link TikTok thuộc sản phẩm khác.'}, {status: 400})
+    }
     if (body.thumbnailUrl) {
       try { if (!['http:', 'https:'].includes(new URL(body.thumbnailUrl).protocol)) throw new Error() }
       catch { return NextResponse.json({error: 'URL ảnh không hợp lệ.'}, {status: 400}) }
@@ -100,6 +114,7 @@ export async function PATCH(req: NextRequest) {
       productName: body.productName.trim(),
       category: body.category?.trim() || 'home',
       priceVnd: body.priceVnd ?? null,
+      productUrl: body.productUrl?.trim() || null,
       thumbnailUrl: body.thumbnailUrl?.trim() || null,
     })})
   } catch (error) {

@@ -1111,7 +1111,7 @@ export default function CreateVideoPage() {
         productName: product.name,
         category: product.category,
         priceVnd: product.price ? Number(product.price) || null : null,
-        productUrl: product.productUrl || tiktokUrl || null,
+        productUrl: tiktokUrl || product.productUrl || null,
         thumbnailUrl: firstThumb || null,
         status: "analyzed",
         voiceProvider,

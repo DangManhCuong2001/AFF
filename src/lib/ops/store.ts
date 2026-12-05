@@ -540,6 +540,7 @@ export async function updateCatalogProduct(id: string, input: {
   productName: string
   category: string
   priceVnd: number | null
+  productUrl: string | null
   thumbnailUrl: string | null
 }): Promise<CatalogProductRecord> {
   const rows = (await supabaseFetch(`products?id=eq.${encodeURIComponent(id)}`, {
@@ -549,6 +550,7 @@ export async function updateCatalogProduct(id: string, input: {
       name: input.productName,
       category: input.category,
       price_vnd: input.priceVnd,
+      product_url: input.productUrl,
       thumbnail_url: input.thumbnailUrl,
       updated_at: new Date().toISOString(),
     }),

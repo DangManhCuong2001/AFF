@@ -90,7 +90,7 @@ export default function ProductsPage() {
           productName: product.name,
           category: product.category || 'home',
           priceVnd: product.price ? Number(product.price) : null,
-          productUrl: addMode === 'manual' ? null : product.productUrl || newProductUrl.trim(),
+          productUrl: addMode === 'manual' ? null : newProductUrl.trim(),
           shopProductId: product.shopProductId || null,
           thumbnailUrl: product.assets?.find((asset: {url?: string; isPrimary?: boolean}) => asset.isPrimary)?.url || product.assets?.[0]?.url || null,
         }),
