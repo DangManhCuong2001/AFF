@@ -33,18 +33,28 @@ export default function ProductDetailPage() {
   }, [])
 
   useEffect(() => {
-    if (!queryKey) return
-    fetch(`/api/products/detail?key=${encodeURIComponent(queryKey)}`, {cache: 'no-store'})
-      .then(async (response) => {
+    const load = async () => {
+      try {
+        let key = queryKey
+        if (!key) {
+          const libraryResponse = await fetch('/api/products', {cache: 'no-store'})
+          const library = await libraryResponse.json() as {products?: Array<{key?: string}>}
+          key = library.products?.[0]?.key || null
+        }
+        if (!key) throw new Error('Chưa có sản phẩm trong thư viện.')
+        const response = await fetch(`/api/products/detail?key=${encodeURIComponent(key)}`, {cache: 'no-store'})
         const payload = await response.json()
         if (!response.ok) throw new Error(payload.error || 'Không thể tải sản phẩm.')
         setData(payload as DetailResponse)
-      })
-      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Không thể tải sản phẩm.'))
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Không thể tải sản phẩm.')
+      }
+    }
+    void load()
   }, [queryKey])
 
   if (!hydrated) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang mở workspace sản phẩm..." /></div></main>
-  if (error || !queryKey) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><Link href="/products" className="text-sm text-neutral-400 hover:text-white">← Quay lại thư viện</Link><p className="mt-12 text-rose-300">{error || 'Hãy mở sản phẩm từ nút Chi tiết sản phẩm trong thư viện.'}</p></div></main>
+  if (error) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><Link href="/products" className="text-sm text-neutral-400 hover:text-white">← Quay lại thư viện</Link><p className="mt-12 text-rose-300">{error}</p></div></main>
   if (!data) return <main className="min-h-screen bg-neutral-950 text-white p-6"><div className="max-w-5xl mx-auto"><LoadingState label="Đang tải workspace sản phẩm..." /></div></main>
 
   const {product, projects} = data
