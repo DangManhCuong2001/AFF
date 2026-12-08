@@ -83,14 +83,14 @@ test('preservation prompts avoid semantic redesign and batch generation waits fo
   assert.equal(vidsBatchGate([{status: 'failed', reviewed: true}]), 'sample')
 })
 
-test('hybrid opening plays once across narration scenes, ends before CTA and never extends the master audio', () => {
+test('hybrid opening plays the complete AI clip once without extending the finished video', () => {
   const clip = {src: 'fixture.mp4', durationSec: 8}
-  assert.equal(hybridIntroFrames(clip, 450, 30, 12), 240)
-  assert.equal(hybridIntroFrames(clip, 450, 30, 6.25), 188)
+  assert.equal(hybridIntroFrames(clip, 450, 30), 240)
+  assert.equal(hybridIntroFrames({...clip, durationSec: 15.04}, 600, 30), 451)
   assert.equal(hybridIntroFrames({...clip, durationSec: 2.5}, 450, 30), 75)
   assert.equal(hybridIntroFrames(clip, 90, 30), 90)
   assert.equal(hybridIntroFrames(undefined, 450, 30), 0)
-  assert.equal(hybridIntroFrames(clip, 450, 30, 0), 0)
+  assert.equal(hybridIntroFrames(clip, 0, 30), 0)
 })
 
 const interactionEvidence = (overrides: Partial<ImageInteraction> = {}): ImageInteraction => ({action: 'lift', targetDetail: 1, contact: 'body', mobility: 'handheld', arrangement: 'separate', confidence: 'high', prop: 'none', restingPose: 'flat', ...overrides})

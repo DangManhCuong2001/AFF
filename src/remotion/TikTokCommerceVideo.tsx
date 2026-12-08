@@ -39,7 +39,7 @@ export const TikTokCommerceVideo: React.FC<RemotionVideoProps> = ({
   const resolvedMasterAudio = resolveAudioSrc(masterAudioUrl)
   const {durationInFrames} = useVideoConfig()
   const resolvedBgmAudio = resolveAudioSrc(bgmAudioUrl)
-  const introFrames = hybridIntroFrames(introVideo, durationInFrames, fps, beats.find(beat => beat.plannedScene?.type === 'cta' || beat.shotType === 'CTAShot')?.startTimeSec)
+  const introFrames = hybridIntroFrames(introVideo, durationInFrames, fps)
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#09090b' }}>

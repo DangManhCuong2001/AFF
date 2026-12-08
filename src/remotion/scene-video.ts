@@ -6,9 +6,8 @@ export function sceneVideoFrames(clip: SceneVideoClip, sceneDurationSec: number,
   return Math.max(1, Math.floor(Math.min(clip.durationSec, sceneDurationSec) * fps))
 }
 
-/** The opening is one continuous clip across speech scenes; the CTA stays visible. */
-export function hybridIntroFrames(clip: SceneVideoClip | undefined, totalFrames: number, fps: number, ctaStartSec?: number): number {
+/** Play the complete source clip once, limited only by the finished video's length. */
+export function hybridIntroFrames(clip: SceneVideoClip | undefined, totalFrames: number, fps: number): number {
   if (!clip?.src || !Number.isFinite(clip.durationSec) || clip.durationSec <= 0 || !Number.isFinite(fps) || fps <= 0 || !Number.isFinite(totalFrames) || totalFrames <= 0) return 0
-  const ctaLimit = ctaStartSec !== undefined && Number.isFinite(ctaStartSec) ? Math.max(0, Math.round(ctaStartSec * fps)) : totalFrames
-  return Math.max(0, Math.min(totalFrames, ctaLimit, Math.floor(Math.min(8, clip.durationSec) * fps)))
+  return Math.max(0, Math.min(totalFrames, Math.floor(clip.durationSec * fps)))
 }
