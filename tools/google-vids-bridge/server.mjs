@@ -671,7 +671,11 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const { server } = createBridge();
+  const maxJobs = Math.max(
+    1,
+    Number.parseInt(process.env.VIDS_MAX_JOBS || "5", 10) || 5,
+  );
+  const { server } = createBridge({ maxJobs });
   server.on("error", (error) => {
     console.error(
       error.code === "EADDRINUSE"
@@ -682,7 +686,7 @@ if (
   });
   server.listen(4317, "127.0.0.1", () =>
     console.log(
-      "Google Vids local experiment: http://127.0.0.1:4317 — giới hạn 3 tác vụ/lần chạy.",
+      `Google Vids local experiment: http://127.0.0.1:4317 — giới hạn ${maxJobs} tác vụ/lần chạy.`,
     ),
   );
 }
