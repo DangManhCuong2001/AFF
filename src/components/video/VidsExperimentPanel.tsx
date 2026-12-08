@@ -361,7 +361,10 @@ export function VidsExperimentPanel({
     try {
       const state = await call({action: 'status'}, cleanToken)
       setRemainingLocalJobs(state.remainingJobs)
-      if (!state.worker?.connected) {
+      if (state.connected === false) {
+        setWorkerState('offline')
+        setNotice(explain(state.error || 'LOCAL_BRIDGE_UNAVAILABLE'))
+      } else if (!state.worker?.connected) {
         setWorkerState('offline')
         setNotice('Bridge đang chạy nhưng Extension chưa kết nối. Mở Extension Google Vids và bấm Kết nối.')
       } else if (!state.worker?.ready) {

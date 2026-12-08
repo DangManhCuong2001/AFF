@@ -1591,6 +1591,15 @@ export default function CreateVideoPage() {
             caption,
             hashtags,
           });
+          setGenerationProgress((prev) => ({
+            ...prev,
+            stage: "4/4. Đang lưu video lên Cloud...",
+            percent: 96,
+            logs: [
+              ...prev.logs,
+              "Đang tải video MP4 lên Supabase Storage...",
+            ],
+          }));
           const storedVideoUrl = await uploadProjectVideoAsset(
             opsProjectIdRef.current,
             clientResult.file,
@@ -1705,6 +1714,12 @@ export default function CreateVideoPage() {
         caption,
         hashtags,
       });
+      setGenerationProgress((prev) => ({
+        ...prev,
+        stage: "4/4. Đang lưu video lên Cloud...",
+        percent: 96,
+        logs: [...prev.logs, "Đang tải video MP4 lên Supabase Storage..."],
+      }));
       const storedVideoUrl = await uploadProjectVideoAsset(opsProjectIdRef.current, file);
 
       setGenerationProgress((prev) => ({

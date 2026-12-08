@@ -86,10 +86,22 @@ export async function POST(request: NextRequest) {
     requireLocal(request)
     if (value.action === 'clean-frame') return NextResponse.json({clip: responseRecord(await cleanVidsFrame(value.key, value.bottomPercent))})
     if (value.action === 'status') {
-      const response = await bridge(request, '/status')
-      if (!response.ok) throw new Error('LOCAL_PAIRING_REJECTED')
-      const status = await response.json()
-      return NextResponse.json({worker: status.worker, remainingJobs: status.remainingJobs})
+      try {
+        const response = await bridge(request, '/status')
+        if (!response.ok) throw new Error('LOCAL_PAIRING_REJECTED')
+        const status = await response.json()
+        return NextResponse.json({connected: true, worker: status.worker, remainingJobs: status.remainingJobs})
+      } catch (err) {
+        if (err instanceof Error && err.message === 'LOCAL_BRIDGE_UNAVAILABLE') {
+          return NextResponse.json({
+            connected: false,
+            worker: {connected: false, ready: false},
+            remainingJobs: 0,
+            error: 'LOCAL_BRIDGE_UNAVAILABLE',
+          })
+        }
+        throw err
+      }
     }
     if (value.action === 'poll') {
       const record = await readVidsClip(value.key)

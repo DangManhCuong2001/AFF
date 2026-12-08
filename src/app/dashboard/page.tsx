@@ -83,6 +83,7 @@ export default function DashboardPage() {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all')
   const [selectedProject, setSelectedProject] = useState<VideoProjectRecord | null>(null)
+  const [copiedProjectId, setCopiedProjectId] = useState<string | null>(null)
   const [showSchemaHint, setShowSchemaHint] = useState(false)
   const toast = useToast()
 
@@ -152,7 +153,22 @@ export default function DashboardPage() {
       .trim()
     if (!text) return
     try {
-      await navigator.clipboard.writeText(text)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
+      setCopiedProjectId(project.id)
+      window.setTimeout(() => {
+        setCopiedProjectId((current) => (current === project.id ? null : current))
+      }, 2000)
       toast.success('Đã sao chép caption', 'Sẵn sàng dán khi đăng lên TikTok.')
     } catch {
       toast.error('Không sao chép được', 'Hãy chọn và copy thủ công.')
@@ -732,10 +748,23 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => void handleCopyCaption(selectedProject)}
-                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs text-neutral-200 flex items-center gap-1 cursor-pointer"
+                    className={`px-2.5 py-1 rounded-lg text-xs flex items-center gap-1 cursor-pointer transition ${
+                      copiedProjectId === selectedProject.id
+                        ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200'
+                    }`}
                   >
-                    <Copy className="w-3 h-3" />
-                    Sao chép
+                    {copiedProjectId === selectedProject.id ? (
+                      <>
+                        <CheckCircle2 className="w-3 h-3" />
+                        Đã sao chép
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        Sao chép
+                      </>
+                    )}
                   </button>
                 </div>
                 <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-300 leading-relaxed space-y-2">
