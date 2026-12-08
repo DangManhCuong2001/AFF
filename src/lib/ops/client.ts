@@ -155,45 +155,112 @@ export function trackApiCall(input: {
   })
 }
 
+const SUPABASE_MAX_VIDEO_BYTES = 50 * 1024 * 1024
+const SERVER_PROXY_FALLBACK_MAX_BYTES = 4 * 1024 * 1024
+
+function updateLocalProjectVideo(projectId: string, videoUrl: string) {
+  const list = readLocal<VideoProjectRecord>(PROJECTS_KEY)
+  const proj = list.find((p) => p.id === projectId)
+  if (proj) {
+    proj.videoUrl = videoUrl
+    if (proj.status !== 'published') proj.status = 'rendered'
+    proj.updatedAt = new Date().toISOString()
+    writeLocal(PROJECTS_KEY, list)
+  }
+}
+
 export async function uploadProjectVideoAsset(
   projectId: string,
   file: File,
 ): Promise<string | null> {
+  if (!projectId || !file || file.size <= 0) return null
+  if (file.size > SUPABASE_MAX_VIDEO_BYTES) {
+    console.warn(
+      `[ops/upload] File MP4 (${(file.size / (1024 * 1024)).toFixed(1)} MB) vượt giới hạn 50 MB của Supabase Storage.`,
+    )
+    return null
+  }
+
+  const contentType = file.type || 'video/mp4'
+  let payload: ArrayBuffer
   try {
-    const signed = await fetch('/api/ops/videos/sign', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({projectId}),
-    })
-    if (!signed.ok) return null
-    const upload = (await signed.json()) as {uploadUrl?: string; videoUrl?: string}
-    if (!upload.uploadUrl || !upload.videoUrl) return null
-    const uploaded = await fetch(upload.uploadUrl, {
-      method: 'PUT',
-      headers: {'Content-Type': file.type || 'video/mp4', 'x-upsert': 'true'},
-      body: file,
-    })
-    if (!uploaded.ok) return null
-    const linked = await fetch('/api/ops/videos/complete', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({projectId, videoUrl: upload.videoUrl}),
-    })
-    if (!linked.ok) return null
-    if (upload.videoUrl) {
-      const list = readLocal<VideoProjectRecord>(PROJECTS_KEY)
-      const proj = list.find((p) => p.id === projectId)
-      if (proj) {
-        proj.videoUrl = upload.videoUrl
-        proj.status = 'rendered'
-        proj.updatedAt = new Date().toISOString()
-        writeLocal(PROJECTS_KEY, list)
-      }
-    }
-    return upload.videoUrl
+    payload = await file.arrayBuffer()
   } catch {
     return null
   }
+
+  // 1. Direct upload via Supabase Signed Upload URL with up to 3 attempts
+  // (recovers from transient HTTP/2 resets such as ERR_HTTP2_PROTOCOL_ERROR).
+  const maxAttempts = 3
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const signed = await fetch('/api/ops/videos/sign', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({projectId}),
+      })
+      if (!signed.ok) {
+        if (signed.status >= 400 && signed.status < 500) break
+        throw new Error(`sign failed (${signed.status})`)
+      }
+
+      const upload = (await signed.json()) as {uploadUrl?: string; videoUrl?: string}
+      if (!upload.uploadUrl || !upload.videoUrl) break
+
+      const uploaded = await fetch(upload.uploadUrl, {
+        method: 'PUT',
+        headers: {'Content-Type': contentType, 'x-upsert': 'true'},
+        body: new Blob([payload], {type: contentType}),
+      })
+      if (!uploaded.ok) {
+        // 413 Payload Too Large or other permanent 4xx: don't retry
+        if (uploaded.status === 413 || (uploaded.status >= 400 && uploaded.status < 500 && uploaded.status !== 408 && uploaded.status !== 429)) {
+          console.warn(`[ops/upload] Supabase signed PUT rejected (${uploaded.status})`)
+          break
+        }
+        throw new Error(`signed PUT failed (${uploaded.status})`)
+      }
+
+      const linked = await fetch('/api/ops/videos/complete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({projectId, videoUrl: upload.videoUrl}),
+      })
+      if (!linked.ok) throw new Error(`complete failed (${linked.status})`)
+
+      updateLocalProjectVideo(projectId, upload.videoUrl)
+      return upload.videoUrl
+    } catch (error) {
+      console.warn(
+        `[ops/upload] Signed upload attempt ${attempt}/${maxAttempts} failed:`,
+        error instanceof Error ? error.message : error,
+      )
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
+      }
+    }
+  }
+
+  // 2. Fallback to server proxy route for files <= 4 MB (under Vercel 4.5 MB limit)
+  if (file.size <= SERVER_PROXY_FALLBACK_MAX_BYTES) {
+    try {
+      const form = new FormData()
+      form.append('projectId', projectId)
+      form.append('file', new Blob([payload], {type: contentType}), file.name || `${projectId}.mp4`)
+      const res = await fetch('/api/ops/videos', {method: 'POST', body: form})
+      if (res.ok) {
+        const data = (await res.json()) as {videoUrl?: string | null}
+        if (data.videoUrl) {
+          updateLocalProjectVideo(projectId, data.videoUrl)
+          return data.videoUrl
+        }
+      }
+    } catch (fallbackErr) {
+      console.warn('[ops/upload] Server fallback upload failed:', fallbackErr)
+    }
+  }
+
+  return null
 }
 
 export function removeLocalProject(id: string) {
