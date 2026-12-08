@@ -27,10 +27,10 @@ export function extractPriceFromText(text: string): number | undefined {
   const nonUrlText = text.replace(/https?:\/\/[^\s"'<>]+/gi, ' ').trim()
   if (!nonUrlText) return undefined
   const patterns = [
-    /(?:giá|chỉ|deal|từ)?\s*₫\s*(\d{1,3}(?:[.,]\d{3})+|\d+)\b/i,
-    /(?:giá|chỉ|deal|từ)?\s*(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|₫|vnd|vnđ)\b/i,
-    /(?:giá|chỉ|deal|từ)?\s*\b(\d{1,3})\s*(?:k|k₫|kđ)\b/i,
-    /(?:giá|chỉ|deal|từ)\s*[:\s]*(\d{4,})\b/i,
+    /(?:giá|chỉ|deal|từ)?\s*₫\s*(\d{1,3}(?:[.,]\d{3})+|\d+)(?=$|[\s,.;:!?()[\]])/i,
+    /(?:giá|chỉ|deal|từ)?\s*(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|₫|vnd|vnđ)(?=$|[\s,.;:!?()[\]])/i,
+    /(?:giá|chỉ|deal|từ)?\s*\b(\d{1,3})\s*(?:k|k₫|kđ)(?=$|[\s,.;:!?()[\]])/i,
+    /(?:giá|chỉ|deal|từ)\s*[:\s]*(\d{4,})(?=$|[\s,.;:!?()[\]])/i,
   ]
   for (const pat of patterns) {
     const match = nonUrlText.match(pat)
