@@ -477,6 +477,79 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
   return buildDashboardSnapshot('local', store.projects, store.logs)
 }
 
+export async function getProjectsSnapshot(): Promise<{
+  storageMode: 'supabase' | 'local'
+  projects: VideoProjectRecord[]
+}> {
+  const cfg = getSupabaseConfig()
+  if (cfg) {
+    try {
+      const rawProjects = (await supabaseFetch(
+        'video_projects?select=*&order=updated_at.desc&limit=50',
+      )) as Array<Record<string, unknown>>
+      const projects: VideoProjectRecord[] = (rawProjects || []).map((row) => ({
+        id: String(row.id),
+        productId: row.product_id ? String(row.product_id) : null,
+        productName: String(row.product_name || ''),
+        category: String(row.category || 'home'),
+        priceVnd: row.price_vnd != null ? Number(row.price_vnd) : null,
+        productUrl: row.product_url ? String(row.product_url) : null,
+        thumbnailUrl: row.thumbnail_url ? String(row.thumbnail_url) : null,
+        status: (row.status as ProjectStatus) || 'analyzed',
+        voiceProvider: String(row.voice_provider || 'vibi-capcut'),
+        visualMode: String(row.visual_mode || 'vids-experiment'),
+        durationSec: Number(row.duration_sec || 0),
+        sceneCount: Number(row.scene_count || 0),
+        caption: row.caption ? String(row.caption) : null,
+        hashtags: Array.isArray(row.hashtags) ? row.hashtags.map(String) : [],
+        storyboardScenes: Array.isArray(row.storyboard_scenes)
+          ? (row.storyboard_scenes as StoryboardSceneSummary[])
+          : [],
+        tiktokPublishId: row.tiktok_publish_id ? String(row.tiktok_publish_id) : null,
+        tiktokMode: row.tiktok_mode ? String(row.tiktok_mode) : null,
+        videoUrl: row.video_url ? String(row.video_url) : null,
+        estimatedCostVnd: Number(row.estimated_cost_vnd || 0),
+        createdAt: String(row.created_at || new Date().toISOString()),
+        updatedAt: String(row.updated_at || new Date().toISOString()),
+      }))
+      return {storageMode: 'supabase', projects}
+    } catch (error) {
+      console.warn('[ops/store] Supabase projects read failed, falling back to local:', error)
+    }
+  }
+  const store = await readLocalStore()
+  return {storageMode: 'local', projects: store.projects}
+}
+
+export async function getCatalogProductById(id: string): Promise<CatalogProductRecord | null> {
+  const cfg = getSupabaseConfig()
+  if (!cfg) return null
+  const rows = (await supabaseFetch(
+    `products?id=eq.${encodeURIComponent(id)}&select=id,shop_product_id,name,category,price_vnd,product_url,thumbnail_url,created_at,updated_at&limit=1`,
+  )) as Array<Record<string, unknown>>
+  const row = rows?.[0]
+  if (!row) return null
+  return {
+    id: String(row.id),
+    shopProductId: row.shop_product_id ? String(row.shop_product_id) : null,
+    productName: String(row.name || ''),
+    category: String(row.category || 'home'),
+    priceVnd: row.price_vnd != null ? Number(row.price_vnd) : null,
+    productUrl: row.product_url ? String(row.product_url) : null,
+    thumbnailUrl: row.thumbnail_url ? String(row.thumbnail_url) : null,
+    createdAt: String(row.created_at || new Date().toISOString()),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  }
+}
+
+export async function deleteCatalogProduct(id: string): Promise<void> {
+  const cfg = getSupabaseConfig()
+  if (!cfg) throw new Error('SUPABASE_NOT_CONFIGURED')
+  await supabaseFetch(`products?id=eq.${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function getCatalogProducts(): Promise<CatalogProductRecord[]> {
   const cfg = getSupabaseConfig()
   if (!cfg) return []
@@ -614,9 +687,13 @@ export async function createProjectVideoUploadUrl(projectId: string): Promise<{
 }
 
 export async function linkProjectVideo(projectId: string, videoUrl: string): Promise<void> {
+  const existingRows = (await supabaseFetch(
+    `video_projects?id=eq.${encodeURIComponent(projectId)}&select=status&limit=1`,
+  ).catch(() => [])) as Array<{status?: ProjectStatus}>
+  const nextStatus = mergeStatus(existingRows?.[0]?.status, 'rendered')
   await supabaseFetch(`video_projects?id=eq.${encodeURIComponent(projectId)}`, {
     method: 'PATCH',
-    body: JSON.stringify({video_url: videoUrl, status: 'rendered', updated_at: new Date().toISOString()}),
+    body: JSON.stringify({video_url: videoUrl, status: nextStatus, updated_at: new Date().toISOString()}),
   })
 }
 

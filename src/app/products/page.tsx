@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import {useCallback, useEffect, useMemo, useState} from 'react'
-import {CheckCircle2, ExternalLink, Film, Package, Play, Plus, RefreshCw, Search, X} from 'lucide-react'
+import {CheckCircle2, ExternalLink, Film, Package, Play, Plus, RefreshCw, Search, Trash2, X} from 'lucide-react'
 import {StudioHeader} from '@/components/layout/StudioHeader'
 import {LoadingDots, LoadingState} from '@/components/ui/LoadingState'
 import type {ProductLibraryRecord} from '@/lib/ops/products'
@@ -40,6 +40,7 @@ export default function ProductsPage() {
   const [manualCategory, setManualCategory] = useState('home')
   const [manualImageUrl, setManualImageUrl] = useState('')
   const [addingProduct, setAddingProduct] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [addProductError, setAddProductError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -106,6 +107,27 @@ export default function ProductsPage() {
       setAddProductError(addError instanceof Error ? addError.message : 'Không thể thêm sản phẩm.')
     } finally {
       setAddingProduct(false)
+    }
+  }
+
+  const handleDeleteProduct = async (catalogId: string, productName: string) => {
+    if (!window.confirm(`Xóa sản phẩm "${productName}" khỏi thư viện? (Lịch sử video cũ vẫn được giữ lại.)`)) {
+      return
+    }
+    setDeletingId(catalogId)
+    try {
+      const response = await fetch(`/api/products?id=${encodeURIComponent(catalogId)}`, {
+        method: 'DELETE',
+      })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.error || 'Không thể xóa sản phẩm.')
+      }
+      await load()
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Không thể xóa sản phẩm.')
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -222,8 +244,14 @@ export default function ProductsPage() {
                           <p className="text-xs text-neutral-500 mt-1 uppercase tracking-wide">{product.category} • {formatVnd(product.priceVnd)}</p>
                         </div>
                         <span className="inline-flex shrink-0 items-center gap-1 px-2 py-1 rounded-full bg-neutral-900 border border-neutral-700 text-[10px] text-neutral-300">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                          {statusLabel[product.latestStatus]}
+                          {product.projectCount > 0 ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                              {statusLabel[product.latestStatus]}
+                            </>
+                          ) : (
+                            'Chưa có video'
+                          )}
                         </span>
                       </div>
                     </div>
@@ -256,6 +284,18 @@ export default function ProductsPage() {
                         <a href={product.productUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-2 py-2 text-xs text-neutral-500 hover:text-white transition" title="Mở nguồn sản phẩm">
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
+                      )}
+                      {product.catalogId && (
+                        <button
+                          type="button"
+                          disabled={deletingId === product.catalogId}
+                          onClick={() => void handleDeleteProduct(product.catalogId!, product.productName)}
+                          className="inline-flex items-center gap-1.5 px-2 py-2 text-xs text-neutral-500 hover:text-rose-400 transition disabled:opacity-40 cursor-pointer ml-auto"
+                          title="Xóa sản phẩm khỏi thư viện"
+                          aria-label={`Xóa ${product.productName}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
                   </div>

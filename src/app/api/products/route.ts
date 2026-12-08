@@ -1,5 +1,11 @@
 import {NextResponse} from 'next/server'
-import {getCatalogProducts, getDashboardSnapshot, updateCatalogProduct, upsertCatalogProduct} from '@/lib/ops/store'
+import {
+  deleteCatalogProduct,
+  getCatalogProducts,
+  getProjectsSnapshot,
+  updateCatalogProduct,
+  upsertCatalogProduct,
+} from '@/lib/ops/store'
 import {buildProductLibrary, productIdentity} from '@/lib/ops/products'
 import {NextRequest} from 'next/server'
 
@@ -8,8 +14,7 @@ export const dynamic = 'force-dynamic'
 /** Returns a library derived from real video production records. */
 export async function GET() {
   try {
-    const snapshot = await getDashboardSnapshot()
-    const catalog = await getCatalogProducts()
+    const [snapshot, catalog] = await Promise.all([getProjectsSnapshot(), getCatalogProducts()])
     const catalogById = new Map(catalog.map((item) => [item.id, item]))
     const products = buildProductLibrary(snapshot.projects.map((project) => {
       const item = project.productId ? catalogById.get(project.productId) : null
@@ -119,5 +124,21 @@ export async function PATCH(req: NextRequest) {
     })})
   } catch (error) {
     return NextResponse.json({error: error instanceof Error ? error.message : 'Không thể cập nhật sản phẩm.'}, {status: 500})
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const id = req.nextUrl.searchParams.get('id')?.trim()
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return NextResponse.json({error: 'Mã sản phẩm không hợp lệ.'}, {status: 400})
+    }
+    await deleteCatalogProduct(id)
+    return NextResponse.json({ok: true})
+  } catch (error) {
+    return NextResponse.json(
+      {error: error instanceof Error ? error.message : 'Không thể xóa sản phẩm.'},
+      {status: 500},
+    )
   }
 }

@@ -1,5 +1,5 @@
 import {NextRequest, NextResponse} from 'next/server'
-import {getCatalogProducts, getDashboardSnapshot} from '@/lib/ops/store'
+import {getCatalogProductById, getCatalogProducts, getProjectsSnapshot} from '@/lib/ops/store'
 import {buildProductLibrary, productIdentity, productKey} from '@/lib/ops/products'
 
 export const dynamic = 'force-dynamic'
@@ -11,8 +11,17 @@ export async function GET(request: NextRequest) {
   const normalizedKey = key ? (key.startsWith('tiktok-product:') ? key : productIdentity(key)) : null
 
   try {
-    const snapshot = await getDashboardSnapshot()
-    const catalog = (await getCatalogProducts()).find((item) => id ? item.id === id : productIdentity(item.productUrl, item.category, item.productName) === normalizedKey)
+    const [snapshot, catalog] = await Promise.all([
+      getProjectsSnapshot(),
+      id
+        ? getCatalogProductById(id)
+        : getCatalogProducts().then((items) =>
+            items.find(
+              (item) =>
+                productIdentity(item.productUrl, item.category, item.productName) === normalizedKey,
+            ) || null,
+          ),
+    ])
     const catalogKey = catalog ? productIdentity(catalog.productUrl, catalog.category, catalog.productName) : null
     const projects = snapshot.projects.filter((project) => (catalog && project.productId === catalog.id) || (catalogKey && productKey(project) === catalogKey) || (!id && productKey(project) === normalizedKey))
     const libraryProduct = buildProductLibrary(catalog ? projects.map((project) => ({
