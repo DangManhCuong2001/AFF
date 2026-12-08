@@ -79,6 +79,7 @@ function browserOriginAllowed(origin, host) {
   if (!origin || origin === `http://${host}`) return true;
   if (/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) return true;
   if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)) return true;
+  if (/^https:\/\/(www\.)?vipee\.io\.vn$/.test(origin)) return true;
   const configured = String(process.env.AFF_PRODUCTION_ORIGINS || "")
     .split(",")
     .map((value) => value.trim())
