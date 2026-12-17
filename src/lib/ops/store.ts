@@ -773,3 +773,20 @@ export async function uploadProjectVideo(
 
   return {storageMode: 'supabase', videoUrl}
 }
+
+export async function pingSupabaseKeepalive(): Promise<{
+  ok: boolean
+  storageMode: 'supabase' | 'local'
+  checkedAt: string
+}> {
+  const checkedAt = new Date().toISOString()
+  const cfg = getSupabaseConfig()
+  if (!cfg) {
+    return {ok: true, storageMode: 'local', checkedAt}
+  }
+  await Promise.all([
+    supabaseFetch('products?select=id&limit=1'),
+    supabaseFetch('video_projects?select=id&limit=1'),
+  ])
+  return {ok: true, storageMode: 'supabase', checkedAt}
+}
