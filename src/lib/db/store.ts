@@ -375,6 +375,23 @@ export const store = {
 
   // ---------------- CONTENTS ----------------
   async listContents(): Promise<ContentItem[]> {
+    const unpackMeta = (raw: unknown): {
+      publishedPlatforms: ContentItem["publishedPlatforms"];
+      affiliateLinks: ContentItem["affiliateLinks"];
+    } => {
+      const arr = Array.isArray(raw) ? raw : [];
+      const metaEntry = arr.find(
+        (x: Record<string, unknown>) => x && x.platform === "__affiliate_links__"
+      ) as { links?: ContentItem["affiliateLinks"] } | undefined;
+      const publishedPlatforms = arr.filter(
+        (x: Record<string, unknown>) => x && x.platform !== "__affiliate_links__"
+      ) as ContentItem["publishedPlatforms"];
+      return {
+        publishedPlatforms,
+        affiliateLinks: Array.isArray(metaEntry?.links) ? metaEntry.links : [],
+      };
+    };
+
     const sb = getSupabaseAdmin();
     if (sb) {
       const { data, error } = await sb
@@ -383,28 +400,34 @@ export const store = {
         .eq("workspace_id", DEFAULT_WORKSPACE_ID)
         .order("created_at", { ascending: false });
       if (error) throw new Error(error.message);
-      return (data || []).map((r) => ({
-        id: r.id,
-        workspaceId: r.workspace_id,
-        productId: r.product_id,
-        platform: r.platform,
-        format: r.format,
-        mediaType: r.media_type || "text",
-        videoUrl: r.video_url,
-        thumbnailUrl: r.thumbnail_url,
-        durationSec: r.duration_sec,
-        publishedPlatforms: r.published_platforms || [],
-        title: r.title,
-        body: r.body,
-        hashtags: r.hashtags || [],
-        cta: r.cta || "",
-        status: r.status,
-        scheduledAt: r.scheduled_at,
-        publishedAt: r.published_at,
-        externalPostId: r.external_post_id,
-        publishLog: r.publish_log,
-        createdAt: r.created_at,
-      }));
+      return (data || []).map((r) => {
+        const { publishedPlatforms, affiliateLinks } = unpackMeta(
+          r.published_platforms
+        );
+        return {
+          id: r.id,
+          workspaceId: r.workspace_id,
+          productId: r.product_id,
+          platform: r.platform,
+          format: r.format,
+          mediaType: r.media_type || "text",
+          videoUrl: r.video_url,
+          thumbnailUrl: r.thumbnail_url,
+          durationSec: r.duration_sec,
+          publishedPlatforms,
+          affiliateLinks,
+          title: r.title,
+          body: r.body,
+          hashtags: r.hashtags || [],
+          cta: r.cta || "",
+          status: r.status,
+          scheduledAt: r.scheduled_at,
+          publishedAt: r.published_at,
+          externalPostId: r.external_post_id,
+          publishLog: r.publish_log,
+          createdAt: r.created_at,
+        };
+      });
     }
     const db = await readLocalDb();
     return db.contents;
@@ -482,6 +505,40 @@ export const store = {
   ): Promise<ContentItem | null> {
     const sb = getSupabaseAdmin();
     if (sb) {
+      // Preserve or merge __affiliate_links__ inside published_platforms JSONB cleanly (no SQL migration needed)
+      let nextRawPublished: unknown[] | undefined = undefined;
+      if (
+        patch.publishedPlatforms !== undefined ||
+        patch.affiliateLinks !== undefined
+      ) {
+        const { data: existingRow } = await sb
+          .from("content_items")
+          .select("published_platforms")
+          .eq("id", id)
+          .single();
+        const rawArr = Array.isArray(existingRow?.published_platforms)
+          ? existingRow.published_platforms
+          : [];
+        const existingMeta = rawArr.find(
+          (x: Record<string, unknown>) => x && x.platform === "__affiliate_links__"
+        ) as { links?: ContentItem["affiliateLinks"] } | undefined;
+        const existingPubs = rawArr.filter(
+          (x: Record<string, unknown>) => x && x.platform !== "__affiliate_links__"
+        );
+        const pubs =
+          patch.publishedPlatforms !== undefined
+            ? patch.publishedPlatforms
+            : existingPubs;
+        const links =
+          patch.affiliateLinks !== undefined
+            ? patch.affiliateLinks
+            : existingMeta?.links || [];
+        nextRawPublished =
+          links.length > 0
+            ? [...pubs, { platform: "__affiliate_links__", links }]
+            : [...pubs];
+      }
+
       const { data, error } = await sb
         .from("content_items")
         .update({
@@ -496,8 +553,8 @@ export const store = {
           ...(patch.videoUrl !== undefined
             ? { video_url: patch.videoUrl }
             : {}),
-          ...(patch.publishedPlatforms !== undefined
-            ? { published_platforms: patch.publishedPlatforms }
+          ...(nextRawPublished !== undefined
+            ? { published_platforms: nextRawPublished }
             : {}),
           ...(patch.status !== undefined ? { status: patch.status } : {}),
           ...(patch.scheduledAt !== undefined
@@ -517,6 +574,12 @@ export const store = {
         .select()
         .single();
       if (error) throw new Error(error.message);
+      const outRaw = Array.isArray(data.published_platforms)
+        ? data.published_platforms
+        : [];
+      const outMeta = outRaw.find(
+        (x: Record<string, unknown>) => x && x.platform === "__affiliate_links__"
+      ) as { links?: ContentItem["affiliateLinks"] } | undefined;
       return {
         id: data.id,
         workspaceId: data.workspace_id,
@@ -527,7 +590,10 @@ export const store = {
         videoUrl: data.video_url,
         thumbnailUrl: data.thumbnail_url,
         durationSec: data.duration_sec,
-        publishedPlatforms: data.published_platforms || [],
+        publishedPlatforms: outRaw.filter(
+          (x: Record<string, unknown>) => x && x.platform !== "__affiliate_links__"
+        ),
+        affiliateLinks: Array.isArray(outMeta?.links) ? outMeta.links : [],
         title: data.title,
         body: data.body,
         hashtags: data.hashtags || [],

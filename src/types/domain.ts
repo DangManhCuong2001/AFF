@@ -88,6 +88,13 @@ export interface PlatformPublishRecord {
   log: string;
 }
 
+export interface VideoAffiliateLink {
+  id: string;
+  platform: "tiktokshop" | "shopee" | "other";
+  label?: string;
+  url: string;
+}
+
 export interface ContentItem {
   id: string;
   workspaceId: string;
@@ -99,6 +106,7 @@ export interface ContentItem {
   thumbnailUrl?: string | null;
   durationSec?: number | null;
   publishedPlatforms?: PlatformPublishRecord[];
+  affiliateLinks?: VideoAffiliateLink[];
   title: string;
   body: string;
   hashtags: string[];

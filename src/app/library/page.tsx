@@ -13,6 +13,7 @@ import {
   FileText,
   Film,
   Layers,
+  Link2,
   Package,
   Plus,
   RefreshCw,
@@ -32,6 +33,7 @@ import type {
   FacebookGroup,
   PlatformId,
   Product,
+  VideoAffiliateLink,
 } from "@/types/domain";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
 
@@ -125,10 +127,103 @@ function ContentLibraryInner() {
   const [busy, setBusy] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [linkingProductId, setLinkingProductId] = useState<string | null>(null);
+  const [togglingPlatformKey, setTogglingPlatformKey] = useState<string | null>(null);
+  const [addingLinkForId, setAddingLinkForId] = useState<string | null>(null);
+  const [newLinkPlatform, setNewLinkPlatform] = useState<"shopee" | "tiktokshop" | "other">("shopee");
+  const [newLinkLabel, setNewLinkLabel] = useState("");
+  const [newLinkUrl, setNewLinkUrl] = useState("");
+  const [savingLinkId, setSavingLinkId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  async function handleTogglePublishedPlatform(
+    item: ContentItem,
+    platformId: PlatformId
+  ) {
+    const key = `${item.id}:${platformId}`;
+    setTogglingPlatformKey(key);
+    try {
+      const res = await fetch(`/api/content/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ togglePublishedPlatform: platformId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể cập nhật trạng thái");
+      setContents((prev) =>
+        prev.map((c) => (c.id === item.id ? data.content : c))
+      );
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Lỗi cập nhật trạng thái đăng",
+      });
+    } finally {
+      setTogglingPlatformKey(null);
+    }
+  }
+
+  async function handleSaveAffiliateLinks(
+    item: ContentItem,
+    nextLinks: VideoAffiliateLink[]
+  ) {
+    setSavingLinkId(item.id);
+    try {
+      const res = await fetch(`/api/content/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ affiliateLinks: nextLinks }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể lưu link sản phẩm");
+      setContents((prev) =>
+        prev.map((c) => (c.id === item.id ? data.content : c))
+      );
+      setFeedback({
+        type: "success",
+        text: "Đã cập nhật danh sách link sản phẩm cho video!",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Lỗi lưu link sản phẩm",
+      });
+    } finally {
+      setSavingLinkId(null);
+    }
+  }
+
+  async function handleAddAffiliateLink(item: ContentItem) {
+    const url = newLinkUrl.trim();
+    if (!url) return;
+    const autoPlatform: "shopee" | "tiktokshop" | "other" =
+      url.toLowerCase().includes("shopee") || url.toLowerCase().includes("shp.ee") || url.toLowerCase().includes("s.shopee")
+        ? "shopee"
+        : url.toLowerCase().includes("tiktok")
+          ? "tiktokshop"
+          : newLinkPlatform;
+    const existing = item.affiliateLinks || [];
+    const nextLinks: VideoAffiliateLink[] = [
+      ...existing,
+      {
+        id: `lnk-${Date.now()}`,
+        platform: autoPlatform,
+        label: newLinkLabel.trim(),
+        url,
+      },
+    ];
+    await handleSaveAffiliateLinks(item, nextLinks);
+    setNewLinkUrl("");
+    setNewLinkLabel("");
+    setAddingLinkForId(null);
+  }
+
+  async function handleRemoveAffiliateLink(item: ContentItem, linkId: string) {
+    const nextLinks = (item.affiliateLinks || []).filter((l) => l.id !== linkId);
+    await handleSaveAffiliateLinks(item, nextLinks);
+  }
 
   async function handleLinkProduct(item: ContentItem, nextProductId: string) {
     setLinkingProductId(item.id);
@@ -785,6 +880,255 @@ function ContentLibraryInner() {
                       />
                     </div>
                   )}
+
+                  {/* Published Status Strip (Always visible for Video items) */}
+                  {item.mediaType === "video" && (
+                    <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-zinc-200">
+                          Trạng thái đã đăng các nền tảng
+                        </span>
+                        <span className="text-zinc-500">
+                          Bấm để đánh dấu thủ công
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {PLATFORM_META.map((pm) => {
+                          const rec = (item.publishedPlatforms || []).find(
+                            (r) => r.platform === pm.id && !r.groupId
+                          );
+                          const toggling =
+                            togglingPlatformKey === `${item.id}:${pm.id}`;
+                          return (
+                            <button
+                              key={pm.id}
+                              type="button"
+                              disabled={toggling}
+                              onClick={() =>
+                                void handleTogglePublishedPlatform(item, pm.id)
+                              }
+                              title={
+                                rec
+                                  ? `${pm.label}: Đã đăng lúc ${new Date(rec.publishedAt).toLocaleString("vi-VN")} (Bấm để bỏ đánh dấu)`
+                                  : `${pm.label}: Chưa đăng (Bấm để đánh dấu đã đăng tay)`
+                              }
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all disabled:opacity-50 ${
+                                rec
+                                  ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
+                                  : "bg-black/35 border-white/10 text-zinc-500 hover:text-zinc-300 hover:border-white/25"
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  rec
+                                    ? "bg-emerald-400 shadow-[0_0_6px_#34d399]"
+                                    : "bg-zinc-600"
+                                }`}
+                              />
+                              <span>{pm.label}</span>
+                              {rec && (
+                                <span className="text-[10px] text-emerald-300/80">
+                                  ·{" "}
+                                  {new Date(rec.publishedAt).toLocaleDateString(
+                                    "vi-VN",
+                                    { day: "2-digit", month: "2-digit" }
+                                  )}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Multi Affiliate Links Box (TikTok Shop + Shopee) */}
+                  {item.mediaType === "video" && (() => {
+                    const customLinks = item.affiliateLinks || [];
+                    const productUrl = prod?.affiliateUrl || prod?.productUrl || "";
+                    const hasProductUrlInCustom = customLinks.some(
+                      (l) => l.url === productUrl
+                    );
+                    return (
+                      <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
+                            <Link2 className="w-3.5 h-3.5 text-pink-400" />
+                            Link bán hàng (TikTok Shop / Shopee)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingLinkForId(
+                                addingLinkForId === item.id ? null : item.id
+                              );
+                              setNewLinkPlatform("shopee");
+                              setNewLinkLabel("");
+                              setNewLinkUrl("");
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-pink-300 hover:text-pink-200"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Thêm link
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {productUrl && !hasProductUrlInCustom && (
+                            <div className="flex items-center justify-between gap-2 rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-[11px]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="shrink-0 px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-200 border border-pink-400/30 text-[10px] font-semibold">
+                                  {productUrl.toLowerCase().includes("shopee")
+                                    ? "Shopee"
+                                    : "TikTok Shop"}
+                                </span>
+                                <span className="text-zinc-300 truncate">
+                                  {prod?.name || productUrl}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(productUrl);
+                                    setFeedback({
+                                      type: "success",
+                                      text: "Đã copy link sản phẩm!",
+                                    });
+                                  }}
+                                  className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+                                  title="Copy link"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                </button>
+                                <a
+                                  href={productUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+                                  title="Mở link"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              </div>
+                            </div>
+                          )}
+
+                          {customLinks.map((lnk) => (
+                            <div
+                              key={lnk.id}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-[11px]"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={`shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                    lnk.platform === "shopee"
+                                      ? "bg-orange-500/20 text-orange-200 border-orange-400/35"
+                                      : lnk.platform === "tiktokshop"
+                                        ? "bg-pink-500/20 text-pink-200 border-pink-400/35"
+                                        : "bg-zinc-700/40 text-zinc-200 border-zinc-500/35"
+                                  }`}
+                                >
+                                  {lnk.platform === "shopee"
+                                    ? "Shopee"
+                                    : lnk.platform === "tiktokshop"
+                                      ? "TikTok Shop"
+                                      : "Link"}
+                                </span>
+                                <span className="text-zinc-200 truncate">
+                                  {lnk.label || lnk.url}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(lnk.url);
+                                    setFeedback({
+                                      type: "success",
+                                      text: `Đã copy link ${lnk.platform === "shopee" ? "Shopee" : "TikTok Shop"}!`,
+                                    });
+                                  }}
+                                  className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+                                  title="Copy link"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                </button>
+                                <a
+                                  href={lnk.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+                                  title="Mở link"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                                <button
+                                  type="button"
+                                  disabled={savingLinkId === item.id}
+                                  onClick={() =>
+                                    void handleRemoveAffiliateLink(item, lnk.id)
+                                  }
+                                  className="p-1 rounded hover:bg-rose-500/20 text-zinc-500 hover:text-rose-400"
+                                  title="Xóa link"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+
+                          {!productUrl && customLinks.length === 0 && addingLinkForId !== item.id && (
+                            <div className="text-[11px] text-zinc-500">
+                              Chưa có link sản phẩm. Bấm <strong>+ Thêm link</strong> để dán link Shopee / TikTok Shop.
+                            </div>
+                          )}
+                        </div>
+
+                        {addingLinkForId === item.id && (
+                          <div className="pt-2 border-t border-white/10 space-y-2">
+                            <div className="flex gap-1.5">
+                              <select
+                                value={newLinkPlatform}
+                                onChange={(e) =>
+                                  setNewLinkPlatform(
+                                    e.target.value as "shopee" | "tiktokshop" | "other"
+                                  )
+                                }
+                                className="rounded-lg bg-black/60 border border-white/15 px-2 py-1.5 text-[11px] text-zinc-100"
+                              >
+                                <option value="shopee">Shopee</option>
+                                <option value="tiktokshop">TikTok Shop</option>
+                                <option value="other">Link khác</option>
+                              </select>
+                              <input
+                                value={newLinkLabel}
+                                onChange={(e) => setNewLinkLabel(e.target.value)}
+                                placeholder="Tên ngắn (tùy chọn, VD: Bản to)"
+                                className="flex-1 rounded-lg bg-black/60 border border-white/15 px-2.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500"
+                              />
+                            </div>
+                            <div className="flex gap-1.5">
+                              <input
+                                value={newLinkUrl}
+                                onChange={(e) => setNewLinkUrl(e.target.value)}
+                                placeholder="Dán link Shopee hoặc TikTok Shop vào đây..."
+                                className="flex-1 rounded-lg bg-black/60 border border-pink-500/35 px-2.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500"
+                              />
+                              <button
+                                type="button"
+                                disabled={!newLinkUrl.trim() || savingLinkId === item.id}
+                                onClick={() => void handleAddAffiliateLink(item)}
+                                className="px-3 py-1.5 rounded-lg btn-pink-glow text-white text-[11px] font-semibold disabled:opacity-50"
+                              >
+                                Lưu
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Body / Inline Editor */}
                   {isEditing ? (

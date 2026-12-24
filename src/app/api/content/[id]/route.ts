@@ -29,6 +29,52 @@ export async function PATCH(
     if (typeof body.title === "string") patch.title = body.title;
     if (typeof body.body === "string") patch.body = body.body;
 
+    // Update multiple affiliate links (TikTok Shop + Shopee + Other)
+    if (Array.isArray(body.affiliateLinks)) {
+      patch.affiliateLinks = body.affiliateLinks
+        .filter((l: Record<string, unknown>) => l && typeof l.url === "string" && l.url.trim())
+        .map((l: Record<string, unknown>, idx: number) => ({
+          id: typeof l.id === "string" && l.id ? l.id : `lnk-${Date.now()}-${idx}`,
+          platform:
+            l.platform === "tiktokshop" || l.platform === "shopee"
+              ? l.platform
+              : "other",
+          label: typeof l.label === "string" ? l.label.trim() : "",
+          url: String(l.url).trim(),
+        }));
+    }
+
+    // 1-click toggle manual published status for a platform (e.g. uploaded manually on TikTok app)
+    if (body.togglePublishedPlatform) {
+      const targetPlatform = String(body.togglePublishedPlatform);
+      const contents = await store.listContents();
+      const existing = contents.find((c) => c.id === id);
+      if (!existing) {
+        return NextResponse.json(
+          { error: "Không tìm thấy nội dung" },
+          { status: 404 }
+        );
+      }
+      const pubs = existing.publishedPlatforms || [];
+      const already = pubs.some(
+        (r) => r.platform === targetPlatform && !r.groupId
+      );
+      const now = new Date().toISOString();
+      const nextPubs = already
+        ? pubs.filter((r) => !(r.platform === targetPlatform && !r.groupId))
+        : [
+            ...pubs,
+            {
+              platform: targetPlatform as "facebook" | "tiktok" | "threads" | "shopee",
+              publishedAt: now,
+              log: `Đánh dấu đã đăng thủ công lên ${targetPlatform}.`,
+            },
+          ];
+      patch.publishedPlatforms = nextPubs;
+      patch.status = nextPubs.length > 0 ? "published" : "draft";
+      if (!already) patch.publishedAt = now;
+    }
+
     const updated = await store.updateContent(id, patch);
     if (!updated) {
       return NextResponse.json(
