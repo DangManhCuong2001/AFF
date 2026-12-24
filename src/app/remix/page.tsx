@@ -289,7 +289,8 @@ function RemixStudioInner() {
           productId: selectedProductId || null,
           title:
             hookTitle.trim() ||
-            `[Remix ${remixDur}s] ${selectedProduct?.name || "Video Remix"}`,
+            selectedProduct?.name ||
+            "Video sản phẩm",
           body: voiceScript.trim() || hookTitle.trim() || "Video Remix 9:16",
           videoUrl: publicVideoUrl,
           durationSec: remixDur,
@@ -404,7 +405,7 @@ function RemixStudioInner() {
         body: JSON.stringify({
           action: "create_video",
           productId: localizeProductId || null,
-          title: `[Việt hóa ${duration}s] ${title}`,
+          title,
           body: narration || localizeCustomScript.trim() || title,
           videoUrl: publicVideoUrl,
           durationSec: duration,

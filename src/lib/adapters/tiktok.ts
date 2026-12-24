@@ -67,7 +67,10 @@ export class TikTokAdapter implements ChannelAdapter {
         };
       }
       const buffer = Buffer.from(await videoRes.arrayBuffer());
-      const caption = [item.title, item.hashtags.join(" ")]
+      const cleanTitle = (item.title || "")
+        .replace(/^\[(Việt hóa|Remix|Video AI)[^\]]*\]\s*/i, "")
+        .trim();
+      const caption = [cleanTitle, item.hashtags.join(" ")]
         .filter(Boolean)
         .join(" ")
         .slice(0, 2200);
