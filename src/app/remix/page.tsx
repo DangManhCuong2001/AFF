@@ -36,6 +36,11 @@ function RemixStudioInner() {
   const [localizeMaxDur, setLocalizeMaxDur] = useState<number>(0);
   const [localizeBgm, setLocalizeBgm] = useState<string>("auto");
   const [bgmTracks, setBgmTracks] = useState<string[]>([]);
+  const [locColorGrade, setLocColorGrade] = useState<boolean>(true);
+  const [locZoomSpeed, setLocZoomSpeed] = useState<boolean>(true);
+  const [locMirror, setLocMirror] = useState<boolean>(false);
+  const [locReviewFrame, setLocReviewFrame] = useState<boolean>(false);
+  const [locBrandLogo, setLocBrandLogo] = useState<boolean>(true);
   const [localizeCustomScript, setLocalizeCustomScript] = useState("");
   const [localizeResultMeta, setLocalizeResultMeta] = useState<{
     title: string;
@@ -344,6 +349,11 @@ function RemixStudioInner() {
       fd.append("file", localizeFile);
       fd.append("voiceProvider", localizeVoice);
       fd.append("bgm", localizeBgm);
+      fd.append("colorGrade", String(locColorGrade));
+      fd.append("zoomSpeed", String(locZoomSpeed));
+      fd.append("mirror", String(locMirror));
+      fd.append("reviewFrame", String(locReviewFrame));
+      fd.append("brandLogo", String(locBrandLogo));
       if (localizeMaxDur > 0) fd.append("maxDurationSec", String(localizeMaxDur));
       if (localizeCustomScript.trim()) {
         fd.append("customNarration", localizeCustomScript.trim());
@@ -641,6 +651,59 @@ function RemixStudioInner() {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              {/* Visual Differentiation / Anti-Reup Toggles */}
+              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5 space-y-2.5">
+                <div className="text-[11px] font-semibold text-pink-200">
+                  Biến hóa khác video gốc (Chống trùng & Tăng nhận diện kênh)
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    {
+                      checked: locColorGrade,
+                      set: setLocColorGrade,
+                      label: "Chỉnh màu tươi & sắc nét",
+                    },
+                    {
+                      checked: locZoomSpeed,
+                      set: setLocZoomSpeed,
+                      label: "Zoom 108% + tốc độ 1.05x",
+                    },
+                    {
+                      checked: locBrandLogo,
+                      set: setLocBrandLogo,
+                      label: "Gắn logo Đồ Hay Mỗi Ngày",
+                    },
+                    {
+                      checked: locReviewFrame,
+                      set: setLocReviewFrame,
+                      label: "Khung nền blur + Tiêu đề Hook",
+                    },
+                    {
+                      checked: locMirror,
+                      set: setLocMirror,
+                      label: "Lật ngang (tắt nếu SP có chữ)",
+                    },
+                  ].map((opt) => (
+                    <label
+                      key={opt.label}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] border transition-all select-none ${
+                        opt.checked
+                          ? "bg-pink-500/15 border-pink-400/40 text-pink-100"
+                          : "bg-black/40 border-white/10 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={opt.checked}
+                        onChange={(e) => opt.set(e.target.checked)}
+                        className="accent-pink-500 rounded"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
 

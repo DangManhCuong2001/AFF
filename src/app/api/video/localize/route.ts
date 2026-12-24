@@ -184,8 +184,10 @@ function generateAssFile(params: {
   height: number;
   subtitles: SubtitleLine[];
   subtitleCenterYPct: number;
+  topHookTitle?: string;
+  totalDurationSec?: number;
 }): string {
-  const { width, height, subtitles, subtitleCenterYPct } = params;
+  const { width, height, subtitles, subtitleCenterYPct, topHookTitle, totalDurationSec } = params;
   // Convert center Y percentage (0=top, 100=bottom) to ASS MarginV (distance from bottom for Alignment=2)
   const marginV = Math.max(
     40,
@@ -195,6 +197,7 @@ function generateAssFile(params: {
     ),
   );
   const fontSize = Math.max(28, Math.round(width * 0.05));
+  const hookFontSize = Math.max(30, Math.round(width * 0.052));
 
   const header = `[Script Info]
 ScriptType: v4.00+
@@ -206,10 +209,16 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,Arial,${fontSize},&H00FFFFFF,&H0000FFFF,&H00101018,&H88000000,-1,0,0,0,100,100,0,0,1,3.5,1.5,2,42,42,${marginV},1
+Style: Hook,Arial,${hookFontSize},&H005CD1FF,&H0000FFFF,&H00101018,&H99000000,-1,0,0,0,100,100,0,0,1,4.0,1.8,8,54,116,38,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
+
+  const hookEvent =
+    topHookTitle && topHookTitle.trim() && totalDurationSec
+      ? `Dialogue: 1,0:00:00.00,${formatAssTime(totalDurationSec)},Hook,,0,0,0,,${escapeAssText(topHookTitle.trim().toUpperCase())}\n`
+      : "";
 
   const events = subtitles
     .filter((s) => s.text.trim())
@@ -219,7 +228,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     )
     .join("\n");
 
-  return `${header}${events}\n`;
+  return `${header}${hookEvent}${events}\n`;
 }
 
 async function analyzeChineseVideoWithGemini(params: {
@@ -595,6 +604,22 @@ export async function POST(req: NextRequest) {
     const saveToPublicName = String(form.get("saveToPublicName") || "").trim();
     const bgmChoice = String(form.get("bgm") || "auto").trim();
 
+    // Anti-reup / visual remix options
+    const colorGrade = form.get("colorGrade") !== "false";
+    const zoomSpeed = form.get("zoomSpeed") !== "false";
+    const mirror = form.get("mirror") === "true";
+    const reviewFrame = form.get("reviewFrame") === "true";
+    const brandLogo = form.get("brandLogo") !== "false";
+
+    const logoPathCandidate = path.join(
+      process.cwd(),
+      "public",
+      "logo-do-hay-moi-ngay.png"
+    );
+    const activeLogoPath =
+      brandLogo && existsSync(logoPathCandidate) ? logoPathCandidate : null;
+    const videoSpeedFactor = zoomSpeed ? 1.05 : 1.0;
+
     // Resolve optional background music track from public/bgm/
     let bgmPath: string | null = null;
     let bgmUsedName = "";
@@ -617,10 +642,11 @@ export async function POST(req: NextRequest) {
     }
 
     const media = await probeMedia(ffmpegBin, inputPath);
-    const targetDur =
+    const sourceDur =
       maxDurationSec > 0
         ? Math.min(media.durationSec, maxDurationSec)
         : media.durationSec;
+    const targetDur = Math.max(3, sourceDur / videoSpeedFactor);
 
     // 1. Extract low-bitrate audio MP3 + 6 evenly spaced keyframes for Gemini analysis
     let audioBuf: Buffer | null = null;
@@ -704,7 +730,7 @@ export async function POST(req: NextRequest) {
       detectChineseBandsWithAppleVision({
         ffmpegBin,
         inputPath,
-        targetDur,
+        targetDur: sourceDur,
         id,
         tempFiles,
       }),
@@ -855,7 +881,9 @@ export async function POST(req: NextRequest) {
       width: 720,
       height: 1280,
       subtitles: timedSubs,
-      subtitleCenterYPct,
+      subtitleCenterYPct: reviewFrame ? 86 : subtitleCenterYPct,
+      topHookTitle: reviewFrame ? plan.hookTitle : undefined,
+      totalDurationSec: targetDur,
     });
     const tmpAss = path.join(os.tmpdir(), `mkt-loc-sub-${id}.ass`);
     tempFiles.push(tmpAss);
@@ -889,7 +917,7 @@ export async function POST(req: NextRequest) {
         Math.min(1280 - by, Math.round((1280 * (yBot - yTop)) / 100)),
       );
       const sT = Math.max(0, band.startSec ?? 0).toFixed(2);
-      const eT = Math.min(targetDur, band.endSec ?? targetDur).toFixed(2);
+      const eT = Math.min(sourceDur, band.endSec ?? sourceDur).toFixed(2);
       const enableExpr = `between(t,${sT},${eT})`;
 
       const baseTag = `vb${idx}`;
@@ -905,15 +933,59 @@ export async function POST(req: NextRequest) {
       currentVideoLabel = `[${nextTag}]`;
     });
 
-    // Escape path for libass filter
+    // Apply visual differentiation AFTER Chinese text is cleanly blurred!
+    const remixChain: string[] = [];
+    if (zoomSpeed) {
+      remixChain.push(`setpts=PTS/${videoSpeedFactor.toFixed(3)}`);
+      remixChain.push(`scale=778:1382,crop=720:1280:(iw-720)/2:(ih-1280)/2`);
+    }
+    if (colorGrade) {
+      remixChain.push(
+        `eq=contrast=1.06:brightness=0.02:saturation=1.18,unsharp=5:5:0.45:5:5:0.0`
+      );
+    }
+    if (mirror) {
+      remixChain.push(`hflip`);
+    }
+    if (remixChain.length > 0) {
+      filterParts.push(`${currentVideoLabel}${remixChain.join(",")}[vremixed]`);
+      currentVideoLabel = "[vremixed]";
+    }
+
+    // Optional Review Frame: blurred ambient background + crisp framed inner video leaving clean top Hook space
+    if (reviewFrame) {
+      filterParts.push(
+        `${currentVideoLabel}split[vfbg_src][vffg_src]`,
+        `[vfbg_src]gblur=sigma=32,eq=brightness=-0.16:saturation=1.15[vfbg]`,
+        `[vffg_src]scale=648:1024:force_original_aspect_ratio=increase,crop=648:1024,pad=656:1032:4:4:color=0xFFFFFF@0.22[vffg]`,
+        `[vfbg][vffg]overlay=(W-w)/2:168[vframed]`
+      );
+      currentVideoLabel = "[vframed]";
+    }
+
+    // Determine FFmpeg input indices dynamically: 0=video, 1=voice, optional bgm, optional logo
+    let nextInputIdx = 2;
+    const bgmInputIdx = bgmPath ? nextInputIdx++ : -1;
+    const logoInputIdx = activeLogoPath ? nextInputIdx++ : -1;
+
+    // Optional channel brand logo badge at top-right
+    if (activeLogoPath && logoInputIdx >= 0) {
+      filterParts.push(
+        `[${logoInputIdx}:v]scale=84:84,format=rgba,colorchannelmixer=aa=0.92[vlogo]`,
+        `${currentVideoLabel}[vlogo]overlay=W-w-20:24[vbranded]`
+      );
+      currentVideoLabel = "[vbranded]";
+    }
+
+    // Escape path for libass filter — ALWAYS burned LAST so Vietnamese text is never flipped/cropped!
     const escapedAssPath = tmpAss.replace(/\\/g, "/").replace(/:/g, "\\:");
     filterParts.push(`${currentVideoLabel}ass='${escapedAssPath}'[vfinal]`);
 
-    if (bgmPath) {
+    if (bgmPath && bgmInputIdx >= 0) {
       const fadeOutStart = Math.max(0.5, targetDur - 1.5).toFixed(2);
       filterParts.push(`[1:a]${audioFilter}[avoice]`);
       filterParts.push(
-        `[2:a]atrim=0:${targetDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.14,afade=t=in:st=0:d=0.6,afade=t=out:st=${fadeOutStart}:d=1.4[abgm]`
+        `[${bgmInputIdx}:a]atrim=0:${targetDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.14,afade=t=in:st=0:d=0.6,afade=t=out:st=${fadeOutStart}:d=1.4[abgm]`
       );
       filterParts.push(
         `[avoice][abgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[afinal]`
@@ -931,6 +1003,7 @@ export async function POST(req: NextRequest) {
       "-i",
       tmpVoiceWav,
       ...(bgmPath ? ["-stream_loop", "-1", "-i", bgmPath] : []),
+      ...(activeLogoPath ? ["-i", activeLogoPath] : []),
     ];
 
     await execFileAsync(
