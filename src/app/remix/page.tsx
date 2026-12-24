@@ -45,13 +45,8 @@ function RemixStudioInner() {
   const [locReviewFrame, setLocReviewFrame] = useState<boolean>(true);
   const [locBrandLogo, setLocBrandLogo] = useState<boolean>(true);
   const [locSmartRecut, setLocSmartRecut] = useState<boolean>(true);
-  const [aiClipFile, setAiClipFile] = useState<File | null>(null);
-  const [aiClipUrl, setAiClipUrl] = useState<string>("");
-  const [generatingAiClip, setGeneratingAiClip] = useState(false);
+  const [locAutoAiClip, setLocAutoAiClip] = useState<boolean>(true);
   const [extractedFrames, setExtractedFrames] = useState<string[]>([]);
-  const [libraryVideos, setLibraryVideos] = useState<
-    Array<{ id: string; title: string; videoUrl: string }>
-  >([]);
   const [localizeCustomScript, setLocalizeCustomScript] = useState("");
   const [localizeResultMeta, setLocalizeResultMeta] = useState<{
     title: string;
@@ -127,25 +122,6 @@ function RemixStudioInner() {
         })
         .catch(() => {});
     }
-    fetch("/api/content")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        const list = Array.isArray(d?.contents) ? d.contents : [];
-        setLibraryVideos(
-          list
-            .filter(
-              (c: { mediaType?: string; videoUrl?: string | null }) =>
-                c.mediaType === "video" && c.videoUrl
-            )
-            .slice(0, 20)
-            .map((c: { id: string; title: string; videoUrl: string }) => ({
-              id: c.id,
-              title: c.title,
-              videoUrl: c.videoUrl,
-            }))
-        );
-      })
-      .catch(() => {});
   }, []);
 
   function getVideoWorkerBase(): string {
@@ -355,121 +331,93 @@ function RemixStudioInner() {
     }
   }
 
-  async function handleGenerateAiClipFromSource() {
-    if (!localizeFile) {
-      setStatusMsg({
-        type: "error",
-        text: "Hãy chọn 1 file video Trung Quốc trước để trích ảnh sản phẩm nhé!",
-      });
-      return;
-    }
-
-    setGeneratingAiClip(true);
+  async function createAiClipFromSource(
+    sourceFile: File,
+    workerBase: string
+  ): Promise<File> {
     setExtractedFrames([]);
     setStatusMsg({
       type: "info",
       text: "Bước 1/3: Đang tự trích 3 ảnh sản phẩm sạch từ video gốc & viết prompt Veo 3...",
     });
 
-    try {
-      const workerBase = getVideoWorkerBase();
-      const fd = new FormData();
-      fd.append("file", localizeFile);
-      const extRes = await fetch(`${workerBase}/api/video/extract-frames`, {
-        method: "POST",
-        body: fd,
-      });
-      const extData = await extRes.json().catch(() => ({}));
-      if (!extRes.ok || !Array.isArray(extData.frames) || extData.frames.length === 0) {
-        throw new Error(extData.error || "Không trích được ảnh sản phẩm từ video gốc.");
-      }
-
-      setExtractedFrames(extData.frames);
-      setStatusMsg({
-        type: "info",
-        text: `Bước 2/3: Đã trích 3 ảnh "${extData.productTitle}". Đang gửi sang Google Vids (Veo 3) tạo clip AI 8s (~1–2 phút)...`,
-      });
-
-      const subRes = await fetch(`${workerBase}/api/vids/bridge`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "submit",
-          prompt: extData.prompt,
-          images: extData.frames,
-          durationSec: 8,
-        }),
-      });
-      const subData = await subRes.json().catch(() => ({}));
-      if (!subRes.ok || !subData.job?.id) {
-        const rawErr = String(subData.error || "");
-        const friendly =
-          rawErr === "WORKER_NOT_READY"
-            ? "Chrome chưa kết nối Google Vids Bridge! Hãy mở 1 tab docs.google.com/videos trên Chrome (có cài Extension Google Vids Bridge), đợi 3 giây rồi bấm lại nút này nhé."
-            : rawErr ||
-              "Google Vids Bridge chưa sẵn sàng! Hãy kiểm tra tab Google Vids trên Chrome.";
-        throw new Error(friendly);
-      }
-
-      const jobId = subData.job.id as string;
-      let done = false;
-      for (let attempt = 0; attempt < 90; attempt++) {
-        await new Promise((r) => setTimeout(r, 3000));
-        const stRes = await fetch(`${workerBase}/api/vids/bridge`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "status" }),
-        });
-        const stData = await stRes.json().catch(() => ({}));
-        const job = (stData.jobs || []).find((j: { id: string }) => j.id === jobId);
-        if (job?.status === "completed") {
-          done = true;
-          break;
-        }
-        if (job?.status === "failed") {
-          throw new Error(job.error || "Google Vids tạo video AI thất bại.");
-        }
-      }
-      if (!done) {
-        throw new Error("Google Vids xử lý quá thời gian chờ. Hãy kiểm tra tab Google Vids trên Chrome.");
-      }
-
-      setStatusMsg({
-        type: "info",
-        text: "Bước 3/3: Google Vids đã dựng xong! Đang tải clip AI 8s và gắn sẵn vào ô ghép xen kẽ...",
-      });
-
-      const dlRes = await fetch(`${workerBase}/api/vids/bridge`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "download",
-          jobId,
-          cropBottom: 16,
-          enableVoice: false,
-        }),
-      });
-      if (!dlRes.ok) {
-        throw new Error("Không tải được file MP4 từ Google Vids Bridge.");
-      }
-      const aiBlob = await dlRes.blob();
-      const aiFile = new File([aiBlob], `ai-vids-${Date.now()}.mp4`, {
-        type: "video/mp4",
-      });
-      setAiClipFile(aiFile);
-      setAiClipUrl("");
-
-      const okMsg = `Đã tạo xong Clip AI 8s cho "${extData.productTitle}" và gắn sẵn vào ô Ghép xen kẽ! Bây giờ bấm "1-Click Việt hóa" để ghép xen kẽ ngay nhé!`;
-      setStatusMsg({ type: "success", text: okMsg });
-      showToast({ type: "success", text: okMsg, durationMs: 7000 });
-    } catch (err) {
-      const errMsg =
-        err instanceof Error ? err.message : "Lỗi tạo Video AI từ video gốc.";
-      setStatusMsg({ type: "error", text: errMsg });
-      showToast({ type: "error", text: errMsg, durationMs: 8000 });
-    } finally {
-      setGeneratingAiClip(false);
+    const extFd = new FormData();
+    extFd.append("file", sourceFile);
+    const extRes = await fetch(`${workerBase}/api/video/extract-frames`, {
+      method: "POST",
+      body: extFd,
+    });
+    const extData = await extRes.json().catch(() => ({}));
+    if (!extRes.ok || !Array.isArray(extData.frames) || extData.frames.length === 0) {
+      throw new Error(extData.error || "Không trích được 3 ảnh sản phẩm từ video gốc.");
     }
+
+    setExtractedFrames(extData.frames);
+    setStatusMsg({
+      type: "info",
+      text: `Bước 2/3: Đã trích 3 ảnh sản phẩm. Đang gọi Google Vids (Veo 3) tự tạo Clip AI 8s (~1–2 phút)...`,
+    });
+
+    const subRes = await fetch(`${workerBase}/api/vids/bridge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "submit",
+        prompt: extData.prompt,
+        images: extData.frames,
+        durationSec: 8,
+      }),
+    });
+    const subData = await subRes.json().catch(() => ({}));
+    if (!subRes.ok || !subData.job?.id) {
+      const rawErr = String(subData.error || "");
+      const friendly =
+        rawErr === "WORKER_NOT_READY"
+          ? "Chrome chưa mở tab Google Vids! Hãy mở 1 tab docs.google.com/videos trên Chrome (có cài Extension Bridge) rồi bấm chạy lại — hoặc bỏ tích mục Tự tạo Clip AI để chạy nhanh không cần AI."
+          : rawErr || "Google Vids Bridge chưa sẵn sàng.";
+      throw new Error(friendly);
+    }
+
+    const jobId = subData.job.id as string;
+    let done = false;
+    for (let attempt = 0; attempt < 90; attempt++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const stRes = await fetch(`${workerBase}/api/vids/bridge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "status" }),
+      });
+      const stData = await stRes.json().catch(() => ({}));
+      const job = (stData.jobs || []).find((j: { id: string }) => j.id === jobId);
+      if (job?.status === "completed") {
+        done = true;
+        break;
+      }
+      if (job?.status === "failed") {
+        throw new Error(job.error || "Google Vids tạo video AI thất bại.");
+      }
+    }
+    if (!done) {
+      throw new Error("Google Vids xử lý quá thời gian chờ. Hãy kiểm tra tab Google Vids trên Chrome.");
+    }
+
+    const dlRes = await fetch(`${workerBase}/api/vids/bridge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "download",
+        jobId,
+        cropBottom: 16,
+        enableVoice: false,
+      }),
+    });
+    if (!dlRes.ok) {
+      throw new Error("Không tải được file MP4 AI từ Google Vids Bridge.");
+    }
+    const aiBlob = await dlRes.blob();
+    return new File([aiBlob], `ai-vids-${Date.now()}.mp4`, {
+      type: "video/mp4",
+    });
   }
 
   async function handleLocalizeOneClick() {
@@ -485,12 +433,23 @@ function RemixStudioInner() {
     setOutputVideoUrl(null);
     setSavedContentId(null);
     setLocalizeResultMeta(null);
-    setStatusMsg({
-      type: "info",
-      text: "Gemini đang nghe tiếng Trung & soi khung hình tìm chữ Trung → dịch tiếng Việt → làm mờ chữ Trung → đè phụ đề & lồng giọng tiếng Việt (~20–35s)...",
-    });
 
     try {
+      const workerBase = getVideoWorkerBase();
+
+      // Automatically extract 3 product frames & generate 8s AI clip via Google Vids when enabled!
+      let generatedAiFile: File | null = null;
+      if (locAutoAiClip) {
+        generatedAiFile = await createAiClipFromSource(localizeFile, workerBase);
+      }
+
+      setStatusMsg({
+        type: "info",
+        text: generatedAiFile
+          ? "Bước 3/3: Đã xong Clip AI 8s! Đang ghép xen kẽ Clip AI + Video gốc, che chữ Trung, đè phụ đề & lồng giọng tiếng Việt..."
+          : "Gemini đang nghe tiếng Trung & soi khung hình tìm chữ Trung → dịch tiếng Việt → làm mờ chữ Trung → đè phụ đề & lồng giọng tiếng Việt (~20–35s)...",
+      });
+
       const fd = new FormData();
       fd.append("file", localizeFile);
       fd.append("voiceProvider", localizeVoice);
@@ -501,10 +460,8 @@ function RemixStudioInner() {
       fd.append("reviewFrame", String(locReviewFrame));
       fd.append("brandLogo", String(locBrandLogo));
       fd.append("smartRecut", String(locSmartRecut));
-      if (aiClipFile) {
-        fd.append("aiClip", aiClipFile);
-      } else if (aiClipUrl) {
-        fd.append("aiClipUrl", aiClipUrl);
+      if (generatedAiFile) {
+        fd.append("aiClip", generatedAiFile);
       }
       if (localizeMaxDur > 0)
         fd.append("maxDurationSec", String(localizeMaxDur));
@@ -512,7 +469,7 @@ function RemixStudioInner() {
         fd.append("customNarration", localizeCustomScript.trim());
       }
 
-      const res = await fetch(`${getVideoWorkerBase()}/api/video/localize`, {
+      const res = await fetch(`${workerBase}/api/video/localize`, {
         method: "POST",
         body: fd,
       });
@@ -579,17 +536,22 @@ function RemixStudioInner() {
         setSavedContentId(saveData.content.id);
       }
 
+      const doneText = saveRes.ok
+        ? `Hoàn tất & đã lưu vào Kho Video (${duration}s)! Đã ${generatedAiFile ? "ghép xen kẽ Clip AI 8s + " : ""}tắt tiếng Trung, che mờ ${blurBands} vùng chữ Trung, đè phụ đề & ghép giọng (${voiceStatus.replace("merged-", "")}).`
+        : `Đã tạo xong video nhưng chưa lưu được vào Kho (${saveData.error || `HTTP ${saveRes.status}`}). Bạn vẫn có thể tải MP4 về máy!`;
       setStatusMsg({
         type: saveRes.ok ? "success" : "error",
-        text: saveRes.ok
-          ? `Hoàn tất & đã lưu vào Kho Video (${duration}s)! Đã tắt tiếng Trung, che mờ ${blurBands} vùng chữ Trung, đè phụ đề & ghép giọng (${voiceStatus.replace("merged-", "")}).`
-          : `Đã tạo xong video nhưng chưa lưu được vào Kho (${saveData.error || `HTTP ${saveRes.status}`}). Bạn vẫn có thể tải MP4 về máy!`,
+        text: doneText,
+      });
+      showToast({
+        type: saveRes.ok ? "success" : "error",
+        text: doneText,
+        durationMs: 7000,
       });
     } catch (err) {
-      setStatusMsg({
-        type: "error",
-        text: err instanceof Error ? err.message : "Lỗi Việt hóa video.",
-      });
+      const errText = err instanceof Error ? err.message : "Lỗi Việt hóa video.";
+      setStatusMsg({ type: "error", text: errText });
+      showToast({ type: "error", text: errText, durationMs: 8000 });
     } finally {
       setRendering(false);
     }
@@ -821,6 +783,11 @@ function RemixStudioInner() {
                 <div className="flex flex-wrap gap-2">
                   {[
                     {
+                      checked: locAutoAiClip,
+                      set: setLocAutoAiClip,
+                      label: "✨ Tự tạo & ghép xen kẽ Clip AI 8s từ 3 ảnh video gốc (Google Vids)",
+                    },
+                    {
                       checked: locSmartRecut,
                       set: setLocSmartRecut,
                       label: "Cắt dựng lại (Đảo cảnh Hook + Zoom cận/toàn)",
@@ -870,47 +837,11 @@ function RemixStudioInner() {
                     </label>
                   ))}
                 </div>
-              </div>
-
-              {/* Optional AI Video Clip Interleaving (Hybrid AI + Original!) */}
-              <div className="rounded-xl bg-gradient-to-r from-fuchsia-500/10 to-pink-500/10 border border-fuchsia-400/30 p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-fuchsia-200">
-                    ✨ Ghép xen kẽ Video AI (Tùy chọn — 3 giây đầu Hook AI + đan xen cảnh thật)
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!localizeFile || generatingAiClip || rendering}
-                      onClick={() => void handleGenerateAiClipFromSource()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border border-fuchsia-400/45 text-fuchsia-100 text-[11px] font-semibold disabled:opacity-45"
-                    >
-                      {generatingAiClip ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3 h-3" />
-                      )}
-                      {generatingAiClip
-                        ? "Đang tạo Clip AI (Google Vids)..."
-                        : "⚡ Tạo Clip AI từ chính video gốc"}
-                    </button>
-                    {(aiClipFile || aiClipUrl) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAiClipFile(null);
-                          setAiClipUrl("");
-                        }}
-                        className="text-[11px] text-rose-300 hover:text-rose-200 underline"
-                      >
-                        Bỏ chọn
-                      </button>
-                    )}
-                  </div>
-                </div>
                 {extractedFrames.length > 0 && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <span className="text-[10px] text-zinc-400">3 ảnh SP trích từ video gốc:</span>
+                  <div className="flex items-center gap-2 pt-1.5 border-t border-white/10">
+                    <span className="text-[11px] text-fuchsia-200">
+                      3 ảnh SP tự trích cho Google Vids AI:
+                    </span>
                     {extractedFrames.map((src, i) => (
                       <img
                         key={i}
@@ -919,50 +850,8 @@ function RemixStudioInner() {
                         className="w-10 h-14 object-cover rounded-md border border-fuchsia-400/40"
                       />
                     ))}
-                    {aiClipFile && (
-                      <span className="text-[11px] text-emerald-300 font-medium">
-                        ✓ Đã sẵn sàng: {aiClipFile.name}
-                      </span>
-                    )}
                   </div>
                 )}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] text-zinc-400 mb-1">
-                      Chọn Video AI đã có trong Kho Vipee
-                    </label>
-                    <select
-                      value={aiClipUrl}
-                      onChange={(e) => {
-                        setAiClipUrl(e.target.value);
-                        if (e.target.value) setAiClipFile(null);
-                      }}
-                      className="w-full rounded-xl bg-zinc-950 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-400"
-                    >
-                      <option value="">— Không ghép thêm Video AI —</option>
-                      {libraryVideos.map((v) => (
-                        <option key={v.id} value={v.videoUrl}>
-                          🎬 {v.title.slice(0, 50)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-zinc-400 mb-1">
-                      Hoặc tải file Video AI (.mp4) từ máy tính
-                    </label>
-                    <input
-                      type="file"
-                      accept="video/*"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0] || null;
-                        setAiClipFile(f);
-                        if (f) setAiClipUrl("");
-                      }}
-                      className="w-full rounded-xl bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-zinc-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-fuchsia-500/20 file:text-fuchsia-200 file:text-[11px]"
-                    />
-                  </div>
-                </div>
               </div>
 
               {/* Optional editable narration (auto-filled after first run if user wants to tweak & re-export) */}
