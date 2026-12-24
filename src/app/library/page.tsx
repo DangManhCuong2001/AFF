@@ -14,6 +14,7 @@ import {
   Film,
   Layers,
   Link2,
+  Loader2,
   Package,
   Plus,
   RefreshCw,
@@ -36,6 +37,7 @@ import type {
   VideoAffiliateLink,
 } from "@/types/domain";
 import { VideoStudioModal } from "@/components/video/VideoStudioModal";
+import { showToast } from "@/components/ToastHost";
 
 const PLATFORM_META: {
   id: PlatformId;
@@ -133,10 +135,12 @@ function ContentLibraryInner() {
   const [newLinkLabel, setNewLinkLabel] = useState("");
   const [newLinkUrl, setNewLinkUrl] = useState("");
   const [savingLinkId, setSavingLinkId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+
+  const setFeedback = (
+    msg: { type: "success" | "error" | "info"; text: string } | null
+  ) => {
+    if (msg?.text) showToast(msg);
+  };
 
   async function handleTogglePublishedPlatform(
     item: ContentItem,
@@ -445,7 +449,21 @@ function ContentLibraryInner() {
 
   async function handlePublish(id: string, targetPlatform?: PlatformId) {
     setPublishingId(`${id}:${targetPlatform || "default"}`);
-    setFeedback(null);
+    const pLabel =
+      targetPlatform === "tiktok"
+        ? "TikTok"
+        : targetPlatform === "facebook"
+          ? "Facebook Reels"
+          : targetPlatform === "threads"
+            ? "Threads"
+            : targetPlatform === "shopee"
+              ? "Shopee"
+              : "kênh đã chọn";
+    showToast({
+      type: "info",
+      text: `Đang đăng lên ${pLabel}... Vui lòng đợi vài giây!`,
+      durationMs: 3500,
+    });
     try {
       const res = await fetch(`/api/content/${id}/publish`, {
         method: "POST",
@@ -455,13 +473,25 @@ function ContentLibraryInner() {
           ...(targetPlatform ? { targetPlatform } : {}),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       const ok = Boolean(res.ok && data.result?.ok !== false && !data.error);
-      setFeedback({
+      showToast({
         type: ok ? "success" : "error",
-        text: data.result?.log || data.error || "Đã xử lý đăng bài.",
+        text:
+          data.result?.log ||
+          data.error ||
+          (ok ? `Đã đăng lên ${pLabel} thành công!` : `Đăng lên ${pLabel} thất bại.`),
+        durationMs: 7000,
       });
       await loadAll();
+    } catch (err) {
+      showToast({
+        type: "error",
+        text:
+          err instanceof Error
+            ? `Lỗi đăng lên ${pLabel}: ${err.message}`
+            : `Lỗi kết nối khi đăng lên ${pLabel}.`,
+      });
     } finally {
       setPublishingId(null);
     }
@@ -715,23 +745,6 @@ function ContentLibraryInner() {
         </div>
       </div>
 
-      {feedback && (
-        <div
-          className={`rounded-xl px-4 py-3 text-xs border flex items-center gap-2 ${
-            feedback.type === "success"
-              ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-200"
-              : "bg-rose-500/15 border-rose-500/35 text-rose-200"
-          }`}
-        >
-          {feedback.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <X className="w-4 h-4 text-rose-400 shrink-0" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      )}
-
       {/* Content Feed / Grid */}
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-pulse">
@@ -918,13 +931,17 @@ function ContentLibraryInner() {
                                   : "bg-black/35 border-white/10 text-zinc-500 hover:text-zinc-300 hover:border-white/25"
                               }`}
                             >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  rec
-                                    ? "bg-emerald-400 shadow-[0_0_6px_#34d399]"
-                                    : "bg-zinc-600"
-                                }`}
-                              />
+                              {toggling ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-pink-300" />
+                              ) : (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    rec
+                                      ? "bg-emerald-400 shadow-[0_0_6px_#34d399]"
+                                      : "bg-zinc-600"
+                                  }`}
+                                />
+                              )}
                               <span>{pm.label}</span>
                               {rec && (
                                 <span className="text-[10px] text-emerald-300/80">
@@ -1119,9 +1136,12 @@ function ContentLibraryInner() {
                                 type="button"
                                 disabled={!newLinkUrl.trim() || savingLinkId === item.id}
                                 onClick={() => void handleAddAffiliateLink(item)}
-                                className="px-3 py-1.5 rounded-lg btn-pink-glow text-white text-[11px] font-semibold disabled:opacity-50"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-pink-glow text-white text-[11px] font-semibold disabled:opacity-50"
                               >
-                                Lưu
+                                {savingLinkId === item.id && (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                )}
+                                {savingLinkId === item.id ? "Đang lưu..." : "Lưu"}
                               </button>
                             </div>
                           </div>
@@ -1199,13 +1219,15 @@ function ContentLibraryInner() {
                                   : "bg-white/[0.04] hover:bg-pink-500/20 border-white/10 hover:border-pink-500/40 text-zinc-200"
                               }`}
                             >
-                              {published ? (
+                              {isPub ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-pink-300" />
+                              ) : published ? (
                                 <CheckCircle2 className="w-3 h-3" />
                               ) : (
                                 <Send className="w-3 h-3 text-pink-400" />
                               )}
                               {isPub
-                                ? "..."
+                                ? "Đang đăng..."
                                 : pm.id === "facebook"
                                   ? "FB Reels"
                                   : pm.label}

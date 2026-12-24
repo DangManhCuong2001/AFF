@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ToastHost } from "@/components/ToastHost";
 import {
   FolderKanban,
   LayoutDashboard,
@@ -353,6 +354,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </main>
+      <ToastHost />
     </div>
   );
 }
