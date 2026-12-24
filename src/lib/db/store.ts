@@ -485,6 +485,12 @@ export const store = {
       const { data, error } = await sb
         .from("content_items")
         .update({
+          ...(patch.productId !== undefined
+            ? { product_id: patch.productId }
+            : {}),
+          ...(patch.thumbnailUrl !== undefined
+            ? { thumbnail_url: patch.thumbnailUrl }
+            : {}),
           ...(patch.title !== undefined ? { title: patch.title } : {}),
           ...(patch.body !== undefined ? { body: patch.body } : {}),
           ...(patch.videoUrl !== undefined

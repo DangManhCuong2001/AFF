@@ -124,10 +124,46 @@ function ContentLibraryInner() {
 
   const [busy, setBusy] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [linkingProductId, setLinkingProductId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  async function handleLinkProduct(item: ContentItem, nextProductId: string) {
+    setLinkingProductId(item.id);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/content/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: nextProductId || null }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Không thể gắn sản phẩm");
+      }
+      setContents((prev) =>
+        prev.map((c) => (c.id === item.id ? data.content : c))
+      );
+      const linkedName = nextProductId
+        ? productMap.get(nextProductId)?.name || "sản phẩm"
+        : null;
+      setFeedback({
+        type: "success",
+        text: linkedName
+          ? `Đã gắn "${linkedName}" vào nội dung!`
+          : "Đã bỏ gắn sản phẩm khỏi nội dung.",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Lỗi gắn sản phẩm",
+      });
+    } finally {
+      setLinkingProductId(null);
+    }
+  }
 
   async function loadAll() {
     try {
@@ -641,16 +677,41 @@ function ContentLibraryInner() {
                   {/* Top Badges */}
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {prod && (
-                        <Link
-                          href={`/products/${prod.id}`}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-pink-500/15 text-pink-200 border border-pink-500/30 hover:bg-pink-500/25"
+                      <div className="inline-flex items-center gap-1 rounded-full bg-pink-500/15 border border-pink-500/30 pl-2.5 pr-1.5 py-0.5 text-[11px] font-medium text-pink-200">
+                        <Package className="w-3 h-3 shrink-0 text-pink-300" />
+                        <select
+                          value={item.productId || ""}
+                          disabled={linkingProductId === item.id}
+                          onChange={(e) =>
+                            void handleLinkProduct(item, e.target.value)
+                          }
+                          title="Chọn hoặc đổi sản phẩm gắn với video/bài viết này"
+                          className="bg-transparent text-pink-100 text-[11px] font-medium focus:outline-none max-w-[180px] truncate cursor-pointer disabled:opacity-50"
                         >
-                          <Package className="w-3 h-3" />
-                          {prod.name.slice(0, 28)}
-                          {prod.name.length > 28 ? "..." : ""}
-                        </Link>
-                      )}
+                          <option value="" className="bg-zinc-900 text-zinc-300">
+                            — Chưa gắn sản phẩm —
+                          </option>
+                          {products.map((p) => (
+                            <option
+                              key={p.id}
+                              value={p.id}
+                              className="bg-zinc-900 text-zinc-100"
+                            >
+                              {p.name.slice(0, 42)}
+                              {p.name.length > 42 ? "..." : ""}
+                            </option>
+                          ))}
+                        </select>
+                        {prod && (
+                          <Link
+                            href={`/products/${prod.id}`}
+                            title="Mở trang chi tiết sản phẩm"
+                            className="ml-0.5 text-pink-300 hover:text-white px-0.5"
+                          >
+                            ↗
+                          </Link>
+                        )}
+                      </div>
                       {item.mediaType !== "video" && (
                         <span
                           className={`text-[11px] font-semibold uppercase px-2 py-0.5 rounded border ${pMeta?.badge}`}
