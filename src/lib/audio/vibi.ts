@@ -53,17 +53,43 @@ function requestBody(text: string, upstream: VibiUpstreamProvider) {
   }
 }
 
-/** Generate one narration segment through Vibi without exposing its API key. */
-export async function generateVibiTTS(text: string, options?: VibiTTSOptions): Promise<Buffer> {
-  const apiKey = process.env.VIBI_API_KEY?.trim()
-  const upstream = options?.upstreamProvider ?? configuredUpstream()
-  const voiceId = upstream === 'capcut'
-    ? process.env.VIBI_CAPCUT_VOICE_ID?.trim() || (configuredUpstream() === 'capcut' ? process.env.VIBI_DEFAULT_VOICE_ID?.trim() : '')
-    : process.env.VIBI_DEFAULT_VOICE_ID?.trim()
-  if (!apiKey) throw new Error('Chưa cấu hình VIBI_API_KEY')
-  if (!voiceId) {
-    throw new Error(upstream === 'capcut' ? 'Chưa cấu hình VIBI_CAPCUT_VOICE_ID' : 'Chưa cấu hình VIBI_DEFAULT_VOICE_ID')
+function splitTextByLimit(text: string, maxChars: number): string[] {
+  const cleaned = text.replace(/\s+/g, ' ').trim()
+  if (cleaned.length <= maxChars) return [cleaned]
+  const chunks: string[] = []
+  let remaining = cleaned
+  while (remaining.length > 0) {
+    if (remaining.length <= maxChars) {
+      chunks.push(remaining)
+      break
+    }
+    const slice = remaining.slice(0, maxChars)
+    let cut = Math.max(
+      slice.lastIndexOf('.'),
+      slice.lastIndexOf('!'),
+      slice.lastIndexOf('?'),
+      slice.lastIndexOf('…')
+    )
+    if (cut < Math.floor(maxChars * 0.45)) {
+      cut = Math.max(slice.lastIndexOf(','), slice.lastIndexOf(';'))
+    }
+    if (cut < Math.floor(maxChars * 0.3)) {
+      cut = slice.lastIndexOf(' ')
+    }
+    if (cut < 30) cut = maxChars
+    chunks.push(remaining.slice(0, cut + 1).trim())
+    remaining = remaining.slice(cut + 1).trim()
   }
+  return chunks.filter(Boolean)
+}
+
+async function generateSingleVibiTTS(
+  text: string,
+  upstream: VibiUpstreamProvider,
+  voiceId: string,
+  apiKey: string,
+  options?: VibiTTSOptions
+): Promise<Buffer> {
   const endpoint = `${VIBI_API_BASE_URL}/v1/text-to-speech/${encodeURIComponent(voiceId)}`
   const createdResponse = await fetch(endpoint, {
     method: 'POST',
@@ -99,6 +125,31 @@ export async function generateVibiTTS(text: string, options?: VibiTTSOptions): P
   const audio = Buffer.from(await audioResponse.arrayBuffer())
   if (audio.length <= 500) throw new Error('Audio Vibi trả về không hợp lệ')
   return audio
+}
+
+/** Generate narration through Vibi, automatically chunking long CapCut scripts so TTS never truncates. */
+export async function generateVibiTTS(text: string, options?: VibiTTSOptions): Promise<Buffer> {
+  const apiKey = process.env.VIBI_API_KEY?.trim()
+  const upstream = options?.upstreamProvider ?? configuredUpstream()
+  const voiceId = upstream === 'capcut'
+    ? process.env.VIBI_CAPCUT_VOICE_ID?.trim() || (configuredUpstream() === 'capcut' ? process.env.VIBI_DEFAULT_VOICE_ID?.trim() : '')
+    : process.env.VIBI_DEFAULT_VOICE_ID?.trim()
+  if (!apiKey) throw new Error('Chưa cấu hình VIBI_API_KEY')
+  if (!voiceId) {
+    throw new Error(upstream === 'capcut' ? 'Chưa cấu hình VIBI_CAPCUT_VOICE_ID' : 'Chưa cấu hình VIBI_DEFAULT_VOICE_ID')
+  }
+
+  const maxChunkChars = upstream === 'capcut' ? 420 : 1200
+  const chunks = splitTextByLimit(text, maxChunkChars)
+  if (chunks.length === 1) {
+    return generateSingleVibiTTS(chunks[0], upstream, voiceId, apiKey, options)
+  }
+
+  // Generate chunks in parallel (typically 2-3 chunks for a 45-60s video) and concatenate cleanly
+  const buffers = await Promise.all(
+    chunks.map((chunk) => generateSingleVibiTTS(chunk, upstream, voiceId, apiKey, options))
+  )
+  return Buffer.concat(buffers)
 }
 
 /**

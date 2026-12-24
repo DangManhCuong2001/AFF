@@ -222,8 +222,9 @@ async function analyzeChineseVideoWithGemini(params: {
   fileNameHint: string;
 }): Promise<LocalizationPlan> {
   const { audioBuf, frameBuffers, durationSec, fileNameHint } = params;
-  const minWords = Math.round(Math.min(durationSec, 45) * 3.2);
-  const maxWords = Math.round(Math.min(durationSec, 45) * 4.3);
+  const minWords = Math.round(durationSec * 4.0);
+  const targetWords = Math.round(durationSec * 4.4);
+  const maxWords = Math.round(durationSec * 4.9);
 
   const fallback: LocalizationPlan = {
     productSummary: fileNameHint.replace(/\.[^.]+$/, ""),
@@ -263,7 +264,7 @@ Analyze BOTH the Chinese speech in the audio AND any burned-in Chinese text/subt
 {
   "productSummary": "Short Vietnamese description of the product shown",
   "chineseTranscript": "Original Chinese speech you heard (if any)",
-  "vietnameseNarration": "Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese (${minWords}-${maxWords} words so it fits ${durationSec.toFixed(0)}s smoothly from start to finish, ending with a complete CTA sentence). NO Chinese words!",
+  "vietnameseNarration": "Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese. CRITICAL LENGTH REQUIREMENT: Vietnamese TTS reads fast (~4.4 words/second), so for this ${durationSec.toFixed(0)}-second video you MUST write between ${minWords} and ${maxWords} Vietnamese words (aim for ~${targetWords} words) so the narration runs smoothly from 0s all the way to ${durationSec.toFixed(0)}s without stopping early, ending with a complete CTA sentence. NO Chinese words!",
   "hookTitle": "Catchy Vietnamese title <= 65 chars for TikTok/Reels",
   "chineseTextBands": [
     {
@@ -651,10 +652,10 @@ export async function POST(req: NextRequest) {
       visionBands !== null ? visionBands : plan.chineseTextBands;
     const usedExactOcr = visionBands !== null;
 
-    const finalNarration = customNarration || plan.vietnameseNarration;
+    let finalNarration = customNarration || plan.vietnameseNarration;
 
-    // 3. Generate Vietnamese Voiceover
-    const voiceResult = await generateSmartVietnameseVoice(finalNarration, {
+    // 3. Generate Vietnamese Voiceover (with automatic expansion safety-net if AI script ends too early!)
+    let voiceResult = await generateSmartVietnameseVoice(finalNarration, {
       provider: voiceProvider,
       timeoutMs: 90_000,
       fallbackGoogle: true,
@@ -662,8 +663,60 @@ export async function POST(req: NextRequest) {
     const tmpVoice = path.join(os.tmpdir(), `mkt-loc-vo-${id}.mp3`);
     tempFiles.push(tmpVoice);
     await writeFile(tmpVoice, voiceResult.audio);
-    const voiceMedia = await probeMedia(ffmpegBin, tmpVoice);
-    const voiceDur = voiceMedia.durationSec;
+    let voiceMedia = await probeMedia(ffmpegBin, tmpVoice);
+    let voiceDur = voiceMedia.durationSec;
+
+    if (!customNarration && voiceDur > 0 && targetDur >= 15 && voiceDur < targetDur * 0.8) {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (apiKey) {
+        const curWords = finalNarration.trim().split(/\s+/).length;
+        const neededWords = Math.round(curWords * ((targetDur * 0.94) / voiceDur));
+        try {
+          const expRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      {
+                        text: `Viết dài hơn lời thoại review tiếng Việt sau từ ${curWords} từ lên khoảng ${neededWords} từ (để đọc vừa khít video ${Math.round(targetDur)} giây, không bị hụt giọng giữa chừng). Giữ nguyên ý chính và phong cách KOC tự nhiên, thêm chi tiết mô tả công dụng/chất liệu/trải nghiệm thực tế và câu kêu gọi chốt đơn ở cuối. CHỈ trả về đoạn văn tiếng Việt thuần, không tiêu đề, không ngoặc kép, không chữ Trung:\n\n${finalNarration}`,
+                      },
+                    ],
+                  },
+                ],
+                generationConfig: { temperature: 0.5 },
+              }),
+              signal: AbortSignal.timeout(15_000),
+            }
+          );
+          if (expRes.ok) {
+            const expData = await expRes.json();
+            const expanded = String(
+              expData.candidates?.[0]?.content?.parts?.[0]?.text || ""
+            )
+              .replace(/^["'`]+|["'`]+$/g, "")
+              .trim();
+            if (expanded.split(/\s+/).length > curWords + 15) {
+              finalNarration = expanded;
+              voiceResult = await generateSmartVietnameseVoice(finalNarration, {
+                provider: voiceProvider,
+                timeoutMs: 90_000,
+                fallbackGoogle: true,
+              });
+              await writeFile(tmpVoice, voiceResult.audio);
+              voiceMedia = await probeMedia(ffmpegBin, tmpVoice);
+              voiceDur = voiceMedia.durationSec;
+            }
+          }
+        } catch {
+          // keep original voiceover if expansion fails
+        }
+      }
+    }
 
     // 4. Compute EXACT audio tempo & spoken duration FIRST so subtitles match the voice 1:1!
     let audioStartSec = 0.2;
@@ -814,7 +867,7 @@ export async function POST(req: NextRequest) {
         "Cache-Control": "no-store",
         "X-Voice-Status": encodeURIComponent(`merged-${voiceResult.providerUsed}`),
         "X-Localize-Title": encodeURIComponent(plan.hookTitle.slice(0, 120)),
-        "X-Localize-Narration": encodeURIComponent(finalNarration.slice(0, 500)),
+        "X-Localize-Narration": encodeURIComponent(finalNarration.slice(0, 2000)),
         "X-Localize-Blur-Bands": String(activeBands.length),
         "X-Localize-Ocr": usedExactOcr ? "apple-vision" : "gemini-fallback",
         "X-Localize-Duration": String(Math.round(targetDur)),
