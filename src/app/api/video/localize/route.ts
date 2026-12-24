@@ -686,7 +686,7 @@ export async function POST(req: NextRequest) {
       }
 
       const angleCycle: RecutSegment["angle"][] = ["left", "wide", "right", "center"];
-      reordered.slice(0, 10).forEach((seg, idx) => {
+      reordered.slice(0, 7).forEach((seg, idx) => {
         recutSegments.push({
           ...seg,
           angle: angleCycle[idx % angleCycle.length],
@@ -997,11 +997,11 @@ export async function POST(req: NextRequest) {
         `${currentVideoLabel}split=${recutSegments.length}${splitOuts}`
       );
       const angleFilterMap: Record<string, string> = {
-        hook: "scale=850:1512,crop=720:1280:(iw-720)/2:(ih-1280)/2",
-        wide: "scale=764:1358,crop=720:1280:(iw-720)/2:(ih-1280)/2",
-        left: "scale=920:1636,crop=720:1280:48:150",
-        right: "scale=920:1636,crop=720:1280:152:190",
-        center: "scale=890:1582,crop=720:1280:(iw-720)/2:(ih-1280)/2",
+        hook: "scale=850:1512,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
+        wide: "scale=764:1358,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
+        left: "scale=920:1636,crop=720:1280:48:150,setsar=1",
+        right: "scale=920:1636,crop=720:1280:152:190,setsar=1",
+        center: "scale=890:1582,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
       };
       const concatInputs: string[] = [];
       recutSegments.forEach((seg, idx) => {
