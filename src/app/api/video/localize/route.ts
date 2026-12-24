@@ -610,6 +610,7 @@ export async function POST(req: NextRequest) {
     const mirror = form.get("mirror") === "true";
     const reviewFrame = form.get("reviewFrame") === "true";
     const brandLogo = form.get("brandLogo") !== "false";
+    const smartRecut = form.get("smartRecut") === "true";
 
     const logoPathCandidate = path.join(
       process.cwd(),
@@ -618,7 +619,7 @@ export async function POST(req: NextRequest) {
     );
     const activeLogoPath =
       brandLogo && existsSync(logoPathCandidate) ? logoPathCandidate : null;
-    const videoSpeedFactor = zoomSpeed ? 1.05 : 1.0;
+    const videoSpeedFactor = zoomSpeed || smartRecut ? 1.05 : 1.0;
 
     // Resolve optional background music track from public/bgm/
     let bgmPath: string | null = null;
@@ -646,7 +647,63 @@ export async function POST(req: NextRequest) {
       maxDurationSec > 0
         ? Math.min(media.durationSec, maxDurationSec)
         : media.durationSec;
-    const targetDur = Math.max(3, sourceDur / videoSpeedFactor);
+
+    // Build dynamic Re-Cut Edit Decision List (Hook from climax + interleaved jump-cuts + alternating camera angles)
+    type RecutSegment = { start: number; end: number; angle: "hook" | "wide" | "left" | "right" | "center" };
+    const recutSegments: RecutSegment[] = [];
+    if (smartRecut && sourceDur >= 10) {
+      // 1. HOOK (3.0s): pull showcase climax from ~68% of the video to open with maximum impact!
+      const hookStart = Math.max(0, Math.min(sourceDur - 3.2, sourceDur * 0.68));
+      recutSegments.push({
+        start: Number(hookStart.toFixed(2)),
+        end: Number(Math.min(sourceDur, hookStart + 3.0).toFixed(2)),
+        angle: "hook",
+      });
+
+      // 2. Partition full video into 9..11 snappy slices, skip dead edges, then interleave odd/even slices for a fresh timeline!
+      const sliceCount = Math.min(11, Math.max(6, Math.round(sourceDur / 3.8)));
+      const usableSpan = Math.max(4, sourceDur - 1.0);
+      const sliceLen = usableSpan / sliceCount;
+      const rawSlices: { start: number; end: number }[] = [];
+      for (let i = 0; i < sliceCount; i++) {
+        const s = 0.4 + i * sliceLen;
+        const dur = Math.min(sliceLen * 0.86, 3.4); // trim 14% dead transition between shots
+        if (s + dur <= sourceDur) {
+          rawSlices.push({
+            start: Number(s.toFixed(2)),
+            end: Number((s + dur).toFixed(2)),
+          });
+        }
+      }
+      // Interleave order: [1, 3, 0, 5, 2, 7, 4, 9, 6, 8, ...] so timeline is completely reshaped!
+      const reordered: { start: number; end: number }[] = [];
+      const odd = rawSlices.filter((_, idx) => idx % 2 === 1);
+      const even = rawSlices.filter((_, idx) => idx % 2 === 0);
+      const maxLen = Math.max(odd.length, even.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (odd[i]) reordered.push(odd[i]);
+        if (even[i]) reordered.push(even[i]);
+      }
+
+      const angleCycle: RecutSegment["angle"][] = ["left", "wide", "right", "center"];
+      reordered.slice(0, 10).forEach((seg, idx) => {
+        recutSegments.push({
+          ...seg,
+          angle: angleCycle[idx % angleCycle.length],
+        });
+      });
+    }
+
+    const targetDur =
+      recutSegments.length > 0
+        ? Math.max(
+            3,
+            recutSegments.reduce(
+              (sum, s) => sum + (s.end - s.start) / videoSpeedFactor,
+              0
+            )
+          )
+        : Math.max(3, sourceDur / videoSpeedFactor);
 
     // 1. Extract low-bitrate audio MP3 + 6 evenly spaced keyframes for Gemini analysis
     let audioBuf: Buffer | null = null;
@@ -934,8 +991,34 @@ export async function POST(req: NextRequest) {
     });
 
     // Apply visual differentiation AFTER Chinese text is cleanly blurred!
+    if (recutSegments.length > 0) {
+      const splitOuts = recutSegments.map((_, i) => `[vrc_s${i}]`).join("");
+      filterParts.push(
+        `${currentVideoLabel}split=${recutSegments.length}${splitOuts}`
+      );
+      const angleFilterMap: Record<string, string> = {
+        hook: "scale=850:1512,crop=720:1280:(iw-720)/2:(ih-1280)/2",
+        wide: "scale=764:1358,crop=720:1280:(iw-720)/2:(ih-1280)/2",
+        left: "scale=920:1636,crop=720:1280:48:150",
+        right: "scale=920:1636,crop=720:1280:152:190",
+        center: "scale=890:1582,crop=720:1280:(iw-720)/2:(ih-1280)/2",
+      };
+      const concatInputs: string[] = [];
+      recutSegments.forEach((seg, idx) => {
+        const angleFilter = angleFilterMap[seg.angle] || angleFilterMap.wide;
+        filterParts.push(
+          `[vrc_s${idx}]trim=start=${seg.start}:end=${seg.end},setpts=(PTS-STARTPTS)/${videoSpeedFactor.toFixed(3)},${angleFilter}[vrc_c${idx}]`
+        );
+        concatInputs.push(`[vrc_c${idx}]`);
+      });
+      filterParts.push(
+        `${concatInputs.join("")}concat=n=${recutSegments.length}:v=1:a=0[vrecut]`
+      );
+      currentVideoLabel = "[vrecut]";
+    }
+
     const remixChain: string[] = [];
-    if (zoomSpeed) {
+    if (zoomSpeed && recutSegments.length === 0) {
       remixChain.push(`setpts=PTS/${videoSpeedFactor.toFixed(3)}`);
       remixChain.push(`scale=778:1382,crop=720:1280:(iw-720)/2:(ih-1280)/2`);
     }

@@ -41,6 +41,7 @@ function RemixStudioInner() {
   const [locMirror, setLocMirror] = useState<boolean>(false);
   const [locReviewFrame, setLocReviewFrame] = useState<boolean>(false);
   const [locBrandLogo, setLocBrandLogo] = useState<boolean>(true);
+  const [locSmartRecut, setLocSmartRecut] = useState<boolean>(true);
   const [localizeCustomScript, setLocalizeCustomScript] = useState("");
   const [localizeResultMeta, setLocalizeResultMeta] = useState<{
     title: string;
@@ -354,6 +355,7 @@ function RemixStudioInner() {
       fd.append("mirror", String(locMirror));
       fd.append("reviewFrame", String(locReviewFrame));
       fd.append("brandLogo", String(locBrandLogo));
+      fd.append("smartRecut", String(locSmartRecut));
       if (localizeMaxDur > 0) fd.append("maxDurationSec", String(localizeMaxDur));
       if (localizeCustomScript.trim()) {
         fd.append("customNarration", localizeCustomScript.trim());
@@ -661,6 +663,11 @@ function RemixStudioInner() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {[
+                    {
+                      checked: locSmartRecut,
+                      set: setLocSmartRecut,
+                      label: "Cắt dựng lại (Đảo cảnh Hook + Zoom cận/toàn)",
+                    },
                     {
                       checked: locColorGrade,
                       set: setLocColorGrade,
