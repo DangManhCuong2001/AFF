@@ -137,10 +137,15 @@ async function perform(job) {
     const url = new URL(result.url);
     const isAllowedGoogleHost = (host) =>
       host === window.__affVidsProtocol.RESULT_HOST ||
+      host.endsWith('.google.com') ||
       host.endsWith('.googleusercontent.com') ||
-      host.endsWith('.usercontent.google.com') ||
-      host.endsWith('.googleapis.com');
-    if (url.protocol !== 'https:' || !isAllowedGoogleHost(url.hostname) || url.username || url.password || url.port) throw new Error('INVALID_RESULT_URL');
+      host.endsWith('.googlevideo.com') ||
+      host.endsWith('.googleapis.com') ||
+      host.endsWith('.gstatic.com');
+    if (url.protocol !== 'https:' || !isAllowedGoogleHost(url.hostname) || url.username || url.password || url.port) {
+      show(`URL bị từ chối: ${url.hostname}${url.pathname}`);
+      throw new Error('INVALID_RESULT_URL');
+    }
     show('Đã nhận kết quả Google. Đang tải MP4 về máy…');
     const response = await fetch(url.href, {credentials: 'include', signal: AbortSignal.timeout(120_000)});
     if (!response.ok) throw new Error(`DOWNLOAD_HTTP_${response.status}`);
