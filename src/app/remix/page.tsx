@@ -362,7 +362,7 @@ function RemixStudioInner() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "submit",
+        action: "generate",
         prompt: extData.prompt,
         images: extData.frames,
         durationSec: 8,
@@ -385,11 +385,11 @@ function RemixStudioInner() {
       const stRes = await fetch(`${workerBase}/api/vids/bridge`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "status" }),
+        body: JSON.stringify({ action: "poll", jobId }),
       });
       const stData = await stRes.json().catch(() => ({}));
-      const job = (stData.jobs || []).find((j: { id: string }) => j.id === jobId);
-      if (job?.status === "completed") {
+      const job = stData.job;
+      if (job?.status === "complete" || job?.status === "completed") {
         done = true;
         break;
       }
@@ -405,7 +405,7 @@ function RemixStudioInner() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "download",
+        action: "finalize-clip",
         jobId,
         cropBottom: 16,
         enableVoice: false,
