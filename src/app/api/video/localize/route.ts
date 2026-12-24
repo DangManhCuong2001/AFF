@@ -32,10 +32,10 @@ export async function GET() {
       ok: true,
       ffmpeg: Boolean(resolveFfmpegBin()),
       appleVisionOcr: existsSync(
-        path.join(process.cwd(), "tools", "vision-ocr", "detect-zh")
+        path.join(process.cwd(), "tools", "vision-ocr", "detect-zh"),
       ),
     },
-    { headers: VIDEO_CORS_HEADERS }
+    { headers: VIDEO_CORS_HEADERS },
   );
 }
 
@@ -50,7 +50,7 @@ function resolveFfmpegBin(): string | null {
       "ffmpeg-static@5.3.0",
       "node_modules",
       "ffmpeg-static",
-      "ffmpeg"
+      "ffmpeg",
     ),
   ].filter(Boolean) as string[];
   for (const c of candidates) {
@@ -61,8 +61,13 @@ function resolveFfmpegBin(): string | null {
 
 async function probeMedia(
   ffmpegBin: string,
-  filePath: string
-): Promise<{ durationSec: number; width: number; height: number; hasAudio: boolean }> {
+  filePath: string,
+): Promise<{
+  durationSec: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+}> {
   try {
     await execFileAsync(ffmpegBin, ["-i", filePath], { timeout: 10_000 });
     return { durationSec: 15, width: 720, height: 1280, hasAudio: false };
@@ -70,7 +75,9 @@ async function probeMedia(
     const stderr = String((err as { stderr?: string })?.stderr || "");
     const durMatch = stderr.match(/Duration:\s*(\d{2}):(\d{2}):(\d{2}\.\d+)/);
     const durationSec = durMatch
-      ? Number(durMatch[1]) * 3600 + Number(durMatch[2]) * 60 + Number(durMatch[3])
+      ? Number(durMatch[1]) * 3600 +
+        Number(durMatch[2]) * 60 +
+        Number(durMatch[3])
       : 15;
     const dimMatch = stderr.match(/Video:.*?,\s*(\d{2,5})x(\d{2,5})/);
     const width = dimMatch ? Number(dimMatch[1]) : 720;
@@ -130,7 +137,7 @@ function escapeAssText(text: string): string {
 function buildTimedSubtitlesFromNarration(
   narration: string,
   audioStartSec: number,
-  actualSpokenDurSec: number
+  actualSpokenDurSec: number,
 ): SubtitleLine[] {
   const clean = narration.replace(/\s+/g, " ").trim();
   if (!clean) return [];
@@ -184,8 +191,8 @@ function generateAssFile(params: {
     40,
     Math.min(
       Math.round(height * 0.45),
-      Math.round(height * (1 - subtitleCenterYPct / 100) - 20)
-    )
+      Math.round(height * (1 - subtitleCenterYPct / 100) - 20),
+    ),
   );
   const fontSize = Math.max(28, Math.round(width * 0.05));
 
@@ -208,7 +215,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     .filter((s) => s.text.trim())
     .map(
       (s) =>
-        `Dialogue: 0,${formatAssTime(s.startSec)},${formatAssTime(s.endSec)},Default,,0,0,0,,${escapeAssText(s.text)}`
+        `Dialogue: 0,${formatAssTime(s.startSec)},${formatAssTime(s.endSec)},Default,,0,0,0,,${escapeAssText(s.text)}`,
     )
     .join("\n");
 
@@ -232,7 +239,14 @@ async function analyzeChineseVideoWithGemini(params: {
     vietnameseNarration:
       "Mọi người xem món đồ trang trí siêu xinh này nè! Thiết kế tinh tế, màu sắc nổi bật giúp không gian nhà cửa nhìn ấm cúng và có điểm nhấn hẳn lên. Dùng cực kỳ tiện, treo lên là thấy đẹp ngay, ai đang tìm đồ decor đẹp mà giá mềm thì bấm vào giỏ hàng bên dưới chốt liền nha!",
     chineseTextBands: [
-      { yStartPct: 71, yEndPct: 84, xStartPct: 5, xEndPct: 95, startSec: 0, endSec: durationSec },
+      {
+        yStartPct: 71,
+        yEndPct: 84,
+        xStartPct: 5,
+        xEndPct: 95,
+        startSec: 0,
+        endSec: durationSec,
+      },
     ],
     vietnameseSubtitles: [],
     hookTitle: "Món đồ decor siêu xinh ai nhìn cũng mê!",
@@ -252,7 +266,10 @@ async function analyzeChineseVideoWithGemini(params: {
       text: `[Frame at ${frame.timeSec.toFixed(1)}s]`,
     });
     parts.push({
-      inlineData: { mimeType: "image/jpeg", data: frame.data.toString("base64") },
+      inlineData: {
+        mimeType: "image/jpeg",
+        data: frame.data.toString("base64"),
+      },
     });
   }
 
@@ -304,7 +321,7 @@ CRITICAL RULES for "chineseTextBands":
             },
           }),
           signal: AbortSignal.timeout(35_000),
-        }
+        },
       );
       if (!res.ok) continue;
       const data = await res.json();
@@ -312,21 +329,34 @@ CRITICAL RULES for "chineseTextBands":
       if (text) {
         const parsed = JSON.parse(text);
         if (parsed.vietnameseNarration) {
-          const bands: ChineseTextBand[] = Array.isArray(parsed.chineseTextBands)
+          const bands: ChineseTextBand[] = Array.isArray(
+            parsed.chineseTextBands,
+          )
             ? parsed.chineseTextBands
                 .map((b: Record<string, unknown>) => ({
-                  yStartPct: Math.max(0, Math.min(95, Number(b.yStartPct) || 72)),
+                  yStartPct: Math.max(
+                    0,
+                    Math.min(95, Number(b.yStartPct) || 72),
+                  ),
                   yEndPct: Math.max(5, Math.min(100, Number(b.yEndPct) || 84)),
-                  xStartPct: Math.max(0, Math.min(80, Number(b.xStartPct ?? 4))),
+                  xStartPct: Math.max(
+                    0,
+                    Math.min(80, Number(b.xStartPct ?? 4)),
+                  ),
                   xEndPct: Math.max(20, Math.min(100, Number(b.xEndPct ?? 96))),
                   startSec: Math.max(0, Number(b.startSec ?? 0)),
-                  endSec: Math.min(durationSec, Number(b.endSec ?? durationSec)),
+                  endSec: Math.min(
+                    durationSec,
+                    Number(b.endSec ?? durationSec),
+                  ),
                 }))
                 .filter((b: ChineseTextBand) => b.yEndPct > b.yStartPct + 2)
                 .slice(0, 3)
             : [];
           return {
-            productSummary: String(parsed.productSummary || fallback.productSummary),
+            productSummary: String(
+              parsed.productSummary || fallback.productSummary,
+            ),
             chineseTranscript: String(parsed.chineseTranscript || ""),
             vietnameseNarration: String(parsed.vietnameseNarration).trim(),
             hookTitle: String(parsed.hookTitle || fallback.hookTitle).trim(),
@@ -363,11 +393,20 @@ async function detectChineseBandsWithAppleVision(params: {
   id: string;
   tempFiles: string[];
 }): Promise<ChineseTextBand[] | null> {
-  const visionBin = path.join(process.cwd(), "tools", "vision-ocr", "detect-zh");
+  const visionBin = path.join(
+    process.cwd(),
+    "tools",
+    "vision-ocr",
+    "detect-zh",
+  );
   if (!existsSync(visionBin)) return null;
 
   const stepSec = Math.max(1.2, Math.min(2.0, params.targetDur / 24));
-  const frameEntries: { timeSec: number; filePath: string; fileName: string }[] = [];
+  const frameEntries: {
+    timeSec: number;
+    filePath: string;
+    fileName: string;
+  }[] = [];
   for (let t = 0.5; t < params.targetDur; t += stepSec) {
     const idx = frameEntries.length;
     const fileName = `mkt-ocr-${params.id}-${String(idx).padStart(3, "0")}.jpg`;
@@ -397,14 +436,15 @@ async function detectChineseBandsWithAppleVision(params: {
         "4",
         outPattern,
       ],
-      { timeout: 25_000 }
+      { timeout: 25_000 },
     );
   } catch {
     return null;
   }
 
   // Collect actual generated files (ffmpeg %03d starts at 001)
-  const actualFiles: { timeSec: number; filePath: string; fileName: string }[] = [];
+  const actualFiles: { timeSec: number; filePath: string; fileName: string }[] =
+    [];
   for (let i = 1; i <= frameEntries.length + 3; i++) {
     const fileName = `mkt-ocr-${params.id}-${String(i).padStart(3, "0")}.jpg`;
     const filePath = path.join(os.tmpdir(), fileName);
@@ -423,7 +463,7 @@ async function detectChineseBandsWithAppleVision(params: {
     const { stdout } = await execFileAsync(
       visionBin,
       actualFiles.map((f) => f.filePath),
-      { timeout: 25_000, maxBuffer: 2 * 1024 * 1024 }
+      { timeout: 25_000, maxBuffer: 2 * 1024 * 1024 },
     );
     const detections = JSON.parse(stdout.trim() || "[]") as OcrDetection[];
     if (!Array.isArray(detections) || detections.length === 0) {
@@ -434,11 +474,7 @@ async function detectChineseBandsWithAppleVision(params: {
 
     // Filter out tiny noisy detections (e.g., 1 stray char on a product tag) — keep real subtitle/title lines
     const valid = detections.filter(
-      (d) =>
-        d.text.length >= 2 &&
-        d.hPct >= 1.2 &&
-        d.hPct <= 14 &&
-        d.wPct >= 4
+      (d) => d.text.length >= 2 && d.hPct >= 1.2 && d.hPct <= 14 && d.wPct >= 4,
     );
     if (valid.length === 0) return [];
 
@@ -507,7 +543,7 @@ export async function POST(req: NextRequest) {
   if (!ffmpegBin) {
     return NextResponse.json(
       { error: "Chưa tìm thấy binary ffmpeg trên máy." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -534,7 +570,7 @@ export async function POST(req: NextRequest) {
       if (!resolved.startsWith(allowedRoot) || !existsSync(resolved)) {
         return NextResponse.json(
           { error: "Không tìm thấy file video nguồn hợp lệ." },
-          { status: 400 }
+          { status: 400 },
         );
       }
       inputPath = resolved;
@@ -542,7 +578,7 @@ export async function POST(req: NextRequest) {
     } else {
       return NextResponse.json(
         { error: "Vui lòng tải lên 1 file video Trung Quốc (MP4/MOV)." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -553,14 +589,38 @@ export async function POST(req: NextRequest) {
         : "capcut";
     const maxDurationSec = Math.max(
       0,
-      Math.min(90, Number(form.get("maxDurationSec") ?? 0))
+      Math.min(90, Number(form.get("maxDurationSec") ?? 0)),
     );
     const customNarration = String(form.get("customNarration") || "").trim();
     const saveToPublicName = String(form.get("saveToPublicName") || "").trim();
+    const bgmChoice = String(form.get("bgm") || "auto").trim();
+
+    // Resolve optional background music track from public/bgm/
+    let bgmPath: string | null = null;
+    let bgmUsedName = "";
+    if (bgmChoice !== "none") {
+      const bgmDir = path.join(process.cwd(), "public", "bgm");
+      if (existsSync(bgmDir)) {
+        const { readdir } = await import("node:fs/promises");
+        const tracks = (await readdir(bgmDir))
+          .filter((f) => /\.(mp3|m4a|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
+          .sort();
+        if (tracks.length > 0) {
+          const picked =
+            bgmChoice !== "auto" && tracks.includes(bgmChoice)
+              ? bgmChoice
+              : tracks[Math.floor(Math.random() * tracks.length)];
+          bgmPath = path.join(bgmDir, picked);
+          bgmUsedName = picked;
+        }
+      }
+    }
 
     const media = await probeMedia(ffmpegBin, inputPath);
     const targetDur =
-      maxDurationSec > 0 ? Math.min(media.durationSec, maxDurationSec) : media.durationSec;
+      maxDurationSec > 0
+        ? Math.min(media.durationSec, maxDurationSec)
+        : media.durationSec;
 
     // 1. Extract low-bitrate audio MP3 + 6 evenly spaced keyframes for Gemini analysis
     let audioBuf: Buffer | null = null;
@@ -586,7 +646,7 @@ export async function POST(req: NextRequest) {
           "32k",
           tmpAudio,
         ],
-        { timeout: 25_000 }
+        { timeout: 25_000 },
       ).catch(() => {});
       if (existsSync(tmpAudio)) {
         audioBuf = await readFile(tmpAudio);
@@ -597,7 +657,10 @@ export async function POST(req: NextRequest) {
     const frameBuffers: { timeSec: number; data: Buffer }[] = [];
     for (let i = 0; i < sampleCount; i++) {
       const t = Number(
-        Math.min(targetDur - 0.3, ((i + 0.5) / sampleCount) * targetDur).toFixed(2)
+        Math.min(
+          targetDur - 0.3,
+          ((i + 0.5) / sampleCount) * targetDur,
+        ).toFixed(2),
       );
       const framePath = path.join(os.tmpdir(), `mkt-loc-f-${id}-${i}.jpg`);
       tempFiles.push(framePath);
@@ -620,7 +683,7 @@ export async function POST(req: NextRequest) {
             "6",
             framePath,
           ],
-          { timeout: 10_000 }
+          { timeout: 10_000 },
         );
         if (existsSync(framePath)) {
           frameBuffers.push({ timeSec: t, data: await readFile(framePath) });
@@ -664,7 +727,9 @@ export async function POST(req: NextRequest) {
     const tmpVoiceWav = path.join(os.tmpdir(), `mkt-loc-vo-${id}.wav`);
     tempFiles.push(tmpVoice, tmpVoiceWav);
 
-    const decodeVoiceToExactWav = async (audioBufIn: Buffer): Promise<number> => {
+    const decodeVoiceToExactWav = async (
+      audioBufIn: Buffer,
+    ): Promise<number> => {
       await writeFile(tmpVoice, audioBufIn);
       await execFileAsync(
         ffmpegBin,
@@ -682,7 +747,7 @@ export async function POST(req: NextRequest) {
           "pcm_s16le",
           tmpVoiceWav,
         ],
-        { timeout: 20_000 }
+        { timeout: 20_000 },
       );
       const wavStat = await readFile(tmpVoiceWav);
       // 44100 Hz * 2 channels * 2 bytes/sample = 176400 bytes/sec (100% exact, zero MP3 VBR estimate error!)
@@ -691,11 +756,18 @@ export async function POST(req: NextRequest) {
 
     let voiceDur = await decodeVoiceToExactWav(voiceResult.audio);
 
-    if (!customNarration && voiceDur > 0 && targetDur >= 12 && voiceDur < targetDur * 0.9) {
+    if (
+      !customNarration &&
+      voiceDur > 0 &&
+      targetDur >= 12 &&
+      voiceDur < targetDur * 0.9
+    ) {
       const apiKey = process.env.GEMINI_API_KEY?.trim();
       if (apiKey) {
         const curWords = finalNarration.trim().split(/\s+/).length;
-        const neededWords = Math.round(curWords * ((targetDur * 1.05) / voiceDur));
+        const neededWords = Math.round(
+          curWords * ((targetDur * 1.05) / voiceDur),
+        );
         try {
           const expRes = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -716,12 +788,12 @@ export async function POST(req: NextRequest) {
                 generationConfig: { temperature: 0.55 },
               }),
               signal: AbortSignal.timeout(15_000),
-            }
+            },
           );
           if (expRes.ok) {
             const expData = await expRes.json();
             const expanded = String(
-              expData.candidates?.[0]?.content?.parts?.[0]?.text || ""
+              expData.candidates?.[0]?.content?.parts?.[0]?.text || "",
             )
               .replace(/^["'`]+|["'`]+$/g, "")
               .trim();
@@ -752,7 +824,10 @@ export async function POST(req: NextRequest) {
         audioStartSec = 0.0;
         audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
       } else if (voiceDur < usable - 0.8) {
-        appliedTempo = Math.max(0.82, Math.min(0.98, voiceDur / (usable - 0.2)));
+        appliedTempo = Math.max(
+          0.82,
+          Math.min(0.98, voiceDur / (usable - 0.2)),
+        );
         audioStartSec = 0.2;
         audioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
       }
@@ -762,7 +837,7 @@ export async function POST(req: NextRequest) {
       : Math.max(2, targetDur - audioStartSec);
 
     console.log(
-      `[localize] targetDur=${targetDur.toFixed(1)}s voiceDur=${voiceDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length} appliedTempo=${appliedTempo.toFixed(3)} actualSpoken=${actualSpokenDurSec.toFixed(1)}s`
+      `[localize] targetDur=${targetDur.toFixed(1)}s voiceDur=${voiceDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length} appliedTempo=${appliedTempo.toFixed(3)} actualSpoken=${actualSpokenDurSec.toFixed(1)}s`,
     );
 
     // 5. Build ASS Vietnamese subtitle file synced to EXACT [audioStartSec, audioStartSec + actualSpokenDurSec]
@@ -774,7 +849,7 @@ export async function POST(req: NextRequest) {
     const timedSubs = buildTimedSubtitlesFromNarration(
       finalNarration,
       audioStartSec,
-      actualSpokenDurSec
+      actualSpokenDurSec,
     );
     const assContent = generateAssFile({
       width: 720,
@@ -801,14 +876,17 @@ export async function POST(req: NextRequest) {
       const xLeft = usedExactOcr ? Math.max(2, (band.xStartPct ?? 4) - 4) : 4;
       const xRight = usedExactOcr ? Math.min(98, (band.xEndPct ?? 96) + 4) : 96;
       const bx = Math.round((720 * xLeft) / 100);
-      const bw = Math.max(160, Math.min(720 - bx, Math.round((720 * (xRight - xLeft)) / 100)));
+      const bw = Math.max(
+        160,
+        Math.min(720 - bx, Math.round((720 * (xRight - xLeft)) / 100)),
+      );
 
       const yTop = Math.max(0, band.yStartPct - (usedExactOcr ? 0.6 : 1.0));
       const yBot = Math.min(100, band.yEndPct + (usedExactOcr ? 0.6 : 1.0));
       const by = Math.round((1280 * yTop) / 100);
       const bh = Math.max(
         48,
-        Math.min(1280 - by, Math.round((1280 * (yBot - yTop)) / 100))
+        Math.min(1280 - by, Math.round((1280 * (yBot - yTop)) / 100)),
       );
       const sT = Math.max(0, band.startSec ?? 0).toFixed(2);
       const eT = Math.min(targetDur, band.endSec ?? targetDur).toFixed(2);
@@ -822,7 +900,7 @@ export async function POST(req: NextRequest) {
       filterParts.push(
         `${currentVideoLabel}split[${baseTag}][${srcTag}]`,
         `[${srcTag}]crop=${bw}:${bh}:${bx}:${by},gblur=sigma=22,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.32:t=fill[${blurTag}]`,
-        `[${baseTag}][${blurTag}]overlay=${bx}:${by}:enable='${enableExpr}'[${nextTag}]`
+        `[${baseTag}][${blurTag}]overlay=${bx}:${by}:enable='${enableExpr}'[${nextTag}]`,
       );
       currentVideoLabel = `[${nextTag}]`;
     });
@@ -830,10 +908,30 @@ export async function POST(req: NextRequest) {
     // Escape path for libass filter
     const escapedAssPath = tmpAss.replace(/\\/g, "/").replace(/:/g, "\\:");
     filterParts.push(`${currentVideoLabel}ass='${escapedAssPath}'[vfinal]`);
-    filterParts.push(`[1:a]${audioFilter}[afinal]`);
+
+    if (bgmPath) {
+      const fadeOutStart = Math.max(0.5, targetDur - 1.5).toFixed(2);
+      filterParts.push(`[1:a]${audioFilter}[avoice]`);
+      filterParts.push(
+        `[2:a]atrim=0:${targetDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.14,afade=t=in:st=0:d=0.6,afade=t=out:st=${fadeOutStart}:d=1.4[abgm]`
+      );
+      filterParts.push(
+        `[avoice][abgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[afinal]`
+      );
+    } else {
+      filterParts.push(`[1:a]${audioFilter}[afinal]`);
+    }
 
     const tmpOut = path.join(os.tmpdir(), `mkt-loc-out-${id}.mp4`);
     tempFiles.push(tmpOut);
+
+    const ffmpegInputs = [
+      "-i",
+      inputPath,
+      "-i",
+      tmpVoiceWav,
+      ...(bgmPath ? ["-stream_loop", "-1", "-i", bgmPath] : []),
+    ];
 
     await execFileAsync(
       ffmpegBin,
@@ -841,10 +939,7 @@ export async function POST(req: NextRequest) {
         "-v",
         "error",
         "-y",
-        "-i",
-        inputPath,
-        "-i",
-        tmpVoiceWav,
+        ...ffmpegInputs,
         "-t",
         String(targetDur),
         "-filter_complex",
@@ -870,7 +965,7 @@ export async function POST(req: NextRequest) {
         "+faststart",
         tmpOut,
       ],
-      { timeout: 120_000, maxBuffer: 512 * 1024 }
+      { timeout: 120_000, maxBuffer: 512 * 1024 },
     );
 
     const outBuf = await readFile(tmpOut);
@@ -892,12 +987,17 @@ export async function POST(req: NextRequest) {
         ...VIDEO_CORS_HEADERS,
         "Content-Type": "video/mp4",
         "Cache-Control": "no-store",
-        "X-Voice-Status": encodeURIComponent(`merged-${voiceResult.providerUsed}`),
+        "X-Voice-Status": encodeURIComponent(
+          `merged-${voiceResult.providerUsed}`,
+        ),
         "X-Localize-Title": encodeURIComponent(plan.hookTitle.slice(0, 120)),
-        "X-Localize-Narration": encodeURIComponent(finalNarration.slice(0, 2000)),
+        "X-Localize-Narration": encodeURIComponent(
+          finalNarration.slice(0, 2000),
+        ),
         "X-Localize-Blur-Bands": String(activeBands.length),
         "X-Localize-Ocr": usedExactOcr ? "apple-vision" : "gemini-fallback",
         "X-Localize-Duration": String(Math.round(targetDur)),
+        ...(bgmUsedName ? { "X-Localize-Bgm": encodeURIComponent(bgmUsedName) } : {}),
         ...(savedPublicUrl ? { "X-Saved-Public-Url": savedPublicUrl } : {}),
       },
     });
@@ -905,11 +1005,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          err instanceof Error
-            ? err.message
-            : "Lỗi Việt hóa video Trung Quốc.",
+          err instanceof Error ? err.message : "Lỗi Việt hóa video Trung Quốc.",
       },
-      { status: 500, headers: VIDEO_CORS_HEADERS }
+      { status: 500, headers: VIDEO_CORS_HEADERS },
     );
   } finally {
     await Promise.all(tempFiles.map((f) => unlink(f).catch(() => {})));

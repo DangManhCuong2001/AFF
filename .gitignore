@@ -47,4 +47,5 @@ next-env.d.ts
 output/
 public/vids-input/
 public/vids-output/
+public/bgm/
 tools/vision-ocr/detect-zh

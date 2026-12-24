@@ -34,6 +34,8 @@ function RemixStudioInner() {
     "google" | "capcut" | "elevenlabs"
   >("capcut");
   const [localizeMaxDur, setLocalizeMaxDur] = useState<number>(0);
+  const [localizeBgm, setLocalizeBgm] = useState<string>("auto");
+  const [bgmTracks, setBgmTracks] = useState<string[]>([]);
   const [localizeCustomScript, setLocalizeCustomScript] = useState("");
   const [localizeResultMeta, setLocalizeResultMeta] = useState<{
     title: string;
@@ -93,6 +95,21 @@ function RemixStudioInner() {
       })
         .then((r) => r.ok && setLocalWorkerOnline(true))
         .catch(() => setLocalWorkerOnline(false));
+      fetch("http://127.0.0.1:3000/api/video/bgm", {
+        signal: AbortSignal.timeout(2500),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.tracks)) setBgmTracks(d.tracks);
+        })
+        .catch(() => {});
+    } else {
+      fetch("/api/video/bgm")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.tracks)) setBgmTracks(d.tracks);
+        })
+        .catch(() => {});
     }
   }, []);
 
@@ -325,6 +342,7 @@ function RemixStudioInner() {
       const fd = new FormData();
       fd.append("file", localizeFile);
       fd.append("voiceProvider", localizeVoice);
+      fd.append("bgm", localizeBgm);
       if (localizeMaxDur > 0) fd.append("maxDurationSec", String(localizeMaxDur));
       if (localizeCustomScript.trim()) {
         fd.append("customNarration", localizeCustomScript.trim());
@@ -580,6 +598,29 @@ function RemixStudioInner() {
                     <option value={15}>Cắt gọn 15 giây đầu</option>
                     <option value={25}>Cắt gọn 25 giây đầu</option>
                     <option value={35}>Cắt gọn 35 giây đầu</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Nhạc nền (public/bgm/)
+                  </label>
+                  <select
+                    value={localizeBgm}
+                    onChange={(e) => setLocalizeBgm(e.target.value)}
+                    className="w-full rounded-xl bg-zinc-950 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-pink-500"
+                  >
+                    <option value="auto">
+                      {bgmTracks.length > 0
+                        ? `Tự động ngẫu nhiên (${bgmTracks.length} bài)`
+                        : "Tự động (bỏ MP3 vào public/bgm)"}
+                    </option>
+                    <option value="none">Không chèn nhạc nền</option>
+                    {bgmTracks.map((t) => (
+                      <option key={t} value={t}>
+                        🎵 {t}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
