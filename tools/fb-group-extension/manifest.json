@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Vipee FB Group Auto-Poster",
-  "version": "1.1.0",
-  "description": "Tự động đăng bài giãn cách, quét Group và báo bình luận mới từ Vipee (vipee.io.vn / localhost:3000).",
+  "name": "Vipee Assistant (FB Auto-Poster & Lưu SP)",
+  "version": "1.2.0",
+  "description": "Lưu sản phẩm 1-click từ TikTok Shop/Shopee, tự động đăng Group FB giãn cách, quét Group và báo bình luận mới từ Vipee.",
   "permissions": [
+    "activeTab",
     "alarms",
     "notifications",
     "tabs",
@@ -35,6 +36,6 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Marketall FB Auto-Poster"
+    "default_title": "Vipee Assistant"
   }
 }

@@ -62,11 +62,49 @@
         cursor: pointer;
       }
       button:disabled { opacity: 0.5; }
+      .btn-save-prod {
+        background: linear-gradient(135deg, #10b981, #059669);
+        margin-bottom: 6px;
+      }
+      .save-result {
+        margin-top: 8px;
+        font-size: 11px;
+        line-height: 1.45;
+        display: none;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: rgba(16, 185, 129, 0.12);
+        border: 1px solid rgba(52, 211, 153, 0.35);
+        color: #d1fae5;
+      }
+      .save-result.is-err {
+        background: rgba(244, 63, 94, 0.12);
+        border-color: rgba(251, 113, 133, 0.35);
+        color: #fecdd3;
+      }
+      .save-result a {
+        color: #6ee7b7;
+        font-weight: 600;
+        text-decoration: underline;
+        display: inline-block;
+        margin-top: 4px;
+      }
     </style>
   </head>
   <body>
-    <div class="title">Vipee FB Auto-Poster</div>
-    <div class="sub">Tự động đăng Group, quét nhóm & báo bình luận</div>
+    <div class="title">Vipee Assistant</div>
+    <div class="sub">Lưu sản phẩm 1-click · Đăng Group FB · Báo bình luận</div>
+
+    <div class="card">
+      <div style="font-size: 11px; color: #a1a1aa; margin-bottom: 8px;">
+        Đang mở trang TikTok Shop / Shopee?
+      </div>
+      <button id="saveProductBtn" class="btn-save-prod">
+        + Lưu sản phẩm trang này vào Vipee
+      </button>
+      <div id="saveResult" class="save-result"></div>
+    </div>
+
     <div class="card">
       <div style="font-size: 11px; color: #a1a1aa;">Máy chủ Vipee:</div>
       <select id="apiBaseSelect">
