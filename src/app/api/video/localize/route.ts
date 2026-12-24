@@ -627,6 +627,41 @@ export async function POST(req: NextRequest) {
     const saveToPublicName = String(form.get("saveToPublicName") || "").trim();
     const bgmChoice = String(form.get("bgm") || "auto").trim();
 
+    // Optional AI Video Clip to interleave with Original Video (from uploaded file OR existing Vipee Library URL)
+    let aiClipPath: string | null = null;
+    let aiClipDur = 0;
+    const aiClipFile = form.get("aiClip");
+    const aiClipUrl = String(form.get("aiClipUrl") || "").trim();
+    if (aiClipFile instanceof File && aiClipFile.size > 500) {
+      const tmpAi = path.join(os.tmpdir(), `mkt-loc-ai-${id}.mp4`);
+      await writeFile(tmpAi, Buffer.from(await aiClipFile.arrayBuffer()));
+      tempFiles.push(tmpAi);
+      const aiMedia = await probeMedia(ffmpegBin, tmpAi);
+      if (aiMedia.durationSec >= 2) {
+        aiClipPath = tmpAi;
+        aiClipDur = aiMedia.durationSec;
+      }
+    } else if (aiClipUrl && /^https?:\/\//i.test(aiClipUrl)) {
+      try {
+        const aiRes = await fetch(aiClipUrl, { signal: AbortSignal.timeout(20_000) });
+        if (aiRes.ok) {
+          const aiBuf = Buffer.from(await aiRes.arrayBuffer());
+          if (aiBuf.length > 500) {
+            const tmpAi = path.join(os.tmpdir(), `mkt-loc-ai-${id}.mp4`);
+            await writeFile(tmpAi, aiBuf);
+            tempFiles.push(tmpAi);
+            const aiMedia = await probeMedia(ffmpegBin, tmpAi);
+            if (aiMedia.durationSec >= 2) {
+              aiClipPath = tmpAi;
+              aiClipDur = aiMedia.durationSec;
+            }
+          }
+        }
+      } catch {
+        // ignore failed AI clip download and proceed with original only
+      }
+    }
+
     // Anti-reup / visual remix options
     const colorGrade = form.get("colorGrade") !== "false";
     const zoomSpeed = form.get("zoomSpeed") !== "false";
@@ -673,20 +708,76 @@ export async function POST(req: NextRequest) {
         ? Math.min(media.durationSec, maxDurationSec)
         : media.durationSec;
 
-    // Build dynamic Re-Cut Edit Decision List (Hook from climax + interleaved jump-cuts + alternating camera angles)
+    // Build dynamic Re-Cut Edit Decision List:
+    // - If an AI Video clip is attached: interleave AI Hook + Orig slices + AI Mid + Orig slices + AI Outro!
+    // - Otherwise if smartRecut is on: Climax Hook + interleaved Orig jump-cuts + alternating camera angles.
     type RecutSegment = {
+      src: "orig" | "ai";
       start: number;
       end: number;
       angle: "hook" | "wide" | "left" | "right" | "center";
     };
     const recutSegments: RecutSegment[] = [];
-    if (smartRecut && sourceDur >= 10) {
+
+    if (aiClipPath && aiClipDur >= 2) {
+      // Split AI clip into 3 crisp scenes (Opening Hook, Mid Interlude, Closing CTA)
+      const aiThird = aiClipDur / 3;
+      const aiHook: RecutSegment = {
+        src: "ai",
+        start: 0,
+        end: Number(Math.min(aiClipDur, Math.max(2.0, aiThird * 1.15)).toFixed(2)),
+        angle: "wide",
+      };
+      const aiMid: RecutSegment = {
+        src: "ai",
+        start: Number(aiThird.toFixed(2)),
+        end: Number(Math.min(aiClipDur, aiThird * 2.05).toFixed(2)),
+        angle: "center",
+      };
+      const aiEnd: RecutSegment = {
+        src: "ai",
+        start: Number((aiThird * 2).toFixed(2)),
+        end: Number(aiClipDur.toFixed(2)),
+        angle: "wide",
+      };
+
+      // Extract 5..6 snappy Original product slices
+      const origSliceCount = Math.min(6, Math.max(4, Math.round(sourceDur / 5.5)));
+      const usableSpan = Math.max(3, sourceDur - 0.8);
+      const step = usableSpan / origSliceCount;
+      const origSlices: { start: number; end: number }[] = [];
+      for (let i = 0; i < origSliceCount; i++) {
+        const s = 0.3 + i * step;
+        const dur = Math.min(step * 0.88, 3.6);
+        if (s + dur <= sourceDur) {
+          origSlices.push({
+            start: Number(s.toFixed(2)),
+            end: Number((s + dur).toFixed(2)),
+          });
+        }
+      }
+      const angleCycle: RecutSegment["angle"][] = ["left", "wide", "right", "center"];
+      const origSegs: RecutSegment[] = origSlices.map((s, idx) => ({
+        src: "orig",
+        ...s,
+        angle: angleCycle[idx % angleCycle.length],
+      }));
+
+      // Interleave: AI Hook -> 2 Orig -> AI Mid -> remaining Orig -> AI Outro
+      recutSegments.push(aiHook);
+      const splitPoint = Math.max(1, Math.floor(origSegs.length / 2));
+      recutSegments.push(...origSegs.slice(0, splitPoint));
+      if (aiMid.end - aiMid.start >= 1.2) recutSegments.push(aiMid);
+      recutSegments.push(...origSegs.slice(splitPoint));
+      if (aiEnd.end - aiEnd.start >= 1.2) recutSegments.push(aiEnd);
+    } else if (smartRecut && sourceDur >= 10) {
       // 1. HOOK (3.0s): pull showcase climax from ~68% of the video to open with maximum impact!
       const hookStart = Math.max(
         0,
         Math.min(sourceDur - 3.2, sourceDur * 0.68),
       );
       recutSegments.push({
+        src: "orig",
         start: Number(hookStart.toFixed(2)),
         end: Number(Math.min(sourceDur, hookStart + 3.0).toFixed(2)),
         angle: "hook",
@@ -725,6 +816,7 @@ export async function POST(req: NextRequest) {
       ];
       reordered.slice(0, 7).forEach((seg, idx) => {
         recutSegments.push({
+          src: "orig",
           ...seg,
           angle: angleCycle[idx % angleCycle.length],
         });
@@ -1028,12 +1120,46 @@ export async function POST(req: NextRequest) {
       currentVideoLabel = `[${nextTag}]`;
     });
 
+    // Determine FFmpeg input indices dynamically: 0=video, 1=voice, optional aiClip, optional bgm, optional logo
+    let nextInputIdx = 2;
+    const aiInputIdx = aiClipPath ? nextInputIdx++ : -1;
+    const bgmInputIdx = bgmPath ? nextInputIdx++ : -1;
+    const logoInputIdx = activeLogoPath ? nextInputIdx++ : -1;
+
     // Apply visual differentiation AFTER Chinese text is cleanly blurred!
     if (recutSegments.length > 0) {
-      const splitOuts = recutSegments.map((_, i) => `[vrc_s${i}]`).join("");
-      filterParts.push(
-        `${currentVideoLabel}split=${recutSegments.length}${splitOuts}`,
-      );
+      const origSegIndices = recutSegments
+        .map((s, idx) => (s.src === "orig" ? idx : -1))
+        .filter((idx) => idx >= 0);
+      const aiSegIndices = recutSegments
+        .map((s, idx) => (s.src === "ai" ? idx : -1))
+        .filter((idx) => idx >= 0);
+
+      if (origSegIndices.length === 1) {
+        filterParts.push(
+          `${currentVideoLabel}copy[vrc_s${origSegIndices[0]}]`,
+        );
+      } else if (origSegIndices.length > 1) {
+        const splitOuts = origSegIndices.map((i) => `[vrc_s${i}]`).join("");
+        filterParts.push(
+          `${currentVideoLabel}split=${origSegIndices.length}${splitOuts}`,
+        );
+      }
+
+      if (aiSegIndices.length > 0 && aiInputIdx >= 0) {
+        filterParts.push(
+          `[${aiInputIdx}:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,format=yuv420p,setsar=1[vai_base]`,
+        );
+        if (aiSegIndices.length === 1) {
+          filterParts.push(`[vai_base]copy[vrc_s${aiSegIndices[0]}]`);
+        } else {
+          const aiSplits = aiSegIndices.map((i) => `[vrc_s${i}]`).join("");
+          filterParts.push(
+            `[vai_base]split=${aiSegIndices.length}${aiSplits}`,
+          );
+        }
+      }
+
       const angleFilterMap: Record<string, string> = {
         hook: "scale=850:1512,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
         wide: "scale=764:1358,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
@@ -1043,9 +1169,13 @@ export async function POST(req: NextRequest) {
       };
       const concatInputs: string[] = [];
       recutSegments.forEach((seg, idx) => {
-        const angleFilter = angleFilterMap[seg.angle] || angleFilterMap.wide;
+        const angleFilter =
+          seg.src === "ai"
+            ? "setsar=1"
+            : angleFilterMap[seg.angle] || angleFilterMap.wide;
+        const speedDiv = seg.src === "ai" ? "1.000" : videoSpeedFactor.toFixed(3);
         filterParts.push(
-          `[vrc_s${idx}]trim=start=${seg.start}:end=${seg.end},setpts=(PTS-STARTPTS)/${videoSpeedFactor.toFixed(3)},${angleFilter}[vrc_c${idx}]`,
+          `[vrc_s${idx}]trim=start=${seg.start}:end=${seg.end},setpts=(PTS-STARTPTS)/${speedDiv},${angleFilter}[vrc_c${idx}]`,
         );
         concatInputs.push(`[vrc_c${idx}]`);
       });
@@ -1086,11 +1216,6 @@ export async function POST(req: NextRequest) {
       );
       currentVideoLabel = "[vframed]";
     }
-
-    // Determine FFmpeg input indices dynamically: 0=video, 1=voice, optional bgm, optional logo
-    let nextInputIdx = 2;
-    const bgmInputIdx = bgmPath ? nextInputIdx++ : -1;
-    const logoInputIdx = activeLogoPath ? nextInputIdx++ : -1;
 
     // Optional channel brand logo badge (top-left in Studio Mode next to channel title; top-right in full-bleed mode)
     if (activeLogoPath && logoInputIdx >= 0) {
@@ -1133,6 +1258,7 @@ export async function POST(req: NextRequest) {
       inputPath,
       "-i",
       tmpVoiceWav,
+      ...(aiClipPath ? ["-i", aiClipPath] : []),
       ...(bgmPath ? ["-stream_loop", "-1", "-i", bgmPath] : []),
       ...(activeLogoPath ? ["-i", activeLogoPath] : []),
     ];

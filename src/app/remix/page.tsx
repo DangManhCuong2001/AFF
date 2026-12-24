@@ -22,7 +22,9 @@ import {
 import type { Product } from "@/types/domain";
 
 function RemixStudioInner() {
-  const [studioMode, setStudioMode] = useState<"localize" | "mashup">("localize");
+  const [studioMode, setStudioMode] = useState<"localize" | "mashup">(
+    "localize",
+  );
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [loadingProducts, setLoadingProducts] = useState(true);
@@ -42,6 +44,11 @@ function RemixStudioInner() {
   const [locReviewFrame, setLocReviewFrame] = useState<boolean>(true);
   const [locBrandLogo, setLocBrandLogo] = useState<boolean>(true);
   const [locSmartRecut, setLocSmartRecut] = useState<boolean>(true);
+  const [aiClipFile, setAiClipFile] = useState<File | null>(null);
+  const [aiClipUrl, setAiClipUrl] = useState<string>("");
+  const [libraryVideos, setLibraryVideos] = useState<
+    Array<{ id: string; title: string; videoUrl: string }>
+  >([]);
   const [localizeCustomScript, setLocalizeCustomScript] = useState("");
   const [localizeResultMeta, setLocalizeResultMeta] = useState<{
     title: string;
@@ -117,6 +124,25 @@ function RemixStudioInner() {
         })
         .catch(() => {});
     }
+    fetch("/api/content")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const list = Array.isArray(d?.contents) ? d.contents : [];
+        setLibraryVideos(
+          list
+            .filter(
+              (c: { mediaType?: string; videoUrl?: string | null }) =>
+                c.mediaType === "video" && c.videoUrl
+            )
+            .slice(0, 20)
+            .map((c: { id: string; title: string; videoUrl: string }) => ({
+              id: c.id,
+              title: c.title,
+              videoUrl: c.videoUrl,
+            }))
+        );
+      })
+      .catch(() => {});
   }, []);
 
   function getVideoWorkerBase(): string {
@@ -256,7 +282,9 @@ function RemixStudioInner() {
       } catch {
         // keep raw
       }
-      const remixDur = Number(res.headers.get("X-Remix-Duration") || targetDurationSec);
+      const remixDur = Number(
+        res.headers.get("X-Remix-Duration") || targetDurationSec,
+      );
       const segmentsCount = Number(res.headers.get("X-Remix-Segments") || 1);
 
       const mp4Blob = await res.blob();
@@ -293,10 +321,7 @@ function RemixStudioInner() {
         body: JSON.stringify({
           action: "create_video",
           productId: selectedProductId || null,
-          title:
-            hookTitle.trim() ||
-            selectedProduct?.name ||
-            "Video sản phẩm",
+          title: hookTitle.trim() || selectedProduct?.name || "Video sản phẩm",
           body: voiceScript.trim() || hookTitle.trim() || "Video Remix 9:16",
           videoUrl: publicVideoUrl,
           durationSec: remixDur,
@@ -356,7 +381,13 @@ function RemixStudioInner() {
       fd.append("reviewFrame", String(locReviewFrame));
       fd.append("brandLogo", String(locBrandLogo));
       fd.append("smartRecut", String(locSmartRecut));
-      if (localizeMaxDur > 0) fd.append("maxDurationSec", String(localizeMaxDur));
+      if (aiClipFile) {
+        fd.append("aiClip", aiClipFile);
+      } else if (aiClipUrl) {
+        fd.append("aiClipUrl", aiClipUrl);
+      }
+      if (localizeMaxDur > 0)
+        fd.append("maxDurationSec", String(localizeMaxDur));
       if (localizeCustomScript.trim()) {
         fd.append("customNarration", localizeCustomScript.trim());
       }
@@ -457,12 +488,14 @@ function RemixStudioInner() {
       if (res.ok && data.result?.ok) {
         setStatusMsg({
           type: "success",
-          text: data.result.log || "Đã đăng Video lên Fanpage Facebook thành công!",
+          text:
+            data.result.log || "Đã đăng Video lên Fanpage Facebook thành công!",
         });
       } else {
         setStatusMsg({
           type: "error",
-          text: data.result?.log || data.error || "Không đăng được lên Facebook.",
+          text:
+            data.result?.log || data.error || "Không đăng được lên Facebook.",
         });
       }
     } finally {
@@ -480,7 +513,9 @@ function RemixStudioInner() {
             Xào Video Trung Quốc (Remix Studio)
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
-            Lấy video quay thật từ 1688 / Douyin / Xiaohongshu → tự cắt viền sạch chữ Trung, đảo nhịp cảnh, đổi dấu vân tay hình ảnh & ghép giọng review tiếng Việt để gắn giỏ hàng TikTok & FB Reels.
+            Lấy video quay thật từ 1688 / Douyin / Xiaohongshu → tự cắt viền
+            sạch chữ Trung, đảo nhịp cảnh, đổi dấu vân tay hình ảnh & ghép giọng
+            review tiếng Việt để gắn giỏ hàng TikTok & FB Reels.
           </p>
         </div>
 
@@ -550,7 +585,9 @@ function RemixStudioInner() {
                   Đưa 1 video Trung Quốc vào → Nhận ngay video 100% tiếng Việt
                 </h2>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Hệ thống tự tắt tiếng gốc TQ, nghe & dịch sang lời review tiếng Việt, tự soi vị trí chữ Trung để làm mờ, đè phụ đề tiếng Việt sắc nét và lồng giọng đọc khớp thời lượng.
+                  Hệ thống tự tắt tiếng gốc TQ, nghe & dịch sang lời review
+                  tiếng Việt, tự soi vị trí chữ Trung để làm mờ, đè phụ đề tiếng
+                  Việt sắc nét và lồng giọng đọc khớp thời lượng.
                 </p>
               </div>
 
@@ -587,7 +624,7 @@ function RemixStudioInner() {
                     value={localizeVoice}
                     onChange={(e) =>
                       setLocalizeVoice(
-                        e.target.value as "google" | "capcut" | "elevenlabs"
+                        e.target.value as "google" | "capcut" | "elevenlabs",
                       )
                     }
                     className="w-full rounded-xl bg-zinc-950 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-pink-500"
@@ -686,7 +723,8 @@ function RemixStudioInner() {
                     {
                       checked: locReviewFrame,
                       set: setLocReviewFrame,
-                      label: "Khung Studio Độc Quyền Đồ Hay Mỗi Ngày (Chống trùng)",
+                      label:
+                        "Khung Studio Độc Quyền Đồ Hay Mỗi Ngày (Chống trùng)",
                     },
                     {
                       checked: locMirror,
@@ -714,10 +752,69 @@ function RemixStudioInner() {
                 </div>
               </div>
 
+              {/* Optional AI Video Clip Interleaving (Hybrid AI + Original!) */}
+              <div className="rounded-xl bg-gradient-to-r from-fuchsia-500/10 to-pink-500/10 border border-fuchsia-400/30 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-fuchsia-200">
+                    ✨ Ghép xen kẽ Video AI (Tùy chọn — 3 giây đầu Hook AI + đan xen cảnh thật)
+                  </span>
+                  {(aiClipFile || aiClipUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiClipFile(null);
+                        setAiClipUrl("");
+                      }}
+                      className="text-[11px] text-rose-300 hover:text-rose-200 underline"
+                    >
+                      Bỏ chọn
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Chọn Video AI đã có trong Kho Vipee
+                    </label>
+                    <select
+                      value={aiClipUrl}
+                      onChange={(e) => {
+                        setAiClipUrl(e.target.value);
+                        if (e.target.value) setAiClipFile(null);
+                      }}
+                      className="w-full rounded-xl bg-zinc-950 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-400"
+                    >
+                      <option value="">— Không ghép thêm Video AI —</option>
+                      {libraryVideos.map((v) => (
+                        <option key={v.id} value={v.videoUrl}>
+                          🎬 {v.title.slice(0, 50)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Hoặc tải file Video AI (.mp4) từ máy tính
+                    </label>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        setAiClipFile(f);
+                        if (f) setAiClipUrl("");
+                      }}
+                      className="w-full rounded-xl bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-zinc-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-fuchsia-500/20 file:text-fuchsia-200 file:text-[11px]"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Optional editable narration (auto-filled after first run if user wants to tweak & re-export) */}
               <div className="space-y-1.5">
                 <label className="block text-[11px] text-zinc-400">
-                  Lời đọc tiếng Việt (để trống = Gemini tự nghe & dịch hoàn toàn tự động; hoặc sửa lại rồi chạy lại)
+                  Lời đọc tiếng Việt (để trống = Gemini tự nghe & dịch hoàn toàn
+                  tự động; hoặc sửa lại rồi chạy lại)
                 </label>
                 <textarea
                   rows={3}
@@ -734,7 +831,8 @@ function RemixStudioInner() {
                     Kết quả phân tích: {localizeResultMeta.title}
                   </div>
                   <div className="text-[11px] text-zinc-400">
-                    Độ dài: {localizeResultMeta.duration}s · Đã tự phát hiện & che mờ{" "}
+                    Độ dài: {localizeResultMeta.duration}s · Đã tự phát hiện &
+                    che mờ{" "}
                     <strong className="text-white">
                       {localizeResultMeta.blurBands}
                     </strong>{" "}
@@ -763,355 +861,371 @@ function RemixStudioInner() {
             </div>
           ) : (
             <>
-          {/* Step 1: Product & Quick Chinese Video Source Search */}
-          <div className="glass-card-pink rounded-2xl p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-pink-200 inline-flex items-center gap-1.5 uppercase tracking-wider">
-                <Package className="w-3.5 h-3.5" />
-                1. Chọn sản phẩm & Tìm video nguồn TQ
-              </span>
-              {selectedProductId && (
-                <button
-                  type="button"
-                  disabled={planning}
-                  onClick={() => void loadPlan(selectedProductId, targetDurationSec)}
-                  className="inline-flex items-center gap-1 text-[11px] text-pink-300 hover:text-pink-200 disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3 h-3 ${planning ? "animate-spin" : ""}`} />
-                  Tạo lại kịch bản
-                </button>
-              )}
-            </div>
-
-            {loadingProducts ? (
-              <div className="h-10 rounded-xl bg-black/40 animate-pulse" />
-            ) : (
-              <select
-                value={selectedProductId}
-                onChange={(e) => setSelectedProductId(e.target.value)}
-                className="w-full rounded-xl bg-black/60 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-pink-500"
-              >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {/* Auto-translated Chinese keywords with 1-click Douyin / 1688 / Xiaohongshu buttons */}
-            {zhKeywords.length > 0 && (
-              <div className="space-y-2 pt-1">
-                <div className="text-[11px] text-zinc-400">
-                  Từ khóa tiếng Trung gợi ý (bấm mở tìm video nguồn ngay):
-                </div>
-                <div className="space-y-1.5">
-                  {zhKeywords.map((kw, i) => (
-                    <div
-                      key={i}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/45 border border-white/10 px-3 py-2"
-                    >
-                      <span className="text-xs font-medium text-white">{kw}</span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <a
-                          href={`https://www.youtube.com/results?search_query=${encodeURIComponent(kw)}&sp=EgIYAQ%253D%253D`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[10px] text-emerald-200 font-medium"
-                          title="Không cần đăng nhập · lọc sẵn video ngắn"
-                        >
-                          YouTube <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(kw)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[10px] text-sky-200 font-medium"
-                          title="Video Trung Quốc · Không cần đăng nhập"
-                        >
-                          Bilibili <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href={`https://www.douyin.com/search/${encodeURIComponent(kw)}?type=video`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-500/35 text-[10px] text-pink-200 font-medium"
-                        >
-                          Douyin <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href={`https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(kw)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] text-amber-200 font-medium"
-                        >
-                          1688 <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Step 2: Upload 1-4 source MP4 files */}
-          <div className="glass-card rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white uppercase tracking-wider">
-                2. Tải lên 1–4 video gốc (MP4 / MOV)
-              </span>
-              <span className="text-[11px] text-zinc-400">
-                Khuyên dùng 2–3 clip khác nhau để cắt ghép xen kẽ qua duyệt TikTok ngon nhất
-              </span>
-            </div>
-
-            <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-pink-500/35 bg-black/40 hover:bg-pink-500/[0.06] p-6 cursor-pointer transition-colors">
-              <Upload className="w-6 h-6 text-pink-400" />
-              <div className="text-xs text-zinc-200 font-medium">
-                Bấm để chọn video từ máy (tối đa 4 file MP4/MOV)
-              </div>
-              <div className="text-[11px] text-zinc-500">
-                Đã chọn {sourceFiles.length}/4 clip
-              </div>
-              <input
-                type="file"
-                multiple
-                accept="video/mp4,video/quicktime,video/webm"
-                onChange={handleAddFiles}
-                className="hidden"
-              />
-            </label>
-
-            {sourceFiles.length > 0 && (
-              <div className="space-y-1.5">
-                {sourceFiles.map((f, idx) => (
-                  <div
-                    key={`${f.name}-${idx}`}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-black/50 border border-white/10 px-3.5 py-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 h-5 rounded-full bg-pink-500/20 text-pink-300 text-[10px] font-bold flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
-                      <span className="text-zinc-200 truncate">{f.name}</span>
-                      <span className="text-[11px] text-zinc-500 shrink-0">
-                        ({(f.size / (1024 * 1024)).toFixed(1)} MB)
-                      </span>
-                    </div>
+              {/* Step 1: Product & Quick Chinese Video Source Search */}
+              <div className="glass-card-pink rounded-2xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-pink-200 inline-flex items-center gap-1.5 uppercase tracking-wider">
+                    <Package className="w-3.5 h-3.5" />
+                    1. Chọn sản phẩm & Tìm video nguồn TQ
+                  </span>
+                  {selectedProductId && (
                     <button
                       type="button"
-                      onClick={() => handleRemoveFile(idx)}
-                      className="p-1 text-zinc-500 hover:text-rose-400"
+                      disabled={planning}
+                      onClick={() =>
+                        void loadPlan(selectedProductId, targetDurationSec)
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] text-pink-300 hover:text-pink-200 disabled:opacity-50"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <RefreshCw
+                        className={`w-3 h-3 ${planning ? "animate-spin" : ""}`}
+                      />
+                      Tạo lại kịch bản
+                    </button>
+                  )}
+                </div>
+
+                {loadingProducts ? (
+                  <div className="h-10 rounded-xl bg-black/40 animate-pulse" />
+                ) : (
+                  <select
+                    value={selectedProductId}
+                    onChange={(e) => setSelectedProductId(e.target.value)}
+                    className="w-full rounded-xl bg-black/60 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-pink-500"
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {/* Auto-translated Chinese keywords with 1-click Douyin / 1688 / Xiaohongshu buttons */}
+                {zhKeywords.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <div className="text-[11px] text-zinc-400">
+                      Từ khóa tiếng Trung gợi ý (bấm mở tìm video nguồn ngay):
+                    </div>
+                    <div className="space-y-1.5">
+                      {zhKeywords.map((kw, i) => (
+                        <div
+                          key={i}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/45 border border-white/10 px-3 py-2"
+                        >
+                          <span className="text-xs font-medium text-white">
+                            {kw}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <a
+                              href={`https://www.youtube.com/results?search_query=${encodeURIComponent(kw)}&sp=EgIYAQ%253D%253D`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[10px] text-emerald-200 font-medium"
+                              title="Không cần đăng nhập · lọc sẵn video ngắn"
+                            >
+                              YouTube <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                            <a
+                              href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(kw)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[10px] text-sky-200 font-medium"
+                              title="Video Trung Quốc · Không cần đăng nhập"
+                            >
+                              Bilibili <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                            <a
+                              href={`https://www.douyin.com/search/${encodeURIComponent(kw)}?type=video`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-500/35 text-[10px] text-pink-200 font-medium"
+                            >
+                              Douyin <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                            <a
+                              href={`https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(kw)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] text-amber-200 font-medium"
+                            >
+                              1688 <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Step 2: Upload 1-4 source MP4 files */}
+              <div className="glass-card rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white uppercase tracking-wider">
+                    2. Tải lên 1–4 video gốc (MP4 / MOV)
+                  </span>
+                  <span className="text-[11px] text-zinc-400">
+                    Khuyên dùng 2–3 clip khác nhau để cắt ghép xen kẽ qua duyệt
+                    TikTok ngon nhất
+                  </span>
+                </div>
+
+                <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-pink-500/35 bg-black/40 hover:bg-pink-500/[0.06] p-6 cursor-pointer transition-colors">
+                  <Upload className="w-6 h-6 text-pink-400" />
+                  <div className="text-xs text-zinc-200 font-medium">
+                    Bấm để chọn video từ máy (tối đa 4 file MP4/MOV)
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Đã chọn {sourceFiles.length}/4 clip
+                  </div>
+                  <input
+                    type="file"
+                    multiple
+                    accept="video/mp4,video/quicktime,video/webm"
+                    onChange={handleAddFiles}
+                    className="hidden"
+                  />
+                </label>
+
+                {sourceFiles.length > 0 && (
+                  <div className="space-y-1.5">
+                    {sourceFiles.map((f, idx) => (
+                      <div
+                        key={`${f.name}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-black/50 border border-white/10 px-3.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-5 h-5 rounded-full bg-pink-500/20 text-pink-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="text-zinc-200 truncate">
+                            {f.name}
+                          </span>
+                          <span className="text-[11px] text-zinc-500 shrink-0">
+                            ({(f.size / (1024 * 1024)).toFixed(1)} MB)
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFile(idx)}
+                          className="p-1 text-zinc-500 hover:text-rose-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Step 3: Anti-Reup Recipe */}
+              <div className="glass-card rounded-2xl p-5 space-y-4">
+                <span className="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-pink-400" />
+                  3. Công thức xào chống trùng lặp (Anti-Reup)
+                </span>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Độ dài (giây)
+                    </label>
+                    <select
+                      value={targetDurationSec}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setTargetDurationSec(next);
+                        if (selectedProductId)
+                          void loadPlan(selectedProductId, next);
+                      }}
+                      className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
+                    >
+                      <option value={12}>12 giây</option>
+                      <option value={15}>15 giây</option>
+                      <option value={20}>20 giây</option>
+                      <option value={25}>25 giây</option>
+                      <option value={30}>30 giây</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Cắt viền trên (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={25}
+                      value={cropTop}
+                      onChange={(e) => setCropTop(Number(e.target.value) || 0)}
+                      className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Cắt viền đáy (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={cropBottom}
+                      onChange={(e) =>
+                        setCropBottom(Number(e.target.value) || 0)
+                      }
+                      className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Tốc độ (x)
+                    </label>
+                    <select
+                      value={speed}
+                      onChange={(e) => setSpeed(Number(e.target.value))}
+                      className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
+                    >
+                      <option value={1.0}>1.00x (Gốc)</option>
+                      <option value={1.06}>1.06x (Đổi nhịp nhẹ)</option>
+                      <option value={1.12}>1.12x (Nhanh cuốn)</option>
+                      <option value={1.18}>1.18x (Tua nhanh)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300 pt-1">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={interleave}
+                      onChange={(e) => setInterleave(e.target.checked)}
+                      className="accent-pink-500"
+                    />
+                    Cắt ghép xen kẽ 2.8s (khi ≥2 clip)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={colorTweak}
+                      onChange={(e) => setColorTweak(e.target.checked)}
+                      className="accent-pink-500"
+                    />
+                    Đổi nhẹ màu & độ nét
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={mirror}
+                      onChange={(e) => setMirror(e.target.checked)}
+                      className="accent-pink-500"
+                    />
+                    Lật gương ngang
+                  </label>
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="text-zinc-400">Zoom:</span>
+                    <input
+                      type="number"
+                      min={100}
+                      max={125}
+                      value={zoomPercent}
+                      onChange={(e) =>
+                        setZoomPercent(Number(e.target.value) || 100)
+                      }
+                      className="w-16 rounded-lg bg-zinc-950 border border-white/15 px-2 py-1 text-xs text-white text-center"
+                    />
+                    <span className="text-zinc-500">%</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Step 4: Vietnamese Narration */}
+              <div className="glass-card rounded-2xl p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={enableVoice}
+                      onChange={(e) => setEnableVoice(e.target.checked)}
+                      className="accent-pink-500"
+                    />
+                    <Mic className="w-3.5 h-3.5 text-pink-400" />
+                    4. Xóa tiếng gốc TQ & Ghép giọng review tiếng Việt
+                  </label>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={voiceProvider}
+                      onChange={(e) =>
+                        setVoiceProvider(
+                          e.target.value as "capcut" | "elevenlabs" | "google",
+                        )
+                      }
+                      disabled={!enableVoice}
+                      className="rounded-lg bg-zinc-950 border border-white/15 px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-pink-500"
+                    >
+                      <option value="capcut">CapCut (Vibi · tự nhiên)</option>
+                      <option value="elevenlabs">ElevenLabs (Vibi)</option>
+                      <option value="google">Google VN (siêu nhanh ~2s)</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={
+                        previewingVoice || !voiceScript.trim() || !enableVoice
+                      }
+                      onClick={handlePreviewVoice}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-500/35 text-pink-200 text-[11px] font-medium disabled:opacity-45"
+                    >
+                      {previewingVoice ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Mic className="w-3 h-3" />
+                      )}
+                      Nghe thử
                     </button>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                </div>
 
-          {/* Step 3: Anti-Reup Recipe */}
-          <div className="glass-card rounded-2xl p-5 space-y-4">
-            <span className="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-pink-400" />
-              3. Công thức xào chống trùng lặp (Anti-Reup)
-            </span>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
-                  Độ dài (giây)
-                </label>
-                <select
-                  value={targetDurationSec}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    setTargetDurationSec(next);
-                    if (selectedProductId) void loadPlan(selectedProductId, next);
-                  }}
-                  className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
-                >
-                  <option value={12}>12 giây</option>
-                  <option value={15}>15 giây</option>
-                  <option value={20}>20 giây</option>
-                  <option value={25}>25 giây</option>
-                  <option value={30}>30 giây</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
-                  Cắt viền trên (%)
-                </label>
                 <input
-                  type="number"
-                  min={0}
-                  max={25}
-                  value={cropTop}
-                  onChange={(e) => setCropTop(Number(e.target.value) || 0)}
-                  className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
+                  value={hookTitle}
+                  onChange={(e) => setHookTitle(e.target.value)}
+                  placeholder="Tiêu đề video khi lưu Kho nội dung..."
+                  className="w-full rounded-xl bg-black/50 border border-white/10 px-3 py-2 text-xs text-white focus:outline-none focus:border-pink-500"
                 />
-              </div>
 
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
-                  Cắt viền đáy (%)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={cropBottom}
-                  onChange={(e) => setCropBottom(Number(e.target.value) || 0)}
-                  className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
-                  Tốc độ (x)
-                </label>
-                <select
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="w-full rounded-lg bg-zinc-950 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
-                >
-                  <option value={1.0}>1.00x (Gốc)</option>
-                  <option value={1.06}>1.06x (Đổi nhịp nhẹ)</option>
-                  <option value={1.12}>1.12x (Nhanh cuốn)</option>
-                  <option value={1.18}>1.18x (Tua nhanh)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300 pt-1">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={interleave}
-                  onChange={(e) => setInterleave(e.target.checked)}
-                  className="accent-pink-500"
-                />
-                Cắt ghép xen kẽ 2.8s (khi ≥2 clip)
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={colorTweak}
-                  onChange={(e) => setColorTweak(e.target.checked)}
-                  className="accent-pink-500"
-                />
-                Đổi nhẹ màu & độ nét
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={mirror}
-                  onChange={(e) => setMirror(e.target.checked)}
-                  className="accent-pink-500"
-                />
-                Lật gương ngang
-              </label>
-              <div className="inline-flex items-center gap-1.5">
-                <span className="text-zinc-400">Zoom:</span>
-                <input
-                  type="number"
-                  min={100}
-                  max={125}
-                  value={zoomPercent}
-                  onChange={(e) => setZoomPercent(Number(e.target.value) || 100)}
-                  className="w-16 rounded-lg bg-zinc-950 border border-white/15 px-2 py-1 text-xs text-white text-center"
-                />
-                <span className="text-zinc-500">%</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Step 4: Vietnamese Narration */}
-          <div className="glass-card rounded-2xl p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={enableVoice}
-                  onChange={(e) => setEnableVoice(e.target.checked)}
-                  className="accent-pink-500"
-                />
-                <Mic className="w-3.5 h-3.5 text-pink-400" />
-                4. Xóa tiếng gốc TQ & Ghép giọng review tiếng Việt
-              </label>
-
-              <div className="flex items-center gap-2">
-                <select
-                  value={voiceProvider}
-                  onChange={(e) =>
-                    setVoiceProvider(
-                      e.target.value as "capcut" | "elevenlabs" | "google"
-                    )
-                  }
+                <textarea
+                  rows={4}
+                  value={voiceScript}
+                  onChange={(e) => setVoiceScript(e.target.value)}
                   disabled={!enableVoice}
-                  className="rounded-lg bg-zinc-950 border border-white/15 px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-pink-500"
-                >
-                  <option value="capcut">CapCut (Vibi · tự nhiên)</option>
-                  <option value="elevenlabs">ElevenLabs (Vibi)</option>
-                  <option value="google">Google VN (siêu nhanh ~2s)</option>
-                </select>
-                <button
-                  type="button"
-                  disabled={previewingVoice || !voiceScript.trim() || !enableVoice}
-                  onClick={handlePreviewVoice}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-500/35 text-pink-200 text-[11px] font-medium disabled:opacity-45"
-                >
-                  {previewingVoice ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Mic className="w-3 h-3" />
-                  )}
-                  Nghe thử
-                </button>
-              </div>
-            </div>
+                  placeholder="Lời thuyết minh tiếng Việt sẽ tự căn tốc độ khớp trọn vẹn độ dài video..."
+                  className="w-full rounded-xl bg-black/50 border border-white/10 p-3 text-xs text-zinc-100 leading-relaxed focus:outline-none focus:border-pink-500 disabled:opacity-45"
+                />
 
-            <input
-              value={hookTitle}
-              onChange={(e) => setHookTitle(e.target.value)}
-              placeholder="Tiêu đề video khi lưu Kho nội dung..."
-              className="w-full rounded-xl bg-black/50 border border-white/10 px-3 py-2 text-xs text-white focus:outline-none focus:border-pink-500"
-            />
-
-            <textarea
-              rows={4}
-              value={voiceScript}
-              onChange={(e) => setVoiceScript(e.target.value)}
-              disabled={!enableVoice}
-              placeholder="Lời thuyết minh tiếng Việt sẽ tự căn tốc độ khớp trọn vẹn độ dài video..."
-              className="w-full rounded-xl bg-black/50 border border-white/10 p-3 text-xs text-zinc-100 leading-relaxed focus:outline-none focus:border-pink-500 disabled:opacity-45"
-            />
-
-            {voiceAudioUrl && (
-              <audio src={voiceAudioUrl} controls className="w-full h-8" />
-            )}
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                disabled={rendering || sourceFiles.length === 0}
-                onClick={handleRemixVideo}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-pink-glow text-white text-sm font-semibold disabled:opacity-45"
-              >
-                {rendering ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Scissors className="w-4 h-4" />
+                {voiceAudioUrl && (
+                  <audio src={voiceAudioUrl} controls className="w-full h-8" />
                 )}
-                {rendering
-                  ? "Đang xào video & ghép giọng..."
-                  : `Xào Video ${targetDurationSec}s & Lưu Kho`}
-              </button>
-            </div>
-          </div>
+
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={rendering || sourceFiles.length === 0}
+                    onClick={handleRemixVideo}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-pink-glow text-white text-sm font-semibold disabled:opacity-45"
+                  >
+                    {rendering ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Scissors className="w-4 h-4" />
+                    )}
+                    {rendering
+                      ? "Đang xào video & ghép giọng..."
+                      : `Xào Video ${targetDurationSec}s & Lưu Kho`}
+                  </button>
+                </div>
+              </div>
             </>
           )}
         </div>
@@ -1139,7 +1253,8 @@ function RemixStudioInner() {
                 <Film className="w-10 h-10 text-zinc-700 mx-auto" />
                 <p className="text-xs text-zinc-500">
                   Tải 1–3 clip MP4 từ Douyin/1688 bên trái rồi bấm{" "}
-                  <strong className="text-pink-300">Xào Video</strong> — thành phẩm sạch logo + giọng tiếng Việt sẽ hiện ngay tại đây!
+                  <strong className="text-pink-300">Xào Video</strong> — thành
+                  phẩm sạch logo + giọng tiếng Việt sẽ hiện ngay tại đây!
                 </p>
               </div>
             )}
