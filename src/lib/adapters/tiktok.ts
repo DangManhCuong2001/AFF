@@ -72,19 +72,48 @@ export class TikTokAdapter implements ChannelAdapter {
         .join(" ")
         .slice(0, 2200);
 
-      // Prefer Inbox upload for safe review, or Direct Post when scope allows
+      // Prefer Direct Post PUBLIC_TO_EVERYONE when scope allows;
+      // if TikTok rejects because the app is still unaudited/Sandbox, gracefully fall back to SELF_ONLY.
       const useDirectPost = Boolean(
         (await tikTokTokenStore.get())?.scope?.includes("video.publish"),
       );
 
-      const init = useDirectPost
-        ? await initDirectPost({
+      let actualPrivacy: "PUBLIC_TO_EVERYONE" | "SELF_ONLY" | "INBOX_DRAFT" =
+        useDirectPost ? "PUBLIC_TO_EVERYONE" : "INBOX_DRAFT";
+      let sandboxFallbackNote = "";
+
+      let init;
+      if (useDirectPost) {
+        try {
+          init = await initDirectPost({
             title: caption,
-            privacyLevel: "SELF_ONLY",
+            privacyLevel: "PUBLIC_TO_EVERYONE",
             videoSize: buffer.length,
             isAigc: true,
-          })
-        : await initInboxUpload(buffer.length);
+          });
+        } catch (pubErr) {
+          const msg = pubErr instanceof Error ? pubErr.message : String(pubErr);
+          if (
+            msg.includes("unaudited_client") ||
+            msg.includes("private") ||
+            msg.includes("sandbox")
+          ) {
+            actualPrivacy = "SELF_ONLY";
+            sandboxFallbackNote =
+              " (App đang ở Sandbox chưa duyệt Audit nên TikTok bắt buộc để Riêng tư — bạn mở app TikTok gắn giỏ hàng rồi bật Công khai nhé!)";
+            init = await initDirectPost({
+              title: caption,
+              privacyLevel: "SELF_ONLY",
+              videoSize: buffer.length,
+              isAigc: true,
+            });
+          } else {
+            throw pubErr;
+          }
+        }
+      } else {
+        init = await initInboxUpload(buffer.length);
+      }
 
       let offset = 0;
       while (offset < buffer.length) {
@@ -94,10 +123,17 @@ export class TikTokAdapter implements ChannelAdapter {
         offset = end;
       }
 
+      const modeLabel =
+        actualPrivacy === "PUBLIC_TO_EVERYONE"
+          ? "Công khai (PUBLIC)"
+          : actualPrivacy === "SELF_ONLY"
+            ? "Riêng tư (SELF_ONLY)"
+            : "Hộp thư nháp (Inbox Draft)";
+
       return {
         ok: true,
         externalPostId: init.publishId,
-        log: `[LIVE] Đã đẩy Video MP4 (${(buffer.length / 1024 / 1024).toFixed(2)} MB) lên TikTok (${useDirectPost ? "Direct Post - SELF_ONLY" : "Inbox Draft"}, Publish ID: ${init.publishId}).`,
+        log: `Đã đẩy Video MP4 (${(buffer.length / 1024 / 1024).toFixed(2)} MB) lên TikTok ở chế độ ${modeLabel}${sandboxFallbackNote}`,
       };
     } catch (err) {
       return {
