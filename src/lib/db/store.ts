@@ -22,7 +22,9 @@ import {
   DEFAULT_WORKSPACE_ID,
 } from "./seed";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR = process.env.VERCEL
+  ? "/tmp/.vipee-data"
+  : path.join(process.cwd(), ".data");
 const DATA_FILE = path.join(DATA_DIR, "sandbox-db.json");
 
 let supabaseClient: SupabaseClient | null = null;
