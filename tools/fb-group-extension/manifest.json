@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Vipee FB Group Auto-Poster",
+  "version": "1.1.0",
+  "description": "Tự động đăng bài giãn cách, quét Group và báo bình luận mới từ Vipee (vipee.io.vn / localhost:3000).",
+  "permissions": [
+    "alarms",
+    "notifications",
+    "tabs",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.vipee.io.vn/*",
+    "https://vipee.io.vn/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "https://www.facebook.com/*",
+    "https://facebook.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.facebook.com/groups/*",
+        "https://facebook.com/groups/*",
+        "https://www.facebook.com/search/groups*",
+        "https://facebook.com/search/groups*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Marketall FB Auto-Poster"
+  }
+}

@@ -1,0 +1,837 @@
+import { NextRequest, NextResponse } from "next/server";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { existsSync } from "node:fs";
+import { readFile, unlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import ffmpegStaticImport from "ffmpeg-static";
+import {
+  generateSmartVietnameseVoice,
+  type MarketallVoiceProvider,
+} from "@/lib/audio/vibi";
+
+const execFileAsync = promisify(execFile);
+
+const VIDEO_CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Expose-Headers":
+    "X-Voice-Status, X-Localize-Title, X-Localize-Narration, X-Localize-Blur-Bands, X-Localize-Duration, X-Localize-Ocr, X-Saved-Public-Url",
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: VIDEO_CORS_HEADERS });
+}
+
+export async function GET() {
+  return NextResponse.json(
+    {
+      ok: true,
+      ffmpeg: Boolean(resolveFfmpegBin()),
+      appleVisionOcr: existsSync(
+        path.join(process.cwd(), "tools", "vision-ocr", "detect-zh")
+      ),
+    },
+    { headers: VIDEO_CORS_HEADERS }
+  );
+}
+
+function resolveFfmpegBin(): string | null {
+  const candidates = [
+    typeof ffmpegStaticImport === "string" ? ffmpegStaticImport : null,
+    path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
+    path.join(
+      process.cwd(),
+      "node_modules",
+      ".pnpm",
+      "ffmpeg-static@5.3.0",
+      "node_modules",
+      "ffmpeg-static",
+      "ffmpeg"
+    ),
+  ].filter(Boolean) as string[];
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  return null;
+}
+
+async function probeMedia(
+  ffmpegBin: string,
+  filePath: string
+): Promise<{ durationSec: number; width: number; height: number; hasAudio: boolean }> {
+  try {
+    await execFileAsync(ffmpegBin, ["-i", filePath], { timeout: 10_000 });
+    return { durationSec: 15, width: 720, height: 1280, hasAudio: false };
+  } catch (err: unknown) {
+    const stderr = String((err as { stderr?: string })?.stderr || "");
+    const durMatch = stderr.match(/Duration:\s*(\d{2}):(\d{2}):(\d{2}\.\d+)/);
+    const durationSec = durMatch
+      ? Number(durMatch[1]) * 3600 + Number(durMatch[2]) * 60 + Number(durMatch[3])
+      : 15;
+    const dimMatch = stderr.match(/Video:.*?,\s*(\d{2,5})x(\d{2,5})/);
+    const width = dimMatch ? Number(dimMatch[1]) : 720;
+    const height = dimMatch ? Number(dimMatch[2]) : 1280;
+    const hasAudio = /Stream #\d+:\d+.*Audio:/i.test(stderr);
+    return { durationSec, width, height, hasAudio };
+  }
+}
+
+interface ChineseTextBand {
+  yStartPct: number;
+  yEndPct: number;
+  xStartPct?: number;
+  xEndPct?: number;
+  startSec?: number;
+  endSec?: number;
+}
+
+interface SubtitleLine {
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+interface LocalizationPlan {
+  productSummary: string;
+  chineseTranscript: string;
+  vietnameseNarration: string;
+  chineseTextBands: ChineseTextBand[];
+  vietnameseSubtitles: SubtitleLine[];
+  hookTitle: string;
+}
+
+function formatAssTime(sec: number): string {
+  const s = Math.max(0, sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  const whole = Math.floor(rem);
+  const cs = Math.min(99, Math.round((rem - whole) * 100));
+  return `${h}:${String(m).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+function escapeAssText(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\{/g, "(")
+    .replace(/\}/g, ")")
+    .replace(/\r?\n/g, "\\N")
+    .trim();
+}
+
+/**
+ * Splits a full Vietnamese narration into crisp 5-8 word TikTok-style subtitle chunks
+ * synced precisely to [audioStartSec, audioStartSec + actualSpokenDurSec] with natural punctuation pause weights.
+ */
+function buildTimedSubtitlesFromNarration(
+  narration: string,
+  audioStartSec: number,
+  actualSpokenDurSec: number
+): SubtitleLine[] {
+  const clean = narration.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+
+  // Split by punctuation first, then wrap long clauses into <= 8 words per line
+  const rawParts = clean
+    .split(/(?<=[.!?,;…])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const lines: string[] = [];
+  for (const part of rawParts) {
+    const words = part.split(/\s+/);
+    if (words.length <= 8) {
+      lines.push(part);
+    } else {
+      for (let i = 0; i < words.length; i += 7) {
+        lines.push(words.slice(i, i + 7).join(" "));
+      }
+    }
+  }
+
+  // Weight each line by spoken syllable/char length PLUS natural TTS pause after punctuation
+  const weights = lines.map((l) => {
+    const base = Math.max(4, l.replace(/\s+/g, "").length);
+    const pauseBonus = /[.!?…]$/.test(l) ? 6.5 : /[,;:]$/.test(l) ? 3.0 : 0.8;
+    return base + pauseBonus;
+  });
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  const usableDur = Math.max(1.5, actualSpokenDurSec);
+  let cursor = Math.max(0, audioStartSec);
+
+  return lines.map((text, idx) => {
+    const dur = Math.max(0.55, (weights[idx] / totalWeight) * usableDur);
+    const startSec = cursor;
+    const endSec = cursor + dur;
+    cursor = endSec;
+    return { startSec, endSec, text };
+  });
+}
+
+function generateAssFile(params: {
+  width: number;
+  height: number;
+  subtitles: SubtitleLine[];
+  subtitleCenterYPct: number;
+}): string {
+  const { width, height, subtitles, subtitleCenterYPct } = params;
+  // Convert center Y percentage (0=top, 100=bottom) to ASS MarginV (distance from bottom for Alignment=2)
+  const marginV = Math.max(
+    40,
+    Math.min(
+      Math.round(height * 0.45),
+      Math.round(height * (1 - subtitleCenterYPct / 100) - 20)
+    )
+  );
+  const fontSize = Math.max(28, Math.round(width * 0.05));
+
+  const header = `[Script Info]
+ScriptType: v4.00+
+PlayResX: ${width}
+PlayResY: ${height}
+WrapStyle: 1
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,${fontSize},&H00FFFFFF,&H0000FFFF,&H00101018,&H88000000,-1,0,0,0,100,100,0,0,1,3.5,1.5,2,42,42,${marginV},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`;
+
+  const events = subtitles
+    .filter((s) => s.text.trim())
+    .map(
+      (s) =>
+        `Dialogue: 0,${formatAssTime(s.startSec)},${formatAssTime(s.endSec)},Default,,0,0,0,,${escapeAssText(s.text)}`
+    )
+    .join("\n");
+
+  return `${header}${events}\n`;
+}
+
+async function analyzeChineseVideoWithGemini(params: {
+  audioBuf: Buffer | null;
+  frameBuffers: { timeSec: number; data: Buffer }[];
+  durationSec: number;
+  fileNameHint: string;
+}): Promise<LocalizationPlan> {
+  const { audioBuf, frameBuffers, durationSec, fileNameHint } = params;
+  const minWords = Math.round(Math.min(durationSec, 45) * 3.2);
+  const maxWords = Math.round(Math.min(durationSec, 45) * 4.3);
+
+  const fallback: LocalizationPlan = {
+    productSummary: fileNameHint.replace(/\.[^.]+$/, ""),
+    chineseTranscript: "",
+    vietnameseNarration:
+      "Mọi người xem món đồ trang trí siêu xinh này nè! Thiết kế tinh tế, màu sắc nổi bật giúp không gian nhà cửa nhìn ấm cúng và có điểm nhấn hẳn lên. Dùng cực kỳ tiện, treo lên là thấy đẹp ngay, ai đang tìm đồ decor đẹp mà giá mềm thì bấm vào giỏ hàng bên dưới chốt liền nha!",
+    chineseTextBands: [
+      { yStartPct: 71, yEndPct: 84, xStartPct: 5, xEndPct: 95, startSec: 0, endSec: durationSec },
+    ],
+    vietnameseSubtitles: [],
+    hookTitle: "Món đồ decor siêu xinh ai nhìn cũng mê!",
+  };
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return fallback;
+
+  const parts: Record<string, unknown>[] = [];
+  if (audioBuf && audioBuf.length > 500 && audioBuf.length < 12_000_000) {
+    parts.push({
+      inlineData: { mimeType: "audio/mpeg", data: audioBuf.toString("base64") },
+    });
+  }
+  for (const frame of frameBuffers) {
+    parts.push({
+      text: `[Frame at ${frame.timeSec.toFixed(1)}s]`,
+    });
+    parts.push({
+      inlineData: { mimeType: "image/jpeg", data: frame.data.toString("base64") },
+    });
+  }
+
+  parts.push({
+    text: `You are an expert Vietnamese TikTok/Reels localization director.
+I attached the audio track and ${frameBuffers.length} sampled frames from a ${durationSec.toFixed(1)}-second Chinese product video (filename hint: "${fileNameHint}").
+
+Analyze BOTH the Chinese speech in the audio AND any burned-in Chinese text/subtitles/banners visible in the frames, then return STRICT VALID JSON:
+{
+  "productSummary": "Short Vietnamese description of the product shown",
+  "chineseTranscript": "Original Chinese speech you heard (if any)",
+  "vietnameseNarration": "Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese (${minWords}-${maxWords} words so it fits ${durationSec.toFixed(0)}s smoothly from start to finish, ending with a complete CTA sentence). NO Chinese words!",
+  "hookTitle": "Catchy Vietnamese title <= 65 chars for TikTok/Reels",
+  "chineseTextBands": [
+    {
+      "yStartPct": 72,
+      "yEndPct": 83,
+      "xStartPct": 8,
+      "xEndPct": 92,
+      "startSec": 0,
+      "endSec": ${durationSec.toFixed(1)}
+    }
+  ]
+}
+
+CRITICAL RULES for "chineseTextBands":
+- Inspect EVERY frame carefully for burned-in Chinese subtitles, top titles, or watermarks!
+- Report TIGHT vertical percentage bounds (yStartPct to yEndPct, where 0=top, 100=bottom) covering ONLY the exact text height (typically a slim 4% to 6% band for 1 line of subtitles — do NOT make it tall!).
+- If Chinese subtitles only appear in part of the video (e.g., from 25s to ${durationSec.toFixed(0)}s), set startSec slightly earlier (e.g., 24) and endSec to ${durationSec.toFixed(1)} so the clean part stays unblurred!
+- If you see NO burned-in Chinese text in any frame, return an empty array [].`,
+  });
+
+  for (const model of [
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash-lite",
+  ]) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.4,
+            },
+          }),
+          signal: AbortSignal.timeout(35_000),
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) {
+        const parsed = JSON.parse(text);
+        if (parsed.vietnameseNarration) {
+          const bands: ChineseTextBand[] = Array.isArray(parsed.chineseTextBands)
+            ? parsed.chineseTextBands
+                .map((b: Record<string, unknown>) => ({
+                  yStartPct: Math.max(0, Math.min(95, Number(b.yStartPct) || 72)),
+                  yEndPct: Math.max(5, Math.min(100, Number(b.yEndPct) || 84)),
+                  xStartPct: Math.max(0, Math.min(80, Number(b.xStartPct ?? 4))),
+                  xEndPct: Math.max(20, Math.min(100, Number(b.xEndPct ?? 96))),
+                  startSec: Math.max(0, Number(b.startSec ?? 0)),
+                  endSec: Math.min(durationSec, Number(b.endSec ?? durationSec)),
+                }))
+                .filter((b: ChineseTextBand) => b.yEndPct > b.yStartPct + 2)
+                .slice(0, 3)
+            : [];
+          return {
+            productSummary: String(parsed.productSummary || fallback.productSummary),
+            chineseTranscript: String(parsed.chineseTranscript || ""),
+            vietnameseNarration: String(parsed.vietnameseNarration).trim(),
+            hookTitle: String(parsed.hookTitle || fallback.hookTitle).trim(),
+            chineseTextBands: bands,
+            vietnameseSubtitles: [],
+          };
+        }
+      }
+    } catch {
+      continue;
+    }
+  }
+  return fallback;
+}
+
+interface OcrDetection {
+  file: string;
+  text: string;
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+}
+
+/**
+ * Runs native macOS Apple Vision OCR (VNRecognizeTextRequest zh-Hans/zh-Hant)
+ * across sampled video frames to get PIXEL-EXACT bounding boxes & exact timestamps
+ * of every burned-in Chinese subtitle / text region!
+ */
+async function detectChineseBandsWithAppleVision(params: {
+  ffmpegBin: string;
+  inputPath: string;
+  targetDur: number;
+  id: string;
+  tempFiles: string[];
+}): Promise<ChineseTextBand[] | null> {
+  const visionBin = path.join(process.cwd(), "tools", "vision-ocr", "detect-zh");
+  if (!existsSync(visionBin)) return null;
+
+  const stepSec = Math.max(1.2, Math.min(2.0, params.targetDur / 24));
+  const frameEntries: { timeSec: number; filePath: string; fileName: string }[] = [];
+  for (let t = 0.5; t < params.targetDur; t += stepSec) {
+    const idx = frameEntries.length;
+    const fileName = `mkt-ocr-${params.id}-${String(idx).padStart(3, "0")}.jpg`;
+    const filePath = path.join(os.tmpdir(), fileName);
+    frameEntries.push({ timeSec: t, filePath, fileName });
+    params.tempFiles.push(filePath);
+  }
+  if (frameEntries.length === 0) return null;
+
+  // Extract all frames in ONE super-fast ffmpeg pass using fps filter
+  const outPattern = path.join(os.tmpdir(), `mkt-ocr-${params.id}-%03d.jpg`);
+  const fpsRate = (1 / stepSec).toFixed(4);
+  try {
+    await execFileAsync(
+      params.ffmpegBin,
+      [
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        params.inputPath,
+        "-t",
+        String(params.targetDur),
+        "-vf",
+        `scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=${fpsRate}`,
+        "-q:v",
+        "4",
+        outPattern,
+      ],
+      { timeout: 25_000 }
+    );
+  } catch {
+    return null;
+  }
+
+  // Collect actual generated files (ffmpeg %03d starts at 001)
+  const actualFiles: { timeSec: number; filePath: string; fileName: string }[] = [];
+  for (let i = 1; i <= frameEntries.length + 3; i++) {
+    const fileName = `mkt-ocr-${params.id}-${String(i).padStart(3, "0")}.jpg`;
+    const filePath = path.join(os.tmpdir(), fileName);
+    if (existsSync(filePath)) {
+      params.tempFiles.push(filePath);
+      actualFiles.push({
+        timeSec: Math.min(params.targetDur, (i - 0.5) * stepSec),
+        filePath,
+        fileName,
+      });
+    }
+  }
+  if (actualFiles.length === 0) return null;
+
+  try {
+    const { stdout } = await execFileAsync(
+      visionBin,
+      actualFiles.map((f) => f.filePath),
+      { timeout: 25_000, maxBuffer: 2 * 1024 * 1024 }
+    );
+    const detections = JSON.parse(stdout.trim() || "[]") as OcrDetection[];
+    if (!Array.isArray(detections) || detections.length === 0) {
+      return [];
+    }
+
+    const timeByFile = new Map(actualFiles.map((f) => [f.fileName, f.timeSec]));
+
+    // Filter out tiny noisy detections (e.g., 1 stray char on a product tag) — keep real subtitle/title lines
+    const valid = detections.filter(
+      (d) =>
+        d.text.length >= 2 &&
+        d.hPct >= 1.2 &&
+        d.hPct <= 14 &&
+        d.wPct >= 4
+    );
+    if (valid.length === 0) return [];
+
+    // Cluster detections by vertical center Y (within 5% vertical proximity -> same subtitle/title band)
+    type Cluster = {
+      yStartPct: number;
+      yEndPct: number;
+      xStartPct: number;
+      xEndPct: number;
+      minSec: number;
+      maxSec: number;
+      count: number;
+    };
+    const clusters: Cluster[] = [];
+
+    for (const d of valid) {
+      const t = timeByFile.get(d.file) ?? 0;
+      const dTop = d.yPct;
+      const dBot = d.yPct + d.hPct;
+      const dMid = (dTop + dBot) / 2;
+
+      const match = clusters.find((c) => {
+        const cMid = (c.yStartPct + c.yEndPct) / 2;
+        return Math.abs(dMid - cMid) <= 5.5;
+      });
+      if (match) {
+        match.yStartPct = Math.min(match.yStartPct, dTop);
+        match.yEndPct = Math.max(match.yEndPct, dBot);
+        match.xStartPct = Math.min(match.xStartPct, d.xPct);
+        match.xEndPct = Math.max(match.xEndPct, d.xPct + d.wPct);
+        match.minSec = Math.min(match.minSec, t);
+        match.maxSec = Math.max(match.maxSec, t);
+        match.count++;
+      } else {
+        clusters.push({
+          yStartPct: dTop,
+          yEndPct: dBot,
+          xStartPct: d.xPct,
+          xEndPct: d.xPct + d.wPct,
+          minSec: t,
+          maxSec: t,
+          count: 1,
+        });
+      }
+    }
+
+    // Sort by frequency (most persistent subtitle band first) and return tight exact pixel bounds!
+    return clusters
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3)
+      .map((c) => ({
+        yStartPct: Math.max(0, c.yStartPct - 0.8),
+        yEndPct: Math.min(100, c.yEndPct + 0.8),
+        xStartPct: Math.max(2, c.xStartPct - 4),
+        xEndPct: Math.min(98, c.xEndPct + 4),
+        startSec: Math.max(0, c.minSec - stepSec),
+        endSec: Math.min(params.targetDur, c.maxSec + stepSec),
+      }));
+  } catch {
+    return null;
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const ffmpegBin = resolveFfmpegBin();
+  if (!ffmpegBin) {
+    return NextResponse.json(
+      { error: "Chưa tìm thấy binary ffmpeg trên máy." },
+      { status: 500 }
+    );
+  }
+
+  const tempFiles: string[] = [];
+  try {
+    const form = await req.formData();
+    const file = form.get("file");
+    const localPublicPath = String(form.get("localPublicPath") || "").trim();
+
+    let inputPath = "";
+    let fileNameHint = "video.mp4";
+    const id = crypto.randomUUID().slice(0, 8);
+
+    if (file instanceof File && file.size > 500) {
+      fileNameHint = file.name;
+      inputPath = path.join(os.tmpdir(), `mkt-loc-in-${id}.mp4`);
+      await writeFile(inputPath, Buffer.from(await file.arrayBuffer()));
+      tempFiles.push(inputPath);
+    } else if (localPublicPath) {
+      // Allow testing local files safely inside public/vids-input/
+      const safeRel = localPublicPath.replace(/^\/+/, "");
+      const resolved = path.resolve(process.cwd(), "public", safeRel);
+      const allowedRoot = path.resolve(process.cwd(), "public", "vids-input");
+      if (!resolved.startsWith(allowedRoot) || !existsSync(resolved)) {
+        return NextResponse.json(
+          { error: "Không tìm thấy file video nguồn hợp lệ." },
+          { status: 400 }
+        );
+      }
+      inputPath = resolved;
+      fileNameHint = path.basename(resolved);
+    } else {
+      return NextResponse.json(
+        { error: "Vui lòng tải lên 1 file video Trung Quốc (MP4/MOV)." },
+        { status: 400 }
+      );
+    }
+
+    const voiceProvider: MarketallVoiceProvider =
+      form.get("voiceProvider") === "google" ||
+      form.get("voiceProvider") === "elevenlabs"
+        ? (form.get("voiceProvider") as MarketallVoiceProvider)
+        : "capcut";
+    const maxDurationSec = Math.max(
+      0,
+      Math.min(90, Number(form.get("maxDurationSec") ?? 0))
+    );
+    const customNarration = String(form.get("customNarration") || "").trim();
+    const saveToPublicName = String(form.get("saveToPublicName") || "").trim();
+
+    const media = await probeMedia(ffmpegBin, inputPath);
+    const targetDur =
+      maxDurationSec > 0 ? Math.min(media.durationSec, maxDurationSec) : media.durationSec;
+
+    // 1. Extract low-bitrate audio MP3 + 6 evenly spaced keyframes for Gemini analysis
+    let audioBuf: Buffer | null = null;
+    if (media.hasAudio) {
+      const tmpAudio = path.join(os.tmpdir(), `mkt-loc-aud-${id}.mp3`);
+      tempFiles.push(tmpAudio);
+      await execFileAsync(
+        ffmpegBin,
+        [
+          "-v",
+          "error",
+          "-y",
+          "-i",
+          inputPath,
+          "-t",
+          String(targetDur),
+          "-vn",
+          "-ac",
+          "1",
+          "-ar",
+          "16000",
+          "-b:a",
+          "32k",
+          tmpAudio,
+        ],
+        { timeout: 25_000 }
+      ).catch(() => {});
+      if (existsSync(tmpAudio)) {
+        audioBuf = await readFile(tmpAudio);
+      }
+    }
+
+    const sampleCount = 6;
+    const frameBuffers: { timeSec: number; data: Buffer }[] = [];
+    for (let i = 0; i < sampleCount; i++) {
+      const t = Number(
+        Math.min(targetDur - 0.3, ((i + 0.5) / sampleCount) * targetDur).toFixed(2)
+      );
+      const framePath = path.join(os.tmpdir(), `mkt-loc-f-${id}-${i}.jpg`);
+      tempFiles.push(framePath);
+      try {
+        await execFileAsync(
+          ffmpegBin,
+          [
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            String(Math.max(0, t)),
+            "-i",
+            inputPath,
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=360:-2",
+            "-q:v",
+            "6",
+            framePath,
+          ],
+          { timeout: 10_000 }
+        );
+        if (existsSync(framePath)) {
+          frameBuffers.push({ timeSec: t, data: await readFile(framePath) });
+        }
+      } catch {
+        // skip failed frame
+      }
+    }
+
+    // 2. Run Gemini Multimodal (translate audio) AND native macOS Apple Vision OCR (pixel-exact Chinese text boxes) IN PARALLEL!
+    const [plan, visionBands] = await Promise.all([
+      analyzeChineseVideoWithGemini({
+        audioBuf,
+        frameBuffers,
+        durationSec: targetDur,
+        fileNameHint,
+      }),
+      detectChineseBandsWithAppleVision({
+        ffmpegBin,
+        inputPath,
+        targetDur,
+        id,
+        tempFiles,
+      }),
+    ]);
+
+    // Prefer pixel-exact Apple Vision OCR boxes whenever available!
+    const activeBands =
+      visionBands !== null ? visionBands : plan.chineseTextBands;
+    const usedExactOcr = visionBands !== null;
+
+    const finalNarration = customNarration || plan.vietnameseNarration;
+
+    // 3. Generate Vietnamese Voiceover
+    const voiceResult = await generateSmartVietnameseVoice(finalNarration, {
+      provider: voiceProvider,
+      timeoutMs: 90_000,
+      fallbackGoogle: true,
+    });
+    const tmpVoice = path.join(os.tmpdir(), `mkt-loc-vo-${id}.mp3`);
+    tempFiles.push(tmpVoice);
+    await writeFile(tmpVoice, voiceResult.audio);
+    const voiceMedia = await probeMedia(ffmpegBin, tmpVoice);
+    const voiceDur = voiceMedia.durationSec;
+
+    // 4. Compute EXACT audio tempo & spoken duration FIRST so subtitles match the voice 1:1!
+    let audioStartSec = 0.2;
+    let appliedTempo = 1.0;
+    let audioFilter = "adelay=200|200,apad,volume=1.15";
+    if (voiceDur && targetDur) {
+      const usable = Math.max(2, targetDur - 0.3);
+      if (voiceDur > usable) {
+        appliedTempo = Math.min(1.65, Math.max(1.02, voiceDur / usable));
+        audioStartSec = 0.0;
+        audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
+      } else if (voiceDur < usable - 1.2) {
+        appliedTempo = Math.max(0.88, Math.min(0.98, voiceDur / (usable - 0.3)));
+        audioStartSec = 0.2;
+        audioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
+      }
+    }
+    const actualSpokenDurSec = voiceDur
+      ? Math.min(targetDur - audioStartSec, voiceDur / appliedTempo)
+      : Math.max(2, targetDur - audioStartSec);
+
+    // 5. Build ASS Vietnamese subtitle file synced to EXACT [audioStartSec, audioStartSec + actualSpokenDurSec]
+    const primaryBand = activeBands[0];
+    const subtitleCenterYPct = primaryBand
+      ? (primaryBand.yStartPct + primaryBand.yEndPct) / 2
+      : 78;
+
+    const timedSubs = buildTimedSubtitlesFromNarration(
+      finalNarration,
+      audioStartSec,
+      actualSpokenDurSec
+    );
+    const assContent = generateAssFile({
+      width: 720,
+      height: 1280,
+      subtitles: timedSubs,
+      subtitleCenterYPct,
+    });
+    const tmpAss = path.join(os.tmpdir(), `mkt-loc-sub-${id}.ass`);
+    tempFiles.push(tmpAss);
+    await writeFile(tmpAss, assContent, "utf8");
+
+    // 6. Build FFmpeg filter_complex:
+    //    - Scale/crop to clean 720x1280 9:16
+    //    - Apply timed Gaussian Blur + frosted dark pill over EVERY detected Chinese text band
+    //    - Overlay crisp Vietnamese ASS subtitles on top
+    //    - Sync Vietnamese narration audio to video duration (original Chinese audio 100% muted!)
+    const filterParts: string[] = [
+      `[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,format=yuv420p[vbase]`,
+    ];
+    let currentVideoLabel = "[vbase]";
+
+    activeBands.forEach((band, idx) => {
+      // Exact pixel bounding box from Apple Vision OCR (full width across detected text + generous horizontal margin, tight exact vertical bounds!)
+      const xLeft = usedExactOcr ? Math.max(2, (band.xStartPct ?? 4) - 4) : 4;
+      const xRight = usedExactOcr ? Math.min(98, (band.xEndPct ?? 96) + 4) : 96;
+      const bx = Math.round((720 * xLeft) / 100);
+      const bw = Math.max(160, Math.min(720 - bx, Math.round((720 * (xRight - xLeft)) / 100)));
+
+      const yTop = Math.max(0, band.yStartPct - (usedExactOcr ? 0.6 : 1.0));
+      const yBot = Math.min(100, band.yEndPct + (usedExactOcr ? 0.6 : 1.0));
+      const by = Math.round((1280 * yTop) / 100);
+      const bh = Math.max(
+        48,
+        Math.min(1280 - by, Math.round((1280 * (yBot - yTop)) / 100))
+      );
+      const sT = Math.max(0, band.startSec ?? 0).toFixed(2);
+      const eT = Math.min(targetDur, band.endSec ?? targetDur).toFixed(2);
+      const enableExpr = `between(t,${sT},${eT})`;
+
+      const baseTag = `vb${idx}`;
+      const srcTag = `vs${idx}`;
+      const blurTag = `vbl${idx}`;
+      const nextTag = `vo${idx}`;
+
+      filterParts.push(
+        `${currentVideoLabel}split[${baseTag}][${srcTag}]`,
+        `[${srcTag}]crop=${bw}:${bh}:${bx}:${by},gblur=sigma=22,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.32:t=fill[${blurTag}]`,
+        `[${baseTag}][${blurTag}]overlay=${bx}:${by}:enable='${enableExpr}'[${nextTag}]`
+      );
+      currentVideoLabel = `[${nextTag}]`;
+    });
+
+    // Escape path for libass filter
+    const escapedAssPath = tmpAss.replace(/\\/g, "/").replace(/:/g, "\\:");
+    filterParts.push(`${currentVideoLabel}ass='${escapedAssPath}'[vfinal]`);
+    filterParts.push(`[1:a]${audioFilter}[afinal]`);
+
+    const tmpOut = path.join(os.tmpdir(), `mkt-loc-out-${id}.mp4`);
+    tempFiles.push(tmpOut);
+
+    await execFileAsync(
+      ffmpegBin,
+      [
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        inputPath,
+        "-i",
+        tmpVoice,
+        "-t",
+        String(targetDur),
+        "-filter_complex",
+        filterParts.join(";"),
+        "-map",
+        "[vfinal]",
+        "-map",
+        "[afinal]",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "20",
+        "-preset",
+        "fast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-shortest",
+        "-movflags",
+        "+faststart",
+        tmpOut,
+      ],
+      { timeout: 120_000, maxBuffer: 512 * 1024 }
+    );
+
+    const outBuf = await readFile(tmpOut);
+
+    // Optional: save directly to public/vids-output/ for instant local preview/download
+    let savedPublicUrl = "";
+    if (saveToPublicName) {
+      const cleanName = saveToPublicName.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const outDir = path.join(process.cwd(), "public", "vids-output");
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(outDir, { recursive: true });
+      await writeFile(path.join(outDir, cleanName), outBuf);
+      savedPublicUrl = `/vids-output/${cleanName}`;
+    }
+
+    return new NextResponse(new Uint8Array(outBuf), {
+      status: 200,
+      headers: {
+        ...VIDEO_CORS_HEADERS,
+        "Content-Type": "video/mp4",
+        "Cache-Control": "no-store",
+        "X-Voice-Status": encodeURIComponent(`merged-${voiceResult.providerUsed}`),
+        "X-Localize-Title": encodeURIComponent(plan.hookTitle.slice(0, 120)),
+        "X-Localize-Narration": encodeURIComponent(finalNarration.slice(0, 500)),
+        "X-Localize-Blur-Bands": String(activeBands.length),
+        "X-Localize-Ocr": usedExactOcr ? "apple-vision" : "gemini-fallback",
+        "X-Localize-Duration": String(Math.round(targetDur)),
+        ...(savedPublicUrl ? { "X-Saved-Public-Url": savedPublicUrl } : {}),
+      },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Lỗi Việt hóa video Trung Quốc.",
+      },
+      { status: 500, headers: VIDEO_CORS_HEADERS }
+    );
+  } finally {
+    await Promise.all(tempFiles.map((f) => unlink(f).catch(() => {})));
+  }
+}

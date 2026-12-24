@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local sandbox database
+.data/
+
+# Local test videos & compiled macOS OCR binary
+output/
+public/vids-input/
+public/vids-output/
+tools/vision-ocr/detect-zh

@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #060609;
+  --foreground: #fafafa;
 }
 
 @theme inline {
@@ -12,15 +12,90 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
+  background-color: #060609;
+  background-image:
+    radial-gradient(ellipse 65% 50% at 15% -10%, rgba(236, 72, 153, 0.16), transparent 60%),
+    radial-gradient(ellipse 50% 45% at 88% 10%, rgba(217, 70, 239, 0.12), transparent 55%),
+    radial-gradient(ellipse 40% 40% at 50% 100%, rgba(244, 63, 94, 0.08), transparent 60%);
+  background-attachment: fixed;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+.bg-grid-pattern {
+  background-size: 32px 32px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+}
+
+.glass-card {
+  background: linear-gradient(
+    180deg,
+    rgba(24, 24, 32, 0.78) 0%,
+    rgba(13, 13, 19, 0.88) 100%
+  );
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
+    0 12px 32px -12px rgba(0, 0, 0, 0.7);
+}
+
+.glass-card-pink {
+  background: linear-gradient(
+    145deg,
+    rgba(236, 72, 153, 0.12) 0%,
+    rgba(17, 17, 24, 0.88) 55%,
+    rgba(217, 70, 239, 0.08) 100%
+  );
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(236, 72, 153, 0.28);
+  box-shadow:
+    0 1px 0 0 rgba(244, 114, 182, 0.2) inset,
+    0 16px 40px -16px rgba(236, 72, 153, 0.28);
+}
+
+.btn-pink-glow {
+  background: linear-gradient(135deg, #ec4899 0%, #d946ef 55%, #f43f5e 100%);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.25) inset,
+    0 8px 24px -6px rgba(236, 72, 153, 0.55);
+  transition: all 0.2s ease;
+}
+
+.btn-pink-glow:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.35) inset,
+    0 10px 28px -4px rgba(236, 72, 153, 0.7);
+  transform: translateY(-1px);
+}
+
+::selection {
+  background: rgba(236, 72, 153, 0.4);
+  color: #ffffff;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #09090d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(236, 72, 153, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(236, 72, 153, 0.55);
 }

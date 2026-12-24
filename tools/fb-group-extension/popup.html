@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Vipee FB Auto-Poster</title>
+    <style>
+      body {
+        width: 310px;
+        margin: 0;
+        padding: 16px;
+        background: #0b0b10;
+        color: #f4f4f5;
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+      }
+      .title {
+        font-size: 14px;
+        font-weight: 700;
+        color: #f472b6;
+        margin-bottom: 4px;
+      }
+      .sub {
+        font-size: 11px;
+        color: #a1a1aa;
+        margin-bottom: 12px;
+      }
+      .card {
+        background: #16161f;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: 4px 0;
+        font-size: 12px;
+      }
+      select {
+        width: 100%;
+        margin-top: 6px;
+        padding: 7px 8px;
+        border-radius: 8px;
+        background: #09090e;
+        color: #f4f4f5;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        font-size: 12px;
+      }
+      .ok { color: #34d399; font-weight: 600; }
+      .err { color: #fb7185; font-weight: 600; }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border: none;
+        border-radius: 9px;
+        background: linear-gradient(135deg, #ec4899, #db2777);
+        color: #fff;
+        font-weight: 600;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.5; }
+    </style>
+  </head>
+  <body>
+    <div class="title">Vipee FB Auto-Poster</div>
+    <div class="sub">Tự động đăng Group, quét nhóm & báo bình luận</div>
+    <div class="card">
+      <div style="font-size: 11px; color: #a1a1aa;">Máy chủ Vipee:</div>
+      <select id="apiBaseSelect">
+        <option value="auto">Tự động (Local nếu bật → Live vipee.io.vn)</option>
+        <option value="https://www.vipee.io.vn">Chỉ Live: https://www.vipee.io.vn</option>
+        <option value="http://localhost:3000">Chỉ Local: http://localhost:3000</option>
+      </select>
+    </div>
+    <div class="card">
+      <div class="row">
+        <span>Kết nối Vipee:</span>
+        <span id="connStatus" class="err">Đang kiểm tra...</span>
+      </div>
+      <div class="row">
+        <span>Bài đang chờ lịch:</span>
+        <span id="pendingCount">0</span>
+      </div>
+    </div>
+    <button id="checkBtn">Kiểm tra lịch ngay</button>
+    <script src="popup.js"></script>
+  </body>
+</html>
