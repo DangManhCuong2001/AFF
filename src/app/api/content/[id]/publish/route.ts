@@ -79,6 +79,7 @@ export async function POST(
       ...item,
       thumbnailUrl: item.thumbnailUrl || productImages[0] || null,
       imageUrls: productImages,
+      isAigc: Boolean(body.isAigc),
     };
 
     const adapter = getChannelAdapter(targetPlatform);

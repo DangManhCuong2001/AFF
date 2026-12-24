@@ -82,6 +82,10 @@ export class TikTokAdapter implements ChannelAdapter {
         useDirectPost ? "PUBLIC_TO_EVERYONE" : "INBOX_DRAFT";
       let sandboxFallbackNote = "";
 
+      const isAigc = Boolean(
+        (item as ContentItem & { isAigc?: boolean }).isAigc,
+      );
+
       let init;
       if (useDirectPost) {
         try {
@@ -89,7 +93,7 @@ export class TikTokAdapter implements ChannelAdapter {
             title: caption,
             privacyLevel: "PUBLIC_TO_EVERYONE",
             videoSize: buffer.length,
-            isAigc: true,
+            isAigc,
           });
         } catch (pubErr) {
           const msg = pubErr instanceof Error ? pubErr.message : String(pubErr);
@@ -105,7 +109,7 @@ export class TikTokAdapter implements ChannelAdapter {
               title: caption,
               privacyLevel: "SELF_ONLY",
               videoSize: buffer.length,
-              isAigc: true,
+              isAigc,
             });
           } else {
             throw pubErr;

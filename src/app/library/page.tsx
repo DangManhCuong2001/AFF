@@ -135,6 +135,7 @@ function ContentLibraryInner() {
   const [newLinkLabel, setNewLinkLabel] = useState("");
   const [newLinkUrl, setNewLinkUrl] = useState("");
   const [savingLinkId, setSavingLinkId] = useState<string | null>(null);
+  const [aigcByVideoId, setAigcByVideoId] = useState<Record<string, boolean>>({});
 
   const setFeedback = (
     msg: { type: "success" | "error" | "info"; text: string } | null
@@ -471,6 +472,7 @@ function ContentLibraryInner() {
         body: JSON.stringify({
           action: "publish",
           ...(targetPlatform ? { targetPlatform } : {}),
+          isAigc: Boolean(aigcByVideoId[id]),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1202,6 +1204,20 @@ function ContentLibraryInner() {
                           {(item.publishedPlatforms || []).filter((r) => !r.groupId).length}/4 kênh
                         </span>
                       </div>
+                      <label className="inline-flex items-center gap-2 text-[11px] text-zinc-400 hover:text-zinc-200 select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(aigcByVideoId[item.id])}
+                          onChange={(e) =>
+                            setAigcByVideoId((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.checked,
+                            }))
+                          }
+                          className="rounded border-white/20 bg-black/60 accent-pink-500"
+                        />
+                        <span>Gắn nhãn &ldquo;Nội dung do AI tạo&rdquo; khi đăng TikTok</span>
+                      </label>
                       <div className="flex flex-wrap gap-1.5">
                         {PLATFORM_META.map((pm) => {
                           const published = item.publishedPlatforms?.some(
