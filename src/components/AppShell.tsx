@@ -183,6 +183,10 @@ function TopChannelHeader({
 
   const connectedCount = pills.filter((p) => p.state === "connected").length;
 
+  useEffect(() => {
+    onRefresh();
+  }, [pathname, onRefresh]);
+
   return (
     <header className="sticky top-0 z-30 h-14 px-6 lg:px-8 border-b border-white/[0.07] bg-[#09090e]/85 backdrop-blur-xl flex items-center justify-between gap-4">
       <div className="flex items-center gap-2.5 min-w-0">
@@ -250,7 +254,6 @@ function TopChannelHeader({
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
   const [pills, setPills] = useState<ChannelPill[]>(DEFAULT_PILLS);
   const [loadingStatus, setLoadingStatus] = useState(false);
 
@@ -267,10 +270,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setLoadingStatus(false);
     }
   }, []);
-
-  useEffect(() => {
-    void loadChannelStatus();
-  }, [pathname, loadChannelStatus]);
 
   useEffect(() => {
     const onFocus = () => void loadChannelStatus();
@@ -347,7 +346,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <TopChannelHeader
             pills={pills}
             loading={loadingStatus}
-            onRefresh={() => void loadChannelStatus()}
+            onRefresh={loadChannelStatus}
           />
         </Suspense>
         <div className="max-w-6xl w-full mx-auto p-6 lg:p-8 flex-1">
