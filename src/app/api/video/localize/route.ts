@@ -661,10 +661,35 @@ export async function POST(req: NextRequest) {
       fallbackGoogle: true,
     });
     const tmpVoice = path.join(os.tmpdir(), `mkt-loc-vo-${id}.mp3`);
-    tempFiles.push(tmpVoice);
-    await writeFile(tmpVoice, voiceResult.audio);
-    let voiceMedia = await probeMedia(ffmpegBin, tmpVoice);
-    let voiceDur = voiceMedia.durationSec;
+    const tmpVoiceWav = path.join(os.tmpdir(), `mkt-loc-vo-${id}.wav`);
+    tempFiles.push(tmpVoice, tmpVoiceWav);
+
+    const decodeVoiceToExactWav = async (audioBufIn: Buffer): Promise<number> => {
+      await writeFile(tmpVoice, audioBufIn);
+      await execFileAsync(
+        ffmpegBin,
+        [
+          "-v",
+          "error",
+          "-y",
+          "-i",
+          tmpVoice,
+          "-ar",
+          "44100",
+          "-ac",
+          "2",
+          "-c:a",
+          "pcm_s16le",
+          tmpVoiceWav,
+        ],
+        { timeout: 20_000 }
+      );
+      const wavStat = await readFile(tmpVoiceWav);
+      // 44100 Hz * 2 channels * 2 bytes/sample = 176400 bytes/sec (100% exact, zero MP3 VBR estimate error!)
+      return Math.max(0, (wavStat.length - 44) / 176400);
+    };
+
+    let voiceDur = await decodeVoiceToExactWav(voiceResult.audio);
 
     if (!customNarration && voiceDur > 0 && targetDur >= 12 && voiceDur < targetDur * 0.9) {
       const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -707,9 +732,7 @@ export async function POST(req: NextRequest) {
                 timeoutMs: 90_000,
                 fallbackGoogle: true,
               });
-              await writeFile(tmpVoice, voiceResult.audio);
-              voiceMedia = await probeMedia(ffmpegBin, tmpVoice);
-              voiceDur = voiceMedia.durationSec;
+              voiceDur = await decodeVoiceToExactWav(voiceResult.audio);
             }
           }
         } catch {
@@ -821,7 +844,7 @@ export async function POST(req: NextRequest) {
         "-i",
         inputPath,
         "-i",
-        tmpVoice,
+        tmpVoiceWav,
         "-t",
         String(targetDur),
         "-filter_complex",
