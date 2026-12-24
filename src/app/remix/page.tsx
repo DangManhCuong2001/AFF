@@ -388,18 +388,21 @@ function RemixStudioInner() {
           action: "create_video",
           productId: localizeProductId || null,
           title: `[Việt hóa ${duration}s] ${title}`,
+          body: narration || localizeCustomScript.trim() || title,
           videoUrl: publicVideoUrl,
           durationSec: duration,
         }),
       });
       const saveData = await saveRes.json().catch(() => ({}));
-      if (saveData.content?.id) {
+      if (saveRes.ok && saveData.content?.id) {
         setSavedContentId(saveData.content.id);
       }
 
       setStatusMsg({
-        type: "success",
-        text: `Hoàn tất Việt hóa Video ${duration}s! Đã tắt tiếng Trung, che mờ ${blurBands} vùng chữ Trung, đè phụ đề & ghép giọng tiếng Việt (${voiceStatus.replace("merged-", "")}).`,
+        type: saveRes.ok ? "success" : "error",
+        text: saveRes.ok
+          ? `Hoàn tất & đã lưu vào Kho Video (${duration}s)! Đã tắt tiếng Trung, che mờ ${blurBands} vùng chữ Trung, đè phụ đề & ghép giọng (${voiceStatus.replace("merged-", "")}).`
+          : `Đã tạo xong video nhưng chưa lưu được vào Kho (${saveData.error || `HTTP ${saveRes.status}`}). Bạn vẫn có thể tải MP4 về máy!`,
       });
     } catch (err) {
       setStatusMsg({
