@@ -222,9 +222,9 @@ async function analyzeChineseVideoWithGemini(params: {
   fileNameHint: string;
 }): Promise<LocalizationPlan> {
   const { audioBuf, frameBuffers, durationSec, fileNameHint } = params;
-  const minWords = Math.round(durationSec * 4.0);
-  const targetWords = Math.round(durationSec * 4.4);
-  const maxWords = Math.round(durationSec * 4.9);
+  const minWords = Math.round(durationSec * 4.6);
+  const targetWords = Math.round(durationSec * 5.0);
+  const maxWords = Math.round(durationSec * 5.6);
 
   const fallback: LocalizationPlan = {
     productSummary: fileNameHint.replace(/\.[^.]+$/, ""),
@@ -264,7 +264,7 @@ Analyze BOTH the Chinese speech in the audio AND any burned-in Chinese text/subt
 {
   "productSummary": "Short Vietnamese description of the product shown",
   "chineseTranscript": "Original Chinese speech you heard (if any)",
-  "vietnameseNarration": "Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese. CRITICAL LENGTH REQUIREMENT: Vietnamese TTS reads fast (~4.4 words/second), so for this ${durationSec.toFixed(0)}-second video you MUST write between ${minWords} and ${maxWords} Vietnamese words (aim for ~${targetWords} words) so the narration runs smoothly from 0s all the way to ${durationSec.toFixed(0)}s without stopping early, ending with a complete CTA sentence. NO Chinese words!",
+  "vietnameseNarration": "Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese. CRITICAL LENGTH REQUIREMENT: CapCut Vietnamese TTS reads very fast (~5.0 words/second), so for this ${durationSec.toFixed(0)}-second video you MUST write between ${minWords} and ${maxWords} Vietnamese words (aim for ~${targetWords} words — DO NOT summarize or cut short!) so the narration runs smoothly from 0s all the way to ${durationSec.toFixed(0)}s without stopping early, ending with a complete CTA sentence. NO Chinese words!",
   "hookTitle": "Catchy Vietnamese title <= 65 chars for TikTok/Reels",
   "chineseTextBands": [
     {
@@ -666,11 +666,11 @@ export async function POST(req: NextRequest) {
     let voiceMedia = await probeMedia(ffmpegBin, tmpVoice);
     let voiceDur = voiceMedia.durationSec;
 
-    if (!customNarration && voiceDur > 0 && targetDur >= 15 && voiceDur < targetDur * 0.8) {
+    if (!customNarration && voiceDur > 0 && targetDur >= 12 && voiceDur < targetDur * 0.9) {
       const apiKey = process.env.GEMINI_API_KEY?.trim();
       if (apiKey) {
         const curWords = finalNarration.trim().split(/\s+/).length;
-        const neededWords = Math.round(curWords * ((targetDur * 0.94) / voiceDur));
+        const neededWords = Math.round(curWords * ((targetDur * 1.05) / voiceDur));
         try {
           const expRes = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -683,12 +683,12 @@ export async function POST(req: NextRequest) {
                     role: "user",
                     parts: [
                       {
-                        text: `Viết dài hơn lời thoại review tiếng Việt sau từ ${curWords} từ lên khoảng ${neededWords} từ (để đọc vừa khít video ${Math.round(targetDur)} giây, không bị hụt giọng giữa chừng). Giữ nguyên ý chính và phong cách KOC tự nhiên, thêm chi tiết mô tả công dụng/chất liệu/trải nghiệm thực tế và câu kêu gọi chốt đơn ở cuối. CHỈ trả về đoạn văn tiếng Việt thuần, không tiêu đề, không ngoặc kép, không chữ Trung:\n\n${finalNarration}`,
+                        text: `Lời thoại review tiếng Việt hiện tại chỉ có ${curWords} từ (đọc hết trong ${voiceDur.toFixed(0)} giây, quá ngắn so với video dài ${Math.round(targetDur)} giây). Hãy viết dài ra thành ĐÚNG KHOẢNG ${neededWords} từ (tuyệt đối không ngắn hơn ${Math.round(neededWords * 0.95)} từ) để đọc phủ kín tới giây cuối cùng của video ${Math.round(targetDur)} giây. Giữ nguyên ý chính và phong cách KOC tự nhiên, bổ sung thêm mô tả chi tiết ngoại hình, cảm nhận thực tế, cách dùng, độ bền, gợi ý không gian phù hợp và câu kêu gọi chốt đơn ở cuối. CHỈ trả về đoạn văn tiếng Việt thuần, không tiêu đề, không ngoặc kép, không chữ Trung:\n\n${finalNarration}`,
                       },
                     ],
                   },
                 ],
-                generationConfig: { temperature: 0.5 },
+                generationConfig: { temperature: 0.55 },
               }),
               signal: AbortSignal.timeout(15_000),
             }
@@ -700,7 +700,7 @@ export async function POST(req: NextRequest) {
             )
               .replace(/^["'`]+|["'`]+$/g, "")
               .trim();
-            if (expanded.split(/\s+/).length > curWords + 15) {
+            if (expanded.split(/\s+/).length > curWords + 10) {
               finalNarration = expanded;
               voiceResult = await generateSmartVietnameseVoice(finalNarration, {
                 provider: voiceProvider,
@@ -728,8 +728,8 @@ export async function POST(req: NextRequest) {
         appliedTempo = Math.min(1.65, Math.max(1.02, voiceDur / usable));
         audioStartSec = 0.0;
         audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
-      } else if (voiceDur < usable - 1.2) {
-        appliedTempo = Math.max(0.88, Math.min(0.98, voiceDur / (usable - 0.3)));
+      } else if (voiceDur < usable - 0.8) {
+        appliedTempo = Math.max(0.82, Math.min(0.98, voiceDur / (usable - 0.2)));
         audioStartSec = 0.2;
         audioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
       }
@@ -737,6 +737,10 @@ export async function POST(req: NextRequest) {
     const actualSpokenDurSec = voiceDur
       ? Math.min(targetDur - audioStartSec, voiceDur / appliedTempo)
       : Math.max(2, targetDur - audioStartSec);
+
+    console.log(
+      `[localize] targetDur=${targetDur.toFixed(1)}s voiceDur=${voiceDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length} appliedTempo=${appliedTempo.toFixed(3)} actualSpoken=${actualSpokenDurSec.toFixed(1)}s`
+    );
 
     // 5. Build ASS Vietnamese subtitle file synced to EXACT [audioStartSec, audioStartSec + actualSpokenDurSec]
     const primaryBand = activeBands[0];

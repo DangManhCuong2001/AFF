@@ -355,9 +355,6 @@ function RemixStudioInner() {
       const duration = Number(res.headers.get("X-Localize-Duration") || 15);
 
       setLocalizeResultMeta({ title, narration, blurBands, duration });
-      if (narration && !localizeCustomScript) {
-        setLocalizeCustomScript(narration);
-      }
 
       const mp4Blob = await res.blob();
       const localUrl = URL.createObjectURL(mp4Blob);
