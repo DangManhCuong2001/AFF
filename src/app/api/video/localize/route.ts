@@ -185,19 +185,32 @@ function generateAssFile(params: {
   subtitles: SubtitleLine[];
   subtitleCenterYPct: number;
   topHookTitle?: string;
+  studioMode?: boolean;
   totalDurationSec?: number;
 }): string {
-  const { width, height, subtitles, subtitleCenterYPct, topHookTitle, totalDurationSec } = params;
+  const {
+    width,
+    height,
+    subtitles,
+    subtitleCenterYPct,
+    topHookTitle,
+    studioMode,
+    totalDurationSec,
+  } = params;
   // Convert center Y percentage (0=top, 100=bottom) to ASS MarginV (distance from bottom for Alignment=2)
-  const marginV = Math.max(
-    40,
-    Math.min(
-      Math.round(height * 0.45),
-      Math.round(height * (1 - subtitleCenterYPct / 100) - 20),
-    ),
-  );
-  const fontSize = Math.max(28, Math.round(width * 0.05));
-  const hookFontSize = Math.max(30, Math.round(width * 0.052));
+  const marginV = studioMode
+    ? 175
+    : Math.max(
+        40,
+        Math.min(
+          Math.round(height * 0.45),
+          Math.round(height * (1 - subtitleCenterYPct / 100) - 20),
+        ),
+      );
+  const fontSize = studioMode
+    ? Math.max(32, Math.round(width * 0.052))
+    : Math.max(28, Math.round(width * 0.05));
+  const hookFontSize = Math.max(30, Math.round(width * 0.049));
 
   const header = `[Script Info]
 ScriptType: v4.00+
@@ -209,15 +222,25 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,Arial,${fontSize},&H00FFFFFF,&H0000FFFF,&H00101018,&H88000000,-1,0,0,0,100,100,0,0,1,3.5,1.5,2,42,42,${marginV},1
-Style: Hook,Arial,${hookFontSize},&H005CD1FF,&H0000FFFF,&H00101018,&H99000000,-1,0,0,0,100,100,0,0,1,4.0,1.8,8,54,116,38,1
+Style: Hook,Arial,${hookFontSize},&H005CD1FF,&H0000FFFF,&H00101018,&H99000000,-1,0,0,0,100,100,0,0,1,3.2,1.2,8,34,34,126,1
+Style: BrandTitle,Arial,30,&H00FFFFFF,&H00FFFFFF,&H000D0E12,&H00000000,-1,0,0,0,100,100,1,0,1,2.0,0,7,128,32,36,1
+Style: BrandSub,Arial,20,&H00248CFF,&H00248CFF,&H000D0E12,&H00000000,-1,0,0,0,100,100,1.5,0,1,1.5,0,7,128,32,74,1
+Style: CtaBar,Arial,22,&H00D4D4D8,&H00D4D4D8,&H000D0E12,&H00000000,-1,0,0,0,100,100,0.5,0,1,1.5,0,2,36,36,118,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
 
+  const endAss = totalDurationSec ? formatAssTime(totalDurationSec) : "0:01:00.00";
+  let studioEvents = "";
+  if (studioMode && totalDurationSec) {
+    studioEvents += `Dialogue: 1,0:00:00.00,${endAss},BrandTitle,,0,0,0,,ĐỒ HAY MỖI NGÀY\n`;
+    studioEvents += `Dialogue: 1,0:00:00.00,${endAss},BrandSub,,0,0,0,,REVIEW ĐỒ HAY · GIÁ TỐT MỖI NGÀY\n`;
+    studioEvents += `Dialogue: 1,0:00:00.00,${endAss},CtaBar,,0,0,0,,► Bấm giỏ hàng góc trái xem ưu đãi ngay\n`;
+  }
   const hookEvent =
     topHookTitle && topHookTitle.trim() && totalDurationSec
-      ? `Dialogue: 1,0:00:00.00,${formatAssTime(totalDurationSec)},Hook,,0,0,0,,${escapeAssText(topHookTitle.trim().toUpperCase())}\n`
+      ? `Dialogue: 1,0:00:00.00,${endAss},Hook,,0,0,0,,${escapeAssText(topHookTitle.trim().toUpperCase())}\n`
       : "";
 
   const events = subtitles
@@ -228,7 +251,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     )
     .join("\n");
 
-  return `${header}${hookEvent}${events}\n`;
+  return `${header}${studioEvents}${hookEvent}${events}\n`;
 }
 
 async function analyzeChineseVideoWithGemini(params: {
@@ -615,7 +638,7 @@ export async function POST(req: NextRequest) {
     const logoPathCandidate = path.join(
       process.cwd(),
       "public",
-      "logo-do-hay-moi-ngay.png"
+      "logo-do-hay-moi-ngay.png",
     );
     const activeLogoPath =
       brandLogo && existsSync(logoPathCandidate) ? logoPathCandidate : null;
@@ -629,7 +652,9 @@ export async function POST(req: NextRequest) {
       if (existsSync(bgmDir)) {
         const { readdir } = await import("node:fs/promises");
         const tracks = (await readdir(bgmDir))
-          .filter((f) => /\.(mp3|m4a|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
+          .filter(
+            (f) => /\.(mp3|m4a|wav|aac|ogg)$/i.test(f) && !f.startsWith("."),
+          )
           .sort();
         if (tracks.length > 0) {
           const picked =
@@ -649,11 +674,18 @@ export async function POST(req: NextRequest) {
         : media.durationSec;
 
     // Build dynamic Re-Cut Edit Decision List (Hook from climax + interleaved jump-cuts + alternating camera angles)
-    type RecutSegment = { start: number; end: number; angle: "hook" | "wide" | "left" | "right" | "center" };
+    type RecutSegment = {
+      start: number;
+      end: number;
+      angle: "hook" | "wide" | "left" | "right" | "center";
+    };
     const recutSegments: RecutSegment[] = [];
     if (smartRecut && sourceDur >= 10) {
       // 1. HOOK (3.0s): pull showcase climax from ~68% of the video to open with maximum impact!
-      const hookStart = Math.max(0, Math.min(sourceDur - 3.2, sourceDur * 0.68));
+      const hookStart = Math.max(
+        0,
+        Math.min(sourceDur - 3.2, sourceDur * 0.68),
+      );
       recutSegments.push({
         start: Number(hookStart.toFixed(2)),
         end: Number(Math.min(sourceDur, hookStart + 3.0).toFixed(2)),
@@ -685,7 +717,12 @@ export async function POST(req: NextRequest) {
         if (even[i]) reordered.push(even[i]);
       }
 
-      const angleCycle: RecutSegment["angle"][] = ["left", "wide", "right", "center"];
+      const angleCycle: RecutSegment["angle"][] = [
+        "left",
+        "wide",
+        "right",
+        "center",
+      ];
       reordered.slice(0, 7).forEach((seg, idx) => {
         recutSegments.push({
           ...seg,
@@ -700,8 +737,8 @@ export async function POST(req: NextRequest) {
             3,
             recutSegments.reduce(
               (sum, s) => sum + (s.end - s.start) / videoSpeedFactor,
-              0
-            )
+              0,
+            ),
           )
         : Math.max(3, sourceDur / videoSpeedFactor);
 
@@ -938,8 +975,9 @@ export async function POST(req: NextRequest) {
       width: 720,
       height: 1280,
       subtitles: timedSubs,
-      subtitleCenterYPct: reviewFrame ? 86 : subtitleCenterYPct,
+      subtitleCenterYPct: reviewFrame ? 83 : subtitleCenterYPct,
       topHookTitle: reviewFrame ? plan.hookTitle : undefined,
+      studioMode: reviewFrame,
       totalDurationSec: targetDur,
     });
     const tmpAss = path.join(os.tmpdir(), `mkt-loc-sub-${id}.ass`);
@@ -994,7 +1032,7 @@ export async function POST(req: NextRequest) {
     if (recutSegments.length > 0) {
       const splitOuts = recutSegments.map((_, i) => `[vrc_s${i}]`).join("");
       filterParts.push(
-        `${currentVideoLabel}split=${recutSegments.length}${splitOuts}`
+        `${currentVideoLabel}split=${recutSegments.length}${splitOuts}`,
       );
       const angleFilterMap: Record<string, string> = {
         hook: "scale=850:1512,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
@@ -1007,12 +1045,12 @@ export async function POST(req: NextRequest) {
       recutSegments.forEach((seg, idx) => {
         const angleFilter = angleFilterMap[seg.angle] || angleFilterMap.wide;
         filterParts.push(
-          `[vrc_s${idx}]trim=start=${seg.start}:end=${seg.end},setpts=(PTS-STARTPTS)/${videoSpeedFactor.toFixed(3)},${angleFilter}[vrc_c${idx}]`
+          `[vrc_s${idx}]trim=start=${seg.start}:end=${seg.end},setpts=(PTS-STARTPTS)/${videoSpeedFactor.toFixed(3)},${angleFilter}[vrc_c${idx}]`,
         );
         concatInputs.push(`[vrc_c${idx}]`);
       });
       filterParts.push(
-        `${concatInputs.join("")}concat=n=${recutSegments.length}:v=1:a=0[vrecut]`
+        `${concatInputs.join("")}concat=n=${recutSegments.length}:v=1:a=0[vrecut]`,
       );
       currentVideoLabel = "[vrecut]";
     }
@@ -1024,7 +1062,7 @@ export async function POST(req: NextRequest) {
     }
     if (colorGrade) {
       remixChain.push(
-        `eq=contrast=1.06:brightness=0.02:saturation=1.18,unsharp=5:5:0.45:5:5:0.0`
+        `eq=contrast=1.06:brightness=0.02:saturation=1.18,unsharp=5:5:0.45:5:5:0.0`,
       );
     }
     if (mirror) {
@@ -1035,13 +1073,16 @@ export async function POST(req: NextRequest) {
       currentVideoLabel = "[vremixed]";
     }
 
-    // Optional Review Frame: blurred ambient background + crisp framed inner video leaving clean top Hook space
+    // Optional Branded Studio Layout: signature dark charcoal canvas + warm orange-gold framed video window + live progress bar + top brand header!
     if (reviewFrame) {
       filterParts.push(
         `${currentVideoLabel}split[vfbg_src][vffg_src]`,
-        `[vfbg_src]gblur=sigma=32,eq=brightness=-0.16:saturation=1.15[vfbg]`,
-        `[vffg_src]scale=648:1024:force_original_aspect_ratio=increase,crop=648:1024,pad=656:1032:4:4:color=0xFFFFFF@0.22[vffg]`,
-        `[vfbg][vffg]overlay=(W-w)/2:168[vframed]`
+        `[vfbg_src]gblur=sigma=40,eq=brightness=-0.42:contrast=0.9:saturation=0.7,drawbox=x=0:y=0:w=720:h=232:color=0x0D0E12@0.88:t=fill,drawbox=x=0:y=972:w=720:h=308:color=0x0D0E12@0.92:t=fill,drawbox=x=24:y=978:w=672:h=6:color=0xFFFFFF@0.15:t=fill[vfbg]`,
+        `[vffg_src]scale=666:730:force_original_aspect_ratio=increase,crop=666:730,setsar=1,pad=672:736:3:3:color=0xFF8C24[vffg]`,
+        `[vfbg][vffg]overlay=24:234[vframed_base]`,
+        `color=c=0xFF8C24:s=672x6:r=30:d=${targetDur.toFixed(2)}[vpbar]`,
+        `[vframed_base][vpbar]overlay=x='24-672+672*min(1,t/${Math.max(1, targetDur).toFixed(2)})':y=978:shortest=1[vframed_pbar]`,
+        `[vframed_pbar]drawbox=x=0:y=976:w=24:h=10:color=0x0D0E12@1.0:t=fill[vframed]`,
       );
       currentVideoLabel = "[vframed]";
     }
@@ -1051,12 +1092,19 @@ export async function POST(req: NextRequest) {
     const bgmInputIdx = bgmPath ? nextInputIdx++ : -1;
     const logoInputIdx = activeLogoPath ? nextInputIdx++ : -1;
 
-    // Optional channel brand logo badge at top-right
+    // Optional channel brand logo badge (top-left in Studio Mode next to channel title; top-right in full-bleed mode)
     if (activeLogoPath && logoInputIdx >= 0) {
-      filterParts.push(
-        `[${logoInputIdx}:v]scale=84:84,format=rgba,colorchannelmixer=aa=0.92[vlogo]`,
-        `${currentVideoLabel}[vlogo]overlay=W-w-20:24[vbranded]`
-      );
+      if (reviewFrame) {
+        filterParts.push(
+          `[${logoInputIdx}:v]scale=82:82,format=rgba[vlogo]`,
+          `${currentVideoLabel}[vlogo]overlay=28:26[vbranded]`,
+        );
+      } else {
+        filterParts.push(
+          `[${logoInputIdx}:v]scale=84:84,format=rgba,colorchannelmixer=aa=0.92[vlogo]`,
+          `${currentVideoLabel}[vlogo]overlay=W-w-20:24[vbranded]`,
+        );
+      }
       currentVideoLabel = "[vbranded]";
     }
 
@@ -1068,10 +1116,10 @@ export async function POST(req: NextRequest) {
       const fadeOutStart = Math.max(0.5, targetDur - 1.5).toFixed(2);
       filterParts.push(`[1:a]${audioFilter}[avoice]`);
       filterParts.push(
-        `[${bgmInputIdx}:a]atrim=0:${targetDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.14,afade=t=in:st=0:d=0.6,afade=t=out:st=${fadeOutStart}:d=1.4[abgm]`
+        `[${bgmInputIdx}:a]atrim=0:${targetDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.14,afade=t=in:st=0:d=0.6,afade=t=out:st=${fadeOutStart}:d=1.4[abgm]`,
       );
       filterParts.push(
-        `[avoice][abgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[afinal]`
+        `[avoice][abgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[afinal]`,
       );
     } else {
       filterParts.push(`[1:a]${audioFilter}[afinal]`);
@@ -1153,7 +1201,9 @@ export async function POST(req: NextRequest) {
         "X-Localize-Blur-Bands": String(activeBands.length),
         "X-Localize-Ocr": usedExactOcr ? "apple-vision" : "gemini-fallback",
         "X-Localize-Duration": String(Math.round(targetDur)),
-        ...(bgmUsedName ? { "X-Localize-Bgm": encodeURIComponent(bgmUsedName) } : {}),
+        ...(bgmUsedName
+          ? { "X-Localize-Bgm": encodeURIComponent(bgmUsedName) }
+          : {}),
         ...(savedPublicUrl ? { "X-Saved-Public-Url": savedPublicUrl } : {}),
       },
     });

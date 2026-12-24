@@ -39,7 +39,7 @@ function RemixStudioInner() {
   const [locColorGrade, setLocColorGrade] = useState<boolean>(true);
   const [locZoomSpeed, setLocZoomSpeed] = useState<boolean>(true);
   const [locMirror, setLocMirror] = useState<boolean>(false);
-  const [locReviewFrame, setLocReviewFrame] = useState<boolean>(false);
+  const [locReviewFrame, setLocReviewFrame] = useState<boolean>(true);
   const [locBrandLogo, setLocBrandLogo] = useState<boolean>(true);
   const [locSmartRecut, setLocSmartRecut] = useState<boolean>(true);
   const [localizeCustomScript, setLocalizeCustomScript] = useState("");
@@ -686,7 +686,7 @@ function RemixStudioInner() {
                     {
                       checked: locReviewFrame,
                       set: setLocReviewFrame,
-                      label: "Khung nền blur + Tiêu đề Hook",
+                      label: "Khung Studio Độc Quyền Đồ Hay Mỗi Ngày (Chống trùng)",
                     },
                     {
                       checked: locMirror,
