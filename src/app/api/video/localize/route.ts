@@ -261,9 +261,9 @@ async function analyzeChineseVideoWithGemini(params: {
   fileNameHint: string;
 }): Promise<LocalizationPlan> {
   const { audioBuf, frameBuffers, durationSec, fileNameHint } = params;
-  const minWords = Math.round(durationSec * 4.6);
-  const targetWords = Math.round(durationSec * 5.0);
-  const maxWords = Math.round(durationSec * 5.6);
+  const minWords = Math.round(durationSec * 3.9);
+  const targetWords = Math.round(durationSec * 4.2);
+  const maxWords = Math.round(durationSec * 4.6);
 
   const fallback: LocalizationPlan = {
     productSummary: fileNameHint.replace(/\.[^.]+$/, ""),
@@ -677,7 +677,8 @@ export async function POST(req: NextRequest) {
     );
     const activeLogoPath =
       brandLogo && existsSync(logoPathCandidate) ? logoPathCandidate : null;
-    const videoSpeedFactor = zoomSpeed || smartRecut ? 1.05 : 1.0;
+    // Keep natural 1.0x video speed when interleaving AI clip so footage never looks rushed!
+    const videoSpeedFactor = aiClipPath ? 1.0 : zoomSpeed || smartRecut ? 1.03 : 1.0;
 
     // Resolve optional background music track from public/bgm/
     let bgmPath: string | null = null;
@@ -741,14 +742,15 @@ export async function POST(req: NextRequest) {
         angle: "wide",
       };
 
-      // Extract 5..6 snappy Original product slices
-      const origSliceCount = Math.min(6, Math.max(4, Math.round(sourceDur / 5.5)));
+      // Extract 4 crisp Original product slices (~2.6-2.8s each = ~10.8s total)
+      // Paired with ~8s AI clip => ~43% AI / ~57% Original (~19s total, ideal high-retention TikTok pace!)
+      const origSliceCount = 4;
       const usableSpan = Math.max(3, sourceDur - 0.8);
       const step = usableSpan / origSliceCount;
       const origSlices: { start: number; end: number }[] = [];
       for (let i = 0; i < origSliceCount; i++) {
         const s = 0.3 + i * step;
-        const dur = Math.min(step * 0.88, 3.6);
+        const dur = Math.min(step * 0.85, 2.75);
         if (s + dur <= sourceDur) {
           origSlices.push({
             start: Number(s.toFixed(2)),
