@@ -502,7 +502,23 @@ export async function GET(req: NextRequest) {
 /**
  * POST /api/vids/bridge — Actions: plan-motion | status | generate | poll
  */
+const BRIDGE_CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, x-vids-pairing",
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: BRIDGE_CORS });
+}
+
 export async function POST(req: NextRequest) {
+  const res = await handleBridgePost(req);
+  Object.entries(BRIDGE_CORS).forEach(([k, v]) => res.headers.set(k, v));
+  return res;
+}
+
+async function handleBridgePost(req: NextRequest) {
   try {
     const body = await req.json();
     const token = req.headers.get("x-vids-pairing") || "";

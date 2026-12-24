@@ -20,6 +20,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { Product } from "@/types/domain";
+import { showToast } from "@/components/ToastHost";
 
 function RemixStudioInner() {
   const [studioMode, setStudioMode] = useState<"localize" | "mashup">(
@@ -394,18 +395,20 @@ function RemixStudioInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "submit",
-          engine: "fashion-ingredients",
           prompt: extData.prompt,
-          imageDataUrls: extData.frames,
+          images: extData.frames,
           durationSec: 8,
         }),
       });
       const subData = await subRes.json().catch(() => ({}));
       if (!subRes.ok || !subData.job?.id) {
-        throw new Error(
-          subData.error ||
-            "Google Vids Bridge chưa sẵn sàng! Hãy mở Chrome đã đăng nhập Google Vids (có Extension Bridge) rồi thử lại nhé."
-        );
+        const rawErr = String(subData.error || "");
+        const friendly =
+          rawErr === "WORKER_NOT_READY"
+            ? "Chrome chưa kết nối Google Vids Bridge! Hãy mở 1 tab docs.google.com/videos trên Chrome (có cài Extension Google Vids Bridge), đợi 3 giây rồi bấm lại nút này nhé."
+            : rawErr ||
+              "Google Vids Bridge chưa sẵn sàng! Hãy kiểm tra tab Google Vids trên Chrome.";
+        throw new Error(friendly);
       }
 
       const jobId = subData.job.id as string;
@@ -456,15 +459,14 @@ function RemixStudioInner() {
       setAiClipFile(aiFile);
       setAiClipUrl("");
 
-      setStatusMsg({
-        type: "success",
-        text: `Đã tạo xong Clip AI 8s cho "${extData.productTitle}" và gắn sẵn vào ô Ghép xen kẽ! Bây giờ bấm "1-Click Việt hóa" để ghép xen kẽ ngay nhé!`,
-      });
+      const okMsg = `Đã tạo xong Clip AI 8s cho "${extData.productTitle}" và gắn sẵn vào ô Ghép xen kẽ! Bây giờ bấm "1-Click Việt hóa" để ghép xen kẽ ngay nhé!`;
+      setStatusMsg({ type: "success", text: okMsg });
+      showToast({ type: "success", text: okMsg, durationMs: 7000 });
     } catch (err) {
-      setStatusMsg({
-        type: "error",
-        text: err instanceof Error ? err.message : "Lỗi tạo Video AI từ video gốc.",
-      });
+      const errMsg =
+        err instanceof Error ? err.message : "Lỗi tạo Video AI từ video gốc.";
+      setStatusMsg({ type: "error", text: errMsg });
+      showToast({ type: "error", text: errMsg, durationMs: 8000 });
     } finally {
       setGeneratingAiClip(false);
     }
