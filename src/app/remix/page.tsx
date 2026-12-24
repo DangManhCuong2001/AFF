@@ -240,45 +240,47 @@ function RemixStudioInner() {
       const localUrl = URL.createObjectURL(mp4Blob);
       setOutputVideoUrl(localUrl);
 
-      // Upload to Supabase Storage + save to Content Library
+      // Upload to Supabase Storage + save to Content Library (works with or without product)
       let publicVideoUrl: string | null = null;
-      if (selectedProductId) {
-        setStatusMsg({
-          type: "info",
-          text: "Xào video xong! Đang lưu MP4 lên Supabase Storage & Kho nội dung...",
+      setStatusMsg({
+        type: "info",
+        text: "Xào video xong! Đang lưu MP4 lên Supabase Storage & Kho nội dung...",
+      });
+      const signRes = await fetch("/api/video/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: selectedProductId || "remix",
+          ext: "mp4",
+        }),
+      });
+      if (signRes.ok) {
+        const signData = await signRes.json();
+        const upRes = await fetch(signData.signedUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "video/mp4" },
+          body: mp4Blob,
         });
-        const signRes = await fetch("/api/video/upload-url", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productId: selectedProductId, ext: "mp4" }),
-        });
-        if (signRes.ok) {
-          const signData = await signRes.json();
-          const upRes = await fetch(signData.signedUrl, {
-            method: "PUT",
-            headers: { "Content-Type": "video/mp4" },
-            body: mp4Blob,
-          });
-          if (upRes.ok) publicVideoUrl = signData.publicUrl;
-        }
+        if (upRes.ok) publicVideoUrl = signData.publicUrl;
+      }
 
-        const saveRes = await fetch("/api/content", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "create_video",
-            productId: selectedProductId,
-            title:
-              hookTitle.trim() ||
-              `[Remix ${remixDur}s] ${selectedProduct?.name || "Video sản phẩm"}`,
-            videoUrl: publicVideoUrl,
-            durationSec: remixDur,
-          }),
-        });
-        const saveData = await saveRes.json().catch(() => ({}));
-        if (saveData.content?.id) {
-          setSavedContentId(saveData.content.id);
-        }
+      const saveRes = await fetch("/api/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_video",
+          productId: selectedProductId || null,
+          title:
+            hookTitle.trim() ||
+            `[Remix ${remixDur}s] ${selectedProduct?.name || "Video Remix"}`,
+          body: voiceScript.trim() || hookTitle.trim() || "Video Remix 9:16",
+          videoUrl: publicVideoUrl,
+          durationSec: remixDur,
+        }),
+      });
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (saveRes.ok && saveData.content?.id) {
+        setSavedContentId(saveData.content.id);
       }
 
       const voiceNote = voiceStatus.startsWith("merged-")

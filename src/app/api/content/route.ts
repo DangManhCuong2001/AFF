@@ -66,39 +66,62 @@ export async function POST(req: NextRequest) {
       store.getWorkspace(),
     ]);
 
-    // Create a multi-platform AI Video item in a product's Content Vault
+    // Create a multi-platform AI Video item in Content Vault (product is optional)
     if (body?.action === "create_video") {
-      const product = products.find((p) => p.id === body.productId);
-      if (!product) {
-        return NextResponse.json(
-          { error: "Không tìm thấy sản phẩm" },
-          { status: 404 }
-        );
+      const product = body.productId
+        ? products.find((p) => p.id === body.productId) || null
+        : null;
+
+      let title = typeof body.title === "string" ? body.title.trim() : "";
+      let contentBody = typeof body.body === "string" ? body.body.trim() : "";
+      let hashtags: string[] = Array.isArray(body.hashtags) ? body.hashtags : [];
+      let cta = typeof body.cta === "string" ? body.cta : "";
+      let providerUsed = "manual";
+
+      if ((!contentBody || !title) && product) {
+        const generated = await generatePlatformContent({
+          product,
+          platform: "tiktok",
+          format: "tiktok_script",
+          tone:
+            body.tone ||
+            "Năng động, thu hút 3 giây đầu, phù hợp đăng đa nền tảng Reels/TikTok/Shopee",
+          providerPreference: workspace.aiProvider,
+        });
+        if (!title) title = generated.title;
+        if (!contentBody) contentBody = generated.body;
+        if (hashtags.length === 0) hashtags = generated.hashtags;
+        if (!cta) cta = generated.cta;
+        providerUsed = generated.providerUsed;
       }
 
-      const generated = await generatePlatformContent({
-        product,
-        platform: "tiktok",
-        format: "tiktok_script",
-        tone: body.tone || "Năng động, thu hút 3 giây đầu, phù hợp đăng đa nền tảng Reels/TikTok/Shopee",
-        providerPreference: workspace.aiProvider,
-      });
+      if (!title) {
+        title = product ? `[Video] ${product.name}` : "Video Việt hóa / Remix";
+      }
+      if (!contentBody) {
+        contentBody = title;
+      }
+      if (hashtags.length === 0) {
+        hashtags = ["#review", "#xuhuong", "#tiktokshop"];
+      }
 
       const content = await store.createContent({
-        productId: product.id,
+        productId: product?.id || null,
         platform: "tiktok",
         format: "tiktok_script",
         mediaType: "video",
         videoUrl: body.videoUrl || null,
-        thumbnailUrl: product.images?.[0] || null,
+        thumbnailUrl: product?.images?.[0] || null,
         durationSec: Number(body.durationSec) || 15,
         publishedPlatforms: [],
-        title: body.title || generated.title,
-        body: generated.body,
-        hashtags: generated.hashtags,
-        cta: generated.cta,
+        title,
+        body: contentBody,
+        hashtags,
+        cta,
         status: "draft",
-        publishLog: `AI tạo kịch bản Video 9:16 (${generated.providerUsed}) — sẵn sàng đăng lên Facebook Reels, TikTok, Threads, Shopee.`,
+        publishLog: product
+          ? `Video 9:16 gắn sản phẩm (${providerUsed}) — sẵn sàng đăng lên Facebook Reels, TikTok, Threads, Shopee.`
+          : `Video 9:16 độc lập (Việt hóa / Remix) — sẵn sàng đăng lên Facebook Reels, TikTok, Threads.`,
       });
 
       return NextResponse.json({ content }, { status: 201 });
