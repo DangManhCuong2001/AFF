@@ -46,6 +46,8 @@ function RemixStudioInner() {
   const [locSmartRecut, setLocSmartRecut] = useState<boolean>(true);
   const [aiClipFile, setAiClipFile] = useState<File | null>(null);
   const [aiClipUrl, setAiClipUrl] = useState<string>("");
+  const [generatingAiClip, setGeneratingAiClip] = useState(false);
+  const [extractedFrames, setExtractedFrames] = useState<string[]>([]);
   const [libraryVideos, setLibraryVideos] = useState<
     Array<{ id: string; title: string; videoUrl: string }>
   >([]);
@@ -349,6 +351,122 @@ function RemixStudioInner() {
       });
     } finally {
       setRendering(false);
+    }
+  }
+
+  async function handleGenerateAiClipFromSource() {
+    if (!localizeFile) {
+      setStatusMsg({
+        type: "error",
+        text: "Hãy chọn 1 file video Trung Quốc trước để trích ảnh sản phẩm nhé!",
+      });
+      return;
+    }
+
+    setGeneratingAiClip(true);
+    setExtractedFrames([]);
+    setStatusMsg({
+      type: "info",
+      text: "Bước 1/3: Đang tự trích 3 ảnh sản phẩm sạch từ video gốc & viết prompt Veo 3...",
+    });
+
+    try {
+      const workerBase = getVideoWorkerBase();
+      const fd = new FormData();
+      fd.append("file", localizeFile);
+      const extRes = await fetch(`${workerBase}/api/video/extract-frames`, {
+        method: "POST",
+        body: fd,
+      });
+      const extData = await extRes.json().catch(() => ({}));
+      if (!extRes.ok || !Array.isArray(extData.frames) || extData.frames.length === 0) {
+        throw new Error(extData.error || "Không trích được ảnh sản phẩm từ video gốc.");
+      }
+
+      setExtractedFrames(extData.frames);
+      setStatusMsg({
+        type: "info",
+        text: `Bước 2/3: Đã trích 3 ảnh "${extData.productTitle}". Đang gửi sang Google Vids (Veo 3) tạo clip AI 8s (~1–2 phút)...`,
+      });
+
+      const subRes = await fetch(`${workerBase}/api/vids/bridge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit",
+          engine: "fashion-ingredients",
+          prompt: extData.prompt,
+          imageDataUrls: extData.frames,
+          durationSec: 8,
+        }),
+      });
+      const subData = await subRes.json().catch(() => ({}));
+      if (!subRes.ok || !subData.job?.id) {
+        throw new Error(
+          subData.error ||
+            "Google Vids Bridge chưa sẵn sàng! Hãy mở Chrome đã đăng nhập Google Vids (có Extension Bridge) rồi thử lại nhé."
+        );
+      }
+
+      const jobId = subData.job.id as string;
+      let done = false;
+      for (let attempt = 0; attempt < 90; attempt++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const stRes = await fetch(`${workerBase}/api/vids/bridge`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "status" }),
+        });
+        const stData = await stRes.json().catch(() => ({}));
+        const job = (stData.jobs || []).find((j: { id: string }) => j.id === jobId);
+        if (job?.status === "completed") {
+          done = true;
+          break;
+        }
+        if (job?.status === "failed") {
+          throw new Error(job.error || "Google Vids tạo video AI thất bại.");
+        }
+      }
+      if (!done) {
+        throw new Error("Google Vids xử lý quá thời gian chờ. Hãy kiểm tra tab Google Vids trên Chrome.");
+      }
+
+      setStatusMsg({
+        type: "info",
+        text: "Bước 3/3: Google Vids đã dựng xong! Đang tải clip AI 8s và gắn sẵn vào ô ghép xen kẽ...",
+      });
+
+      const dlRes = await fetch(`${workerBase}/api/vids/bridge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "download",
+          jobId,
+          cropBottom: 16,
+          enableVoice: false,
+        }),
+      });
+      if (!dlRes.ok) {
+        throw new Error("Không tải được file MP4 từ Google Vids Bridge.");
+      }
+      const aiBlob = await dlRes.blob();
+      const aiFile = new File([aiBlob], `ai-vids-${Date.now()}.mp4`, {
+        type: "video/mp4",
+      });
+      setAiClipFile(aiFile);
+      setAiClipUrl("");
+
+      setStatusMsg({
+        type: "success",
+        text: `Đã tạo xong Clip AI 8s cho "${extData.productTitle}" và gắn sẵn vào ô Ghép xen kẽ! Bây giờ bấm "1-Click Việt hóa" để ghép xen kẽ ngay nhé!`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Lỗi tạo Video AI từ video gốc.",
+      });
+    } finally {
+      setGeneratingAiClip(false);
     }
   }
 
@@ -754,23 +872,58 @@ function RemixStudioInner() {
 
               {/* Optional AI Video Clip Interleaving (Hybrid AI + Original!) */}
               <div className="rounded-xl bg-gradient-to-r from-fuchsia-500/10 to-pink-500/10 border border-fuchsia-400/30 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-fuchsia-200">
                     ✨ Ghép xen kẽ Video AI (Tùy chọn — 3 giây đầu Hook AI + đan xen cảnh thật)
                   </span>
-                  {(aiClipFile || aiClipUrl) && (
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setAiClipFile(null);
-                        setAiClipUrl("");
-                      }}
-                      className="text-[11px] text-rose-300 hover:text-rose-200 underline"
+                      disabled={!localizeFile || generatingAiClip || rendering}
+                      onClick={() => void handleGenerateAiClipFromSource()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border border-fuchsia-400/45 text-fuchsia-100 text-[11px] font-semibold disabled:opacity-45"
                     >
-                      Bỏ chọn
+                      {generatingAiClip ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3 h-3" />
+                      )}
+                      {generatingAiClip
+                        ? "Đang tạo Clip AI (Google Vids)..."
+                        : "⚡ Tạo Clip AI từ chính video gốc"}
                     </button>
-                  )}
+                    {(aiClipFile || aiClipUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiClipFile(null);
+                          setAiClipUrl("");
+                        }}
+                        className="text-[11px] text-rose-300 hover:text-rose-200 underline"
+                      >
+                        Bỏ chọn
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {extractedFrames.length > 0 && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-[10px] text-zinc-400">3 ảnh SP trích từ video gốc:</span>
+                    {extractedFrames.map((src, i) => (
+                      <img
+                        key={i}
+                        src={src}
+                        alt={`Frame ${i + 1}`}
+                        className="w-10 h-14 object-cover rounded-md border border-fuchsia-400/40"
+                      />
+                    ))}
+                    {aiClipFile && (
+                      <span className="text-[11px] text-emerald-300 font-medium">
+                        ✓ Đã sẵn sàng: {aiClipFile.name}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[11px] text-zinc-400 mb-1">
