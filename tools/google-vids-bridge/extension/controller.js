@@ -135,12 +135,17 @@ async function perform(job) {
       return;
     }
     const url = new URL(result.url);
-    if (url.protocol !== 'https:' || url.hostname !== window.__affVidsProtocol.RESULT_HOST || url.pathname !== '/download' || url.username || url.password || url.port) throw new Error('INVALID_RESULT_URL');
+    const isAllowedGoogleHost = (host) =>
+      host === window.__affVidsProtocol.RESULT_HOST ||
+      host.endsWith('.googleusercontent.com') ||
+      host.endsWith('.usercontent.google.com') ||
+      host.endsWith('.googleapis.com');
+    if (url.protocol !== 'https:' || !isAllowedGoogleHost(url.hostname) || url.username || url.password || url.port) throw new Error('INVALID_RESULT_URL');
     show('Đã nhận kết quả Google. Đang tải MP4 về máy…');
     const response = await fetch(url.href, {credentials: 'include', signal: AbortSignal.timeout(120_000)});
     if (!response.ok) throw new Error(`DOWNLOAD_HTTP_${response.status}`);
     const finalUrl = new URL(response.url);
-    if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === window.__affVidsProtocol.RESULT_HOST || finalUrl.hostname.endsWith('.googleusercontent.com'))) throw new Error('INVALID_DOWNLOAD_HOST');
+    if (finalUrl.protocol !== 'https:' || !isAllowedGoogleHost(finalUrl.hostname)) throw new Error('INVALID_DOWNLOAD_HOST');
     const advertisedSize = Number(response.headers.get('content-length'));
     if (advertisedSize > 80 * 1024 * 1024) throw new Error('VIDEO_TOO_LARGE');
     const reader = response.body.getReader();
