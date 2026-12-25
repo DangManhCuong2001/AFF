@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 13;
+  const BUILD = 14;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -352,7 +352,7 @@
   function findAddIngredientButton() {
     const all = controls();
     const exact = all.find((el) =>
-      /^(?:Add ingredients to the prompt box|Add ingredients|Add avatar or ingredients|Ingredients|Add image|Add ingredient)$/i.test(
+      /^(?:Start|Add ingredients to the prompt box|Add ingredients|Add avatar or ingredients|Ingredients|Add image|Add ingredient)$/i.test(
         label(el),
       ),
     );
@@ -600,7 +600,12 @@
   }
 
   async function uploadImages(images) {
-    // Clear any existing attached ingredient thumbnails in the prompt bar
+    // Clear any existing attached ingredient thumbnails / Start Frame in the prompt bar
+    const clearBtn = controls().find((el) => /^Clear prompt$/i.test(label(el)));
+    if (clearBtn) {
+      press(clearBtn);
+      await pause(400);
+    }
     const scope = promptContainer();
     for (let n = 0; n < 6; n++) {
       const rem = controls().find(
@@ -613,9 +618,13 @@
       await pause(250);
     }
 
+    const countIngredientChips = () =>
+      controls().filter((el) => /^Image ingredient$/i.test(label(el))).length;
+
     const stamp = Date.now().toString(36).slice(-5);
     for (let i = 0; i < images.length; i++) {
       const beforeImgs = countAttachedImages();
+      const beforeChips = countIngredientChips();
       const dataUrl = images[i];
       const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
       const mime = dataUrl.slice(5, dataUrl.indexOf(";"));
@@ -734,6 +743,10 @@
           press(cropSave);
           await pause(600);
           continue;
+        }
+        if (countAttachedImages() > beforeImgs || countIngredientChips() > beforeChips) {
+          attached = true;
+          break;
         }
         if (!clickedAddToPrompt) {
           const opt = allCtrl.find(
