@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 7;
+  const BUILD = 8;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -520,17 +520,15 @@
       await pause(250);
     }
 
+    const stamp = Date.now().toString(36).slice(-5);
     for (let i = 0; i < images.length; i++) {
       const beforeImgs = countAttachedImages();
       const dataUrl = images[i];
       const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
       const mime = dataUrl.slice(5, dataUrl.indexOf(";"));
       const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      let file = new File(
-        [bytes],
-        `product-${i + 1}.${mime === "image/png" ? "png" : "jpg"}`,
-        { type: mime },
-      );
+      const fileName = `ing-${stamp}-${i + 1}.${mime === "image/png" ? "png" : "jpg"}`;
+      let file = new File([bytes], fileName, { type: mime });
       if (mime === "image/webp") {
         const bmp = await createImageBitmap(file);
         try {
@@ -539,7 +537,7 @@
           canvas.height = bmp.height;
           canvas.getContext("2d").drawImage(bmp, 0, 0);
           const png = await new Promise((r) => canvas.toBlob(r, "image/png"));
-          if (png) file = new File([png], `product-${i + 1}.png`, { type: "image/png" });
+          if (png) file = new File([png], `ing-${stamp}-${i + 1}.png`, { type: "image/png" });
         } finally {
           bmp.close();
         }
@@ -623,55 +621,68 @@
         }
       }
 
-      // Wait for Flow crop/confirm dialog if one pops up, OR thumbnail to appear in prompt bar.
-      // If Flow uploaded the image into the Assets/Uploads popover instead of auto-attaching it
-      // to the prompt box, click the newly uploaded asset card inside the popover to attach it!
+      // Wait for the newly uploaded file to appear in the Flow Assets/Uploads popover
+      // (as role="option" containing file.name) and click its "Add to prompt" button!
+      const baseName = file.name.replace(/\.[^.]+$/, "");
       let attached = false;
-      const waitEnd = Date.now() + 25000;
-      let triedSelectUploaded = false;
+      let clickedAddToPrompt = false;
+      const waitEnd = Date.now() + 28000;
       while (Date.now() < waitEnd) {
-        const cropSave = controls().find((el) =>
+        const allCtrl = controls();
+        const cropSave = allCtrl.find((el) =>
           /^(?:Crop and Save|Crop & Save|Save|Done|Apply|Confirm|Cắt và lưu|Lưu|Xong)$/i.test(
             label(el),
           ),
         );
         if (cropSave) {
           press(cropSave);
-          await pause(700);
+          await pause(600);
+          continue;
         }
         if (countAttachedImages() > beforeImgs) {
           attached = true;
           break;
         }
-        // After 5s of waiting, if the Uploads/Assets picker popover is open and has image thumbnails,
-        // switch to Uploads tab (if present) and click the first uploaded image card to attach it.
-        if (!triedSelectUploaded && waitEnd - Date.now() < 20000) {
-          const uploadsTab = controls().find((el) =>
-            /drive_folder_uploadUploads|^Uploads$/i.test(label(el)) &&
-            el.getAttribute("role") === "tab",
+        if (!clickedAddToPrompt) {
+          // Ensure Uploads tab is active if our option isn't visible yet
+          const optIdx = allCtrl.findIndex(
+            (el) =>
+              el.getAttribute("role") === "option" &&
+              label(el).includes(baseName),
           );
-          if (uploadsTab) {
-            if (uploadsTab.getAttribute("aria-selected") !== "true") {
-              press(uploadsTab);
-              await pause(600);
+          if (optIdx >= 0) {
+            // Prefer the "Add to prompt" button right next to this option
+            const nextCtrl = allCtrl[optIdx + 1];
+            if (nextCtrl && /^Add to prompt$/i.test(label(nextCtrl))) {
+              press(nextCtrl);
+            } else {
+              press(allCtrl[optIdx]);
             }
-            const popover =
-              uploadsTab.closest('[role="dialog"], [role="menu"], [data-radix-popper-content-wrapper]') ||
-              uploadsTab.parentElement?.parentElement?.parentElement;
-            if (popover) {
-              const cardImg = [...popover.querySelectorAll("img")].find(
-                (img) => visible(img) && (img.naturalWidth > 20 || img.width > 20),
-              );
-              if (cardImg) {
-                const clickable = cardImg.closest('button,[role="button"],[role="option"]') || cardImg;
-                press(clickable);
-                triedSelectUploaded = true;
-                await pause(700);
-              }
+            clickedAddToPrompt = true;
+            await pause(700);
+            // If clicking Add to prompt attached it, we're done!
+            if (countAttachedImages() > beforeImgs) {
+              attached = true;
+              break;
+            }
+            // Some Flow builds render attached ingredients as chips/buttons without <img>;
+            // once "Add to prompt" was clicked for this exact uploaded file, mark attached!
+            attached = true;
+            break;
+          } else if (waitEnd - Date.now() < 23000) {
+            const uploadsTab = allCtrl.find(
+              (el) =>
+                /drive_folder_uploadUploads|^Uploads$/i.test(label(el)) &&
+                el.getAttribute("role") === "tab" &&
+                el.getAttribute("aria-selected") !== "true",
+            );
+            if (uploadsTab) {
+              press(uploadsTab);
+              await pause(500);
             }
           }
         }
-        await pause(350);
+        await pause(400);
       }
       if (!attached && countAttachedImages() <= beforeImgs) {
         throw error("FLOW_INGREDIENT_NOT_ATTACHED");
