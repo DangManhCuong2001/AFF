@@ -444,6 +444,7 @@ async function buildMotionPrompt(
   noHands: boolean | "auto" = "auto",
 ): Promise<{
   prompt: string;
+  secondPrompt: string;
   voiceScript: string;
   provider: string;
   usedVision: boolean;
@@ -471,26 +472,16 @@ async function buildMotionPrompt(
   );
   const imgPhrase = imgCount > 1 ? `${imgCount} images` : "the provided image";
 
-  const isHangingOrDelicateDecor =
-    /treo|tua rua|đèn lồng|lồng đèn|decor|trang trí|chữ xuân|túi may mắn|tết|chuông|tranh|hoa giả|cành hoa|dây đèn|khánh/i.test(
-      `${name} ${product?.category || ""} ${desc}`,
-    );
-
-  const actionRule = isHangingOrDelicateDecor
-    ? `The decoration is ALREADY fully mounted on the wall from the very first frame — do NOT hang it up, do NOT hold any extra cord/loop, and never spawn duplicate pieces. Optionally show one hand briefly entering from the side to gently straighten the side edge or lightly touch a solid ornament so it softly sways, then cleanly withdrawing out of frame.`
-    : `Show ONE simple, physically logical human interaction without revealing the person's face that fits the exact item in the photo (such as gently lifting a lid, pressing a button, or turning it slightly).`;
-
-  const baseTemplatePrefix =
-    noHands === true
-      ? `Create a lively, cinematic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in bright natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; keep the camera mostly front-facing (maximum 10-degree gentle angle shift so the product shape, lettering, and details NEVER morph or change) using a smooth vertical tilt-down reveal and gentle forward push-in with natural breeze swaying any hanging details. Clean visuals free of any watermarks, text, or duplicate overlapping items.`
-      : `Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in a bright modern home. Leave 20% of the space at the bottom of the frame empty. Keep the camera mostly front-facing (maximum 10-degree gentle shift so the product shape, lettering, and details NEVER morph). ${actionRule} Clean visuals free of any watermarks, text, or duplicate overlapping items.`;
+  const baseTemplatePrefix = `Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in a bright, natural-daylight modern home setting that matches how the product is actually used. Leave 20% of the space at the bottom of the frame empty. Keep the camera mostly front-facing (maximum 10-degree gentle shift so the product shape, lettering, and details NEVER morph). Use clean visuals free of any watermarks, text overlays, or duplicate overlapping items.`;
 
   const fallback8s = `${baseTemplatePrefix} The product is ${name}${usp ? `, equipped with ${usp}` : ""}.`;
+  const fallbackSecond = `Create a vertical video (9:16 aspect ratio) using ${imgPhrase} showing a dynamic handheld walk-in dolly shot in a bright modern home room that naturally fits ${name}, revealing the product cleanly in everyday life with warm natural daylight, no people, no hands, no watermarks or text.`;
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return {
       prompt: fallback8s,
+      secondPrompt: fallbackSecond,
       voiceScript: fallbackVoice,
       provider: "default",
       usedVision: false,
@@ -524,21 +515,30 @@ async function buildMotionPrompt(
       ? "60-72 từ (đọc tốc độ tự nhiên ~4.5 từ/giây, đủ kín hết toàn bộ 15 giây video không bị khoảng trống cuối)"
       : "32-38 từ (đọc tốc độ tự nhiên ~4.5 từ/giây, đủ kín hết toàn bộ 8 giây video không bị khoảng trống cuối)";
 
-  const promptReq = `${inlineImages.length > 0 ? `FIRST, carefully inspect the ${inlineImages.length} attached REAL product reference photo(s) (exact shape, colors, materials, controls/display, inner parts, accessories). Only describe physical traits and features that are actually visible or stated in the product info.\n\n` : ""}Generate TWO things for this product:
-1) "prompt": A clean, plain-English Google Vids prompt (NO ALL-CAPS headers, NO bullet lists).
-   - It MUST START EXACTLY with this proven opening:
-     "${baseTemplatePrefix}"
-   - Immediately followed by 1–3 concise, factual English sentences starting with "The product is ..." describing the product's exact physical appearance, colors, materials, and visible parts from the photo.
-   - CRITICAL PHYSICS RULE: Look at the photo carefully! If the product is ALREADY hung/mounted on a wall in the photo, NEVER ask a hand to hang it up or hold any cord/loop (which causes fake floating pieces). Keep it mounted and only allow a gentle side-edge straighten or soft touch on a solid part, OR smooth camera motion. Do NOT describe complex multi-step choreography or camera angles that hide the front face.
-2) "voiceScript": A natural Vietnamese KOC review voiceover script (${targetWords}) — casual, honest friend-to-friend tone (NO stiff ad clichés), strictly matching the exact product features shown in the photo(s) and product info, with a clear, complete closing sentence so it never sounds cut off at the end of the ${durationSec}-second video.
+  const promptReq = `${inlineImages.length > 0 ? `FIRST, carefully inspect the ${inlineImages.length} attached REAL product reference photo(s) (exact shape, colors, materials, size, whether it is already mounted on a wall or sitting on a surface, and all visible parts). Only describe traits actually visible or stated in the product info.\n\n` : ""}You are a top Douyin / TikTok Shop product video director (aesthetic style: crisp bright natural daylight inside a real modern home, intimate POV close-ups, authentic lifestyle context, clean visuals with zero studio cheesiness).
+
+Generate THREE things for this specific product:
+1) "prompt" (Clip 1 — 8s Hook & Real Detail Interaction):
+   - Plain English, NO bullet lists, NO ALL-CAPS headers.
+   - Start with: "Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in [EXACT real-life home location that fits this product, e.g. bright modern kitchen counter / sunlit study desk / cozy living room wall]. Leave 20% of the space at the bottom of the frame empty."
+   - Describe the product accurately in 1–2 concise sentences starting with "The product is ..." (exact shape, color, materials, visible parts).
+   - Pick ONE simple, physically logical human action (no face shown) that matches the EXACT state of the product in the reference photo:
+     * If the item is ALREADY mounted/hanging on a wall in the photo: KEEP IT MOUNTED from frame 1! NEVER ask a hand to hang it up or hold any cord/loop (that spawns fake floating cords!). Instead, have one hand briefly enter from the side to gently straighten the side edge or softly tap a solid part so it sways naturally, then withdraw cleanly.
+     * If the item is a tabletop/kitchen/tech product (pot, cutting board, mini trash can, charger, lamp, organizer...): describe ONE clean natural gesture matching its real function (e.g., gently lifting the lid, pressing the lid open, turning it slightly to show the finish, or placing it neatly on the surface).
+     * Never tangle fingers in thin tassels/cords, never duplicate items, keep camera mostly front-facing (max 10-degree gentle shift) so lettering and shape NEVER morph, clean visuals free of watermarks or text.
+2) "secondPrompt" (Clip 2 — 8s Lifestyle Context Walk-in Reveal):
+   - Plain English, 9:16 vertical, using ${imgPhrase}, leave 20% bottom empty.
+   - A dynamic handheld walk-in dolly shot moving smoothly across the product's REAL everyday home room (matching the product type: e.g., sunlit living room for decor, clean modern kitchen for cookware, tidy bright desk for gadgets) toward the product neatly in place, with warm natural daylight, subtle real depth/parallax, steady front-facing angle, NO people, NO hands, NO duplicate items, NO watermarks or text.
+3) "voiceScript": A natural Vietnamese KOC review voiceover script (${targetWords}) — casual, honest friend-to-friend tone (NO stiff ad clichés), strictly matching the exact product shown in the photo(s), with a complete closing CTA sentence.
 
 Product info:
 - Name: ${name}
+- Category: ${product?.category || ""}
 - Price: ${priceText}
 - Description: ${desc}
 - Key features: ${usp}
 
-Return valid JSON: { "prompt": "...", "voiceScript": "..." }`;
+Return STRICT VALID JSON: { "prompt": "...", "secondPrompt": "...", "voiceScript": "..." }`;
 
   const parts: Record<string, unknown>[] = [];
   for (const img of inlineImages) {
@@ -575,6 +575,9 @@ Return valid JSON: { "prompt": "...", "voiceScript": "..." }`;
         if (parsed.prompt) {
           return {
             prompt: String(parsed.prompt).trim(),
+            secondPrompt: parsed.secondPrompt
+              ? String(parsed.secondPrompt).trim()
+              : fallbackSecond,
             voiceScript: parsed.voiceScript
               ? String(parsed.voiceScript).trim()
               : fallbackVoice,
@@ -592,6 +595,7 @@ Return valid JSON: { "prompt": "...", "voiceScript": "..." }`;
 
   return {
     prompt: fallback8s,
+    secondPrompt: fallbackSecond,
     voiceScript: fallbackVoice,
     provider: "default",
     usedVision: false,
@@ -689,10 +693,9 @@ async function handleBridgePost(req: NextRequest) {
         },
         noHands,
       );
-      const secondPrompt = `${base.prompt} Second scene: dynamic handheld walk-in dolly shot moving smoothly from across a sunlit modern living room toward a warm wooden wall near a bright window where the product is neatly placed or hung, keeping a steady front-facing angle with dancing sunlight beams and lively natural sway. No people, no hands, no duplicate overlapping items.`;
       return NextResponse.json({
         basePrompt: base.prompt,
-        secondPrompt,
+        secondPrompt: base.secondPrompt,
         expandedPrompt: expandPromptForLongDuration(base.prompt, durationSec),
         voiceScript: base.voiceScript,
         durationSec,
