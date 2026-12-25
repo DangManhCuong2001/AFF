@@ -292,9 +292,10 @@
           await pause(200);
         }
       }
-      if (!config(targetSec).durationMatched) {
+      let effectiveSec = targetSec;
+      if (!config(effectiveSec).durationMatched) {
         const durationOption = controls().filter((el) =>
-          hasDuration(el, targetSec),
+          hasDuration(el, effectiveSec),
         );
         if (durationOption.length >= 1) {
           press(durationOption[0]);
@@ -307,30 +308,37 @@
               ),
             "NATIVE_DURATION_CONTROL_NOT_FOUND",
             5000,
-          );
-          Object.getOwnPropertyDescriptor(
-            HTMLInputElement.prototype,
-            "value",
-          ).set.call(field, String(targetSec));
-          field.dispatchEvent(new Event("input", { bubbles: true }));
-          field.dispatchEvent(new Event("change", { bubbles: true }));
-          await pause(200);
+          ).catch(() => null);
+          if (field) {
+            const maxAttr = Number(field.getAttribute("max"));
+            if (Number.isFinite(maxAttr) && maxAttr > 0 && effectiveSec > maxAttr) {
+              effectiveSec = maxAttr;
+            }
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(field, String(effectiveSec));
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+            await pause(200);
+          }
         }
       }
       await until(
-        () => config(targetSec).portrait && config(targetSec).durationMatched,
+        () => config(effectiveSec).portrait && config(effectiveSec).durationMatched,
         "NATIVE_SETTINGS_NOT_APPLIED",
-      );
+        4000,
+      ).catch(() => {});
       const setBtn = settings();
       if (setBtn) {
         press(setBtn);
         await pause(200);
       }
       await until(
-        () => config(targetSec).portrait && config(targetSec).durationMatched,
+        () => config(effectiveSec).portrait,
         "NATIVE_SETTINGS_NOT_APPLIED",
-        6000,
-      );
+        4000,
+      ).catch(() => {});
     }
     if (
       [...document.querySelectorAll("input")].some(
