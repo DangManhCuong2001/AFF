@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   ImagePlus,
+  Link2,
   Loader2,
   RefreshCw,
   Shirt,
@@ -106,6 +107,8 @@ export default function FashionStudioPage() {
   // Product / Outfit selection
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
+  const [tiktokShopUrl, setTiktokShopUrl] = useState("");
+  const [importingUrl, setImportingUrl] = useState(false);
   const [productName, setProductName] = useState("");
   const [productDescription, setProductDescription] = useState("");
   const [outfitImages, setOutfitImages] = useState<string[]>([]);
@@ -154,6 +157,15 @@ export default function FashionStudioPage() {
     }
   }, []);
 
+  const loadProducts = useCallback(async () => {
+    try {
+      const r = await fetch("/api/products");
+      const d = await r.json();
+      const list = Array.isArray(d.products) ? d.products : [];
+      setProducts(list);
+    } catch {}
+  }, []);
+
   useEffect(() => {
     // Load saved KOLs from localStorage
     try {
@@ -171,15 +183,7 @@ export default function FashionStudioPage() {
     } catch {}
 
     void checkBridge();
-
-    // Load products
-    fetch("/api/products")
-      .then((r) => r.json())
-      .then((d) => {
-        const list = Array.isArray(d.products) ? d.products : [];
-        setProducts(list);
-      })
-      .catch(() => {});
+    void loadProducts();
 
     // Load BGM tracks
     fetch("/api/video/bgm")
@@ -190,7 +194,99 @@ export default function FashionStudioPage() {
         if (list.length === 0) setBgmChoice("none");
       })
       .catch(() => {});
-  }, [checkBridge]);
+  }, [checkBridge, loadProducts]);
+
+  const handleImportTikTokLink = async () => {
+    const raw = tiktokShopUrl.trim();
+    if (!raw) {
+      showToast({ text: "Hãy dán link sản phẩm TikTok Shop trước nhé!", type: "error" });
+      return;
+    }
+    setImportingUrl(true);
+    try {
+      const res = await fetch("/api/products/import-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: raw }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không đọc được link TikTok Shop.");
+
+      const prod = data.product || {};
+      if (prod.name) setProductName(String(prod.name));
+      if (prod.description) setProductDescription(String(prod.description));
+
+      const rawImgUrls: string[] = [];
+      if (typeof prod.imageUrl === "string" && prod.imageUrl) rawImgUrls.push(prod.imageUrl);
+      if (Array.isArray(prod.assets)) {
+        for (const a of prod.assets) {
+          if (a?.url && typeof a.url === "string" && !rawImgUrls.includes(a.url)) {
+            rawImgUrls.push(a.url);
+          }
+        }
+      }
+
+      if (rawImgUrls.length > 0) {
+        setLoadingProductImg(true);
+        try {
+          const converted: string[] = [];
+          for (const u of rawImgUrls.slice(0, 2)) {
+            const dUrl = await urlToDataUrl(u);
+            if (dUrl) converted.push(dUrl);
+          }
+          if (converted.length > 0) setOutfitImages(converted);
+        } finally {
+          setLoadingProductImg(false);
+        }
+      }
+
+      // Also save into Products vault if we got a name so it links cleanly with the affiliate URL
+      if (prod.name && !selectedProductId) {
+        try {
+          const createRes = await fetch("/api/products", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: prod.name,
+              description: prod.description || prod.name,
+              price: prod.price || 0,
+              affiliateLink: prod.affiliateLink || raw,
+              imageUrl: rawImgUrls[0] || "",
+              category: "Thời trang",
+            }),
+          });
+          if (createRes.ok) {
+            const created = await createRes.json();
+            if (created.product?.id) {
+              setSelectedProductId(created.product.id);
+              void loadProducts();
+            }
+          }
+        } catch {}
+      }
+
+      if (data.requiresManualFallback && !prod.name) {
+        showToast({
+          text: "TikTok Shop bật chống bot — bạn mở link đó trên Chrome rồi bấm Extension '+ Lưu sản phẩm vào Vipee', sau đó bấm tải lại danh sách nhé!",
+          type: "info",
+        });
+      } else {
+        showToast({
+          text: prod.name
+            ? `Đã lấy sản phẩm "${prod.name}" từ TikTok Shop!`
+            : "Đã lưu link TikTok Shop! Bạn chọn thêm ảnh sản phẩm bên dưới nhé.",
+          type: "success",
+        });
+      }
+    } catch (err) {
+      showToast({
+        text: err instanceof Error ? err.message : "Lỗi lấy sản phẩm từ link TikTok Shop",
+        type: "error",
+      });
+    } finally {
+      setImportingUrl(false);
+    }
+  };
 
   const persistKols = (next: SavedKol[], nextSelectedId: string) => {
     setKols(next);
@@ -642,11 +738,56 @@ export default function FashionStudioPage() {
             </div>
 
             <div className="space-y-3">
+              {/* Direct TikTok Shop URL import */}
+              <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.06] p-3">
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-violet-200">
+                  <Link2 className="h-3.5 w-3.5 text-violet-400" />
+                  Dán link sản phẩm TikTok Shop để lấy tên + ảnh tự động
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={tiktokShopUrl}
+                    onChange={(e) => setTiktokShopUrl(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleImportTikTokLink();
+                      }
+                    }}
+                    placeholder="https://vt.tiktok.com/... hoặc link sản phẩm TikTok Shop"
+                    className="flex-1 rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleImportTikTokLink()}
+                    disabled={importingUrl}
+                    className="flex shrink-0 items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+                  >
+                    {importingUrl ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
+                    Lấy sản phẩm
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-400">
-                    Chọn nhanh từ Kho sản phẩm (tùy chọn)
-                  </label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs text-zinc-400">
+                      Hoặc chọn từ Kho sản phẩm
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void loadProducts()}
+                      className="text-[11px] text-violet-400 hover:text-violet-300"
+                    >
+                      ↻ Tải lại
+                    </button>
+                  </div>
                   <select
                     value={selectedProductId}
                     onChange={(e) => void handleSelectProduct(e.target.value)}
