@@ -118,6 +118,7 @@ export default function FashionStudioPage() {
   // Video settings
   const [stylePreset, setStylePreset] = useState<StylePresetId>("haul-room");
   const [durationSec, setDurationSec] = useState<8 | 16>(16);
+  const [cropBottom, setCropBottom] = useState<number>(12);
   const [bgmTracks, setBgmTracks] = useState<string[]>([]);
   const [bgmChoice, setBgmChoice] = useState<string>("auto");
   const [enableVoice, setEnableVoice] = useState(true);
@@ -577,7 +578,7 @@ export default function FashionStudioPage() {
         body: JSON.stringify({
           action: "finalize-clip",
           jobIds,
-          cropBottom: 12,
+          cropBottom,
           voiceScript: script,
           enableVoice,
           voiceProvider: "capcut",
@@ -948,7 +949,7 @@ export default function FashionStudioPage() {
               })}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label className="mb-1 block text-xs text-zinc-400">Độ dài video</label>
                 <select
@@ -956,8 +957,21 @@ export default function FashionStudioPage() {
                   onChange={(e) => setDurationSec(Number(e.target.value) === 8 ? 8 : 16)}
                   className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
                 >
-                  <option value={16}>16s (2×8s · Cận + Toàn thân)</option>
+                  <option value={16}>16s (2×8s · Toàn thân + Cận)</option>
                   <option value={8}>8s (1 clip đơn)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-zinc-400">Cắt logo/watermark đáy</label>
+                <select
+                  value={cropBottom}
+                  onChange={(e) => setCropBottom(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
+                >
+                  <option value={12}>Cắt 12% đáy (Khuyên dùng)</option>
+                  <option value={15}>Cắt 15% đáy (Sạch tuyệt đối)</option>
+                  <option value={8}>Cắt 8% đáy (Nhẹ)</option>
+                  <option value={0}>Không cắt</option>
                 </select>
               </div>
               <div>
