@@ -262,31 +262,97 @@ async function perform(job) {
       throw new Error("INVALID_RESULT_URL");
     }
     show("Đã nhận kết quả Google. Đang tải MP4 về máy…");
-    const response = await fetch(url.href, {
-      credentials: "include",
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!response.ok) throw new Error(`DOWNLOAD_HTTP_${response.status}`);
-    const finalUrl = new URL(response.url);
-    if (
-      finalUrl.protocol !== "https:" ||
-      !isAllowedGoogleHost(finalUrl.hostname)
-    )
-      throw new Error("INVALID_DOWNLOAD_HOST");
-    const advertisedSize = Number(response.headers.get("content-length"));
-    if (advertisedSize > 80 * 1024 * 1024) throw new Error("VIDEO_TOO_LARGE");
-    const reader = response.body.getReader();
-    const chunks = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > 80 * 1024 * 1024) {
-        await reader.cancel();
-        throw new Error("VIDEO_TOO_LARGE");
+    let authuser = null;
+    try {
+      const tab = selectedTab ? await chrome.tabs.get(selectedTab) : null;
+      const m = tab?.url?.match(/\/videos\/u\/(\d+)\//);
+      if (m) authuser = m[1];
+    } catch {}
+    const candidates = [
+      { href: url.href, credentials: "include" },
+    ];
+    if (authuser && !url.searchParams.has("authuser")) {
+      const uAuth = new URL(url.href);
+      uAuth.searchParams.set("authuser", authuser);
+      candidates.push({ href: uAuth.href, credentials: "include" });
+    }
+    candidates.push({ href: url.href, credentials: "omit" });
+    let response = null;
+    let lastStatus = 0;
+    for (const c of candidates) {
+      const r = await fetch(c.href, {
+        credentials: c.credentials,
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (r.ok) {
+        response = r;
+        break;
       }
-      chunks.push(value);
+      lastStatus = r.status;
+    }
+    let videoBlob = null;
+    if (response) {
+      const finalUrl = new URL(response.url);
+      if (
+        finalUrl.protocol !== "https:" ||
+        !isAllowedGoogleHost(finalUrl.hostname)
+      )
+        throw new Error("INVALID_DOWNLOAD_HOST");
+      const advertisedSize = Number(response.headers.get("content-length"));
+      if (advertisedSize > 80 * 1024 * 1024) throw new Error("VIDEO_TOO_LARGE");
+      const reader = response.body.getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > 80 * 1024 * 1024) {
+          await reader.cancel();
+          throw new Error("VIDEO_TOO_LARGE");
+        }
+        chunks.push(value);
+      }
+      videoBlob = new Blob(chunks, { type: "video/mp4" });
+    } else if (selectedTab) {
+      // Fallback: fetch inside the Vids tab (inherits docs.google.com Referer & /u/N/ session)
+      const tabUrls = candidates.map((c) => c.href);
+      const tabFetch = await chrome.scripting.executeScript({
+        target: { tabId: selectedTab },
+        world: "MAIN",
+        func: async (hrefs) => {
+          for (const href of hrefs) {
+            for (const cred of ["include", "omit"]) {
+              try {
+                const res = await fetch(href, { credentials: cred });
+                if (!res.ok) continue;
+                const buf = await res.arrayBuffer();
+                if (buf.byteLength > 80 * 1024 * 1024) return { ok: false, code: "VIDEO_TOO_LARGE" };
+                const bytes = new Uint8Array(buf);
+                let binary = "";
+                const chunkSize = 0x8000;
+                for (let i = 0; i < bytes.length; i += chunkSize) {
+                  binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+                }
+                return { ok: true, base64: btoa(binary) };
+              } catch {}
+            }
+          }
+          return { ok: false };
+        },
+        args: [tabUrls],
+      });
+      const res = tabFetch[0]?.result;
+      if (res?.ok && res.base64) {
+        const bin = atob(res.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        videoBlob = new Blob([bytes], { type: "video/mp4" });
+      } else {
+        throw new Error(res?.code || `DOWNLOAD_HTTP_${lastStatus || 403}`);
+      }
+    } else {
+      throw new Error(`DOWNLOAD_HTTP_${lastStatus || 403}`);
     }
     await api(`/jobs/${job.id}/result`, {
       method: "POST",
@@ -295,7 +361,7 @@ async function perform(job) {
         "X-Vids-Width": String(result.width),
         "X-Vids-Height": String(result.height),
       },
-      body: new Blob(chunks, { type: "video/mp4" }),
+      body: videoBlob,
       signal: AbortSignal.timeout(120_000),
     });
     show(
