@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 5;
+  const BUILD = 6;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -13,6 +13,8 @@
 
   let lastCreatedFileInput = null;
   let suppressFilePicker = false;
+  let pendingUploadFile = null;
+  let pickerConsumed = false;
   const origInputClick = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function () {
     if (this.type === "file") {
@@ -21,6 +23,31 @@
     }
     return origInputClick.apply(this, arguments);
   };
+  const origShowOpenFilePicker =
+    typeof window.showOpenFilePicker === "function"
+      ? window.showOpenFilePicker.bind(window)
+      : null;
+  if (origShowOpenFilePicker) {
+    try {
+      window.showOpenFilePicker = async function (...args) {
+        if (pendingUploadFile) {
+          const file = pendingUploadFile;
+          pickerConsumed = true;
+          return [
+            {
+              kind: "file",
+              name: file.name,
+              getFile: async () => file,
+              isSameEntry: async () => false,
+              queryPermission: async () => "granted",
+              requestPermission: async () => "granted",
+            },
+          ];
+        }
+        return origShowOpenFilePicker(...args);
+      };
+    } catch {}
+  }
 
   // Passively watch fetch responses for newly generated Flow video URLs (storage.googleapis.com / googleusercontent.com)
   const capturedVideoUrls = [];
@@ -519,35 +546,82 @@
       }
 
       lastCreatedFileInput = null;
+      pickerConsumed = false;
+      pendingUploadFile = file;
       let input = findFileInput();
       if (!input) {
         suppressFilePicker = true;
         try {
-          const addBtn = findAddIngredientButton();
-          if (addBtn) {
-            press(addBtn);
-            await pause(400);
-            const uploadOpt = controls().find((el) =>
-              /(?:Upload media|Upload from computer|Upload image|^Upload$|Tải lên|Tải ảnh lên)/i.test(
-                label(el),
-              ),
-            );
-            if (uploadOpt) {
-              press(uploadOpt);
-              await pause(300);
+          let uploadOpt = controls().find((el) =>
+            /(?:Upload media|Upload from computer|Upload image|^Upload$|Tải lên|Tải ảnh lên)/i.test(
+              label(el),
+            ),
+          );
+          if (!uploadOpt) {
+            const addBtn = findAddIngredientButton();
+            if (addBtn) {
+              press(addBtn);
+              await pause(500);
+              uploadOpt = controls().find((el) =>
+                /(?:Upload media|Upload from computer|Upload image|^Upload$|Tải lên|Tải ảnh lên)/i.test(
+                  label(el),
+                ),
+              );
             }
           }
-          input = await until(findFileInput, "FLOW_IMAGE_INPUT_MISSING", 8000);
+          if (uploadOpt) {
+            press(uploadOpt);
+            await pause(500);
+          }
+          // Wait up to 3s for either showOpenFilePicker to consume or <input type="file"> to appear
+          const findEnd = Date.now() + 3000;
+          while (!pickerConsumed && !findFileInput() && Date.now() < findEnd) {
+            await pause(150);
+          }
+          input = findFileInput();
         } finally {
           suppressFilePicker = false;
+          pendingUploadFile = null;
         }
+      } else {
+        pendingUploadFile = null;
       }
 
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      input.files = dt.files;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      if (pickerConsumed) {
+        // File already delivered via window.showOpenFilePicker!
+      } else if (input) {
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        input.files = dt.files;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      } else {
+        // Fallback: dispatch paste + drop directly onto Flow prompt box ("Start creating or drop media")
+        const target = promptField() || promptContainer();
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        try {
+          target.focus?.();
+          target.dispatchEvent(
+            new ClipboardEvent("paste", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: dt,
+            }),
+          );
+        } catch {}
+        for (const type of ["dragenter", "dragover", "drop"]) {
+          try {
+            target.dispatchEvent(
+              new DragEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                dataTransfer: dt,
+              }),
+            );
+          } catch {}
+        }
+      }
 
       // Wait for Flow crop/confirm dialog if one pops up, OR thumbnail to appear
       const waitEnd = Date.now() + 20000;
@@ -677,6 +751,11 @@
     dispose: () => {
       window.fetch = nativeFetch;
       HTMLInputElement.prototype.click = origInputClick;
+      if (origShowOpenFilePicker) {
+        try {
+          window.showOpenFilePicker = origShowOpenFilePicker;
+        } catch {}
+      }
     },
     status: () => ({
       version: 1,
