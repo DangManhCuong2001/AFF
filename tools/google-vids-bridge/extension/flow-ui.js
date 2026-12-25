@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 10;
+  const BUILD = 11;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -419,30 +419,63 @@
       await pause(350);
     }
 
-    // 1. Portrait (9:16): open "Aspect ratio: ..." dropdown if needed, then pick 9:16 / Portrait
-    const aspectTrigger = controls().find((el) =>
-      /^Aspect ratio:/i.test(label(el)),
+    // 0.5. Ensure Ingredients mode (radio "chrome_extensionIngredients") instead of Frames!
+    const ingRadio = controls().find((el) =>
+      /Ingredients/i.test(label(el)) && el.getAttribute("role") === "radio",
     );
-    if (aspectTrigger && !/9:16|Portrait/i.test(label(aspectTrigger))) {
-      press(aspectTrigger);
-      await pause(300);
-      const portraitOpt = controls().find(
-        (el) =>
-          el !== aspectTrigger &&
-          /\b(?:9:16|Portrait|Vertical|Khổ dọc)\b/i.test(elementText(el)),
-      );
-      if (portraitOpt) {
-        press(portraitOpt);
+    if (
+      ingRadio &&
+      ingRadio.getAttribute("aria-checked") !== "true" &&
+      ingRadio.getAttribute("aria-selected") !== "true"
+    ) {
+      press(ingRadio);
+      await pause(250);
+    }
+
+    // 1. Portrait (9:16): match "crop_9_169:16" (no leading word boundary!) or dropdown
+    const portraitRadio = controls().find(
+      (el) =>
+        el.getAttribute("role") === "radio" &&
+        /(?:9:16|Portrait|Vertical|Khổ dọc)/i.test(label(el)),
+    );
+    if (portraitRadio) {
+      if (
+        portraitRadio.getAttribute("aria-checked") !== "true" &&
+        portraitRadio.getAttribute("aria-selected") !== "true"
+      ) {
+        press(portraitRadio);
         await pause(250);
       }
-    } else if (!aspectTrigger) {
-      const portraitOpt = controls().find((el) =>
-        /\b(?:Portrait|9:16|Vertical|Khổ dọc)\b/i.test(elementText(el)),
+    } else {
+      const aspectTrigger = controls().find((el) =>
+        /^Aspect ratio:/i.test(label(el)),
       );
-      if (portraitOpt) {
-        press(portraitOpt);
-        await pause(200);
+      if (aspectTrigger && !/9:16|Portrait/i.test(label(aspectTrigger))) {
+        press(aspectTrigger);
+        await pause(300);
+        const portraitOpt = controls().find(
+          (el) =>
+            el !== aspectTrigger &&
+            /(?:9:16|Portrait|Vertical|Khổ dọc)/i.test(elementText(el)),
+        );
+        if (portraitOpt) {
+          press(portraitOpt);
+          await pause(250);
+        }
       }
+    }
+
+    // 1.5. Ensure 720p (not 360p)
+    const hdRadio = controls().find(
+      (el) => el.getAttribute("role") === "radio" && /^720p$/i.test(label(el)),
+    );
+    if (
+      hdRadio &&
+      hdRadio.getAttribute("aria-checked") !== "true" &&
+      hdRadio.getAttribute("aria-selected") !== "true"
+    ) {
+      press(hdRadio);
+      await pause(200);
     }
 
     // 2. Outputs per prompt = x1 (save credits!)
@@ -736,6 +769,12 @@
 
     const beforeDomVideos = new Set(allVideoUrls());
     const beforeNetVideos = new Set(capturedVideoUrls);
+    const getGalleryImgSrcs = () =>
+      [...document.querySelectorAll("img")]
+        .filter((img) => visible(img) && img.naturalWidth >= 150 && !promptContainer().contains(img))
+        .map((img) => img.currentSrc || img.src || "")
+        .filter(Boolean);
+    const beforeGalleryImgs = new Set(getGalleryImgSrcs());
 
     await ensureIngredientsMode();
     await configurePortraitFast();
@@ -755,12 +794,16 @@
 
     press(genBtn);
 
-    // Wait up to 8 minutes for a NEW video URL (either in DOM <video> or captured from Flow API)
+    // Wait up to 8 minutes for a NEW video URL (DOM <video>, captured API URL, or new gallery card)
     const end = Date.now() + 8 * 60 * 1000;
+    let openedNewCard = false;
     while (Date.now() < end) {
       const domNew = allVideoUrls().find((u) => !beforeDomVideos.has(u));
       if (domNew) {
-        await pause(1500);
+        await pause(1200);
+        if (openedNewCard) {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        }
         return {
           ok: true,
           url: domNew,
@@ -771,7 +814,7 @@
       }
       const netNew = capturedVideoUrls.find((u) => !beforeNetVideos.has(u));
       if (netNew) {
-        await pause(1500);
+        await pause(1200);
         return {
           ok: true,
           url: netNew,
@@ -779,6 +822,29 @@
           height: 1280,
           engine: "flow-ui",
         };
+      }
+      // If a brand-new gallery thumbnail card appeared (Flow renders a static thumbnail until hovered/clicked),
+      // hover & click it to mount its <video> player and extract the exact MP4 URL!
+      if (!openedNewCard) {
+        const newImg = [...document.querySelectorAll("img")].find(
+          (img) =>
+            visible(img) &&
+            img.naturalWidth >= 150 &&
+            !promptContainer().contains(img) &&
+            (img.currentSrc || img.src) &&
+            !beforeGalleryImgs.has(img.currentSrc || img.src),
+        );
+        if (newImg) {
+          const card = newImg.closest('button,[role="button"],a,div') || newImg;
+          card.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+          card.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+          await pause(800);
+          if (!allVideoUrls().some((u) => !beforeDomVideos.has(u))) {
+            press(card);
+            openedNewCard = true;
+            await pause(1500);
+          }
+        }
       }
       await pause(1500);
     }
