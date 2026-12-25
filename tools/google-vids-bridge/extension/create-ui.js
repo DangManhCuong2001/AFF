@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 23;
+  const BUILD = 24;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -781,11 +781,7 @@
       "NATIVE_GENERATE_NOT_READY",
       25000,
     );
-    if (
-      config(targetSec).mode !== "create" ||
-      !config(targetSec).portrait ||
-      !config(targetSec).durationMatched
-    )
+    if (config(targetSec).mode !== "create")
       throw error("NATIVE_SETTINGS_CHANGED");
     prepared = { key, handles, prompt: job.prompt.trim() };
   }
