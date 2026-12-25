@@ -57,166 +57,285 @@ async function probeMediaInfo(
   }
 }
 
+function formatAssTime(sec: number): string {
+  const s = Math.max(0, sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  const whole = Math.floor(rem);
+  const cs = Math.min(99, Math.floor((rem - whole) * 100));
+  return `${h}:${String(m).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+function escapeAssText(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\{/g, "(")
+    .replace(/\}/g, ")")
+    .replace(/\r?\n/g, "\\N");
+}
+
+function buildDouyinAssSubtitles(params: {
+  narration: string;
+  audioStartSec: number;
+  actualSpokenDurSec: number;
+}): string {
+  const cleaned = params.narration.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+
+  const rawParts = cleaned
+    .split(/(?<=[.!?,;…])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const lines: string[] = [];
+  for (const part of rawParts) {
+    const words = part.split(/\s+/);
+    if (words.length <= 7) {
+      lines.push(part);
+    } else {
+      for (let i = 0; i < words.length; i += 6) {
+        lines.push(words.slice(i, i + 6).join(" "));
+      }
+    }
+  }
+  if (lines.length === 0) return "";
+
+  const weights = lines.map((l) => {
+    const base = Math.max(4, l.replace(/\s+/g, "").length);
+    const pauseBonus = /[.!?…]$/.test(l) ? 6.0 : /[,;:]$/.test(l) ? 2.8 : 0.8;
+    return base + pauseBonus;
+  });
+  const totalWeight = weights.reduce((s, w) => s + w, 0);
+  const usable = Math.max(1.5, params.actualSpokenDurSec);
+  let cursor = Math.max(0, params.audioStartSec);
+
+  const events = lines
+    .map((text, idx) => {
+      const dur = Math.max(0.5, (weights[idx] / totalWeight) * usable);
+      const st = cursor;
+      const en = cursor + dur;
+      cursor = en;
+      return `Dialogue: 0,${formatAssTime(st)},${formatAssTime(en)},Default,,0,0,0,,${escapeAssText(text)}`;
+    })
+    .join("\n");
+
+  // Clean subtle Douyin-style subtitle (crisp white, thin dark outline, unobtrusive bottom position)
+  return `[Script Info]
+ScriptType: v4.00+
+PlayResX: 720
+PlayResY: 1280
+WrapStyle: 1
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,30,&H00FFFFFF,&H0000FFFF,&H00101018,&H70000000,-1,0,0,0,100,100,0,0,1,2.8,1.2,2,48,48,185,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+${events}
+`;
+}
+
+async function resolveBgmTrackPath(bgmChoice: string): Promise<{ path: string | null; name: string }> {
+  if (!bgmChoice || bgmChoice === "none") return { path: null, name: "" };
+  const bgmDir = path.join(process.cwd(), "public", "bgm");
+  if (!existsSync(bgmDir)) return { path: null, name: "" };
+  const { readdir } = await import("node:fs/promises");
+  const tracks = (await readdir(bgmDir))
+    .filter((f) => /\.(mp3|m4a|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
+    .sort();
+  if (tracks.length === 0) return { path: null, name: "" };
+  const picked =
+    bgmChoice !== "auto" && tracks.includes(bgmChoice)
+      ? bgmChoice
+      : tracks[Math.floor(Math.random() * tracks.length)];
+  return { path: path.join(bgmDir, picked), name: picked };
+}
+
 async function processFinalVideo(params: {
-  inputBuffer: Buffer;
+  inputBuffers: Buffer[];
   bottomPercent: number;
   voiceBuffer?: Buffer | null;
+  bgmPath?: string | null;
+  subtitleText?: string;
 }): Promise<Buffer> {
-  const { inputBuffer, bottomPercent, voiceBuffer } = params;
-  if (bottomPercent <= 0 && !voiceBuffer) return inputBuffer;
+  const { inputBuffers, bottomPercent, voiceBuffer, bgmPath, subtitleText } = params;
+  if (inputBuffers.length === 0) throw new Error("Không có clip video đầu vào.");
+  if (
+    inputBuffers.length === 1 &&
+    bottomPercent <= 0 &&
+    !voiceBuffer &&
+    !bgmPath &&
+    !subtitleText?.trim()
+  ) {
+    return inputBuffers[0];
+  }
 
   const ffmpegBin = resolveFfmpegBin();
   if (!ffmpegBin) {
-    throw new Error("Không tìm thấy binary ffmpeg để cắt viền / ghép giọng đọc.");
+    throw new Error("Không tìm thấy binary ffmpeg để ghép video / nhạc / giọng đọc.");
   }
 
   const id = crypto.randomUUID();
-  const tmpIn = path.join(os.tmpdir(), `mkt-in-${id}.mp4`);
-  const tmpVoice = path.join(os.tmpdir(), `mkt-voice-${id}.mp3`);
+  const tempFiles: string[] = [];
   const tmpOut = path.join(os.tmpdir(), `mkt-out-${id}.mp4`);
+  tempFiles.push(tmpOut);
 
   try {
-    await writeFile(tmpIn, inputBuffer);
-    const args: string[] = ["-v", "error", "-y", "-i", tmpIn];
+    const clipPaths: string[] = [];
+    let totalVideoDur = 0;
+    for (let i = 0; i < inputBuffers.length; i++) {
+      const p = path.join(os.tmpdir(), `mkt-in-${id}-${i}.mp4`);
+      await writeFile(p, inputBuffers[i]);
+      tempFiles.push(p);
+      clipPaths.push(p);
+      const info = await probeMediaInfo(ffmpegBin, p);
+      totalVideoDur += info.durationSec || 8;
+    }
 
-    let audioFilter = "apad";
-    let videoHasAudio = false;
-
+    let tmpVoiceWav: string | null = null;
+    let voiceDur = 0;
     if (voiceBuffer) {
-      await writeFile(tmpVoice, voiceBuffer);
-      args.push("-i", tmpVoice);
+      const tmpVoiceMp3 = path.join(os.tmpdir(), `mkt-voice-${id}.mp3`);
+      tmpVoiceWav = path.join(os.tmpdir(), `mkt-voice-${id}.wav`);
+      tempFiles.push(tmpVoiceMp3, tmpVoiceWav);
+      await writeFile(tmpVoiceMp3, voiceBuffer);
+      await execFileAsync(
+        ffmpegBin,
+        ["-v", "error", "-y", "-i", tmpVoiceMp3, "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", tmpVoiceWav],
+        { timeout: 20_000 },
+      );
+      const wavBuf = await readFile(tmpVoiceWav);
+      voiceDur = Math.max(0, (wavBuf.length - 44) / 176400);
+    }
 
-      const [videoInfo, voiceInfo] = await Promise.all([
-        probeMediaInfo(ffmpegBin, tmpIn),
-        probeMediaInfo(ffmpegBin, tmpVoice),
-      ]);
+    let audioStartSec = 0.2;
+    let appliedTempo = 1.0;
+    let voiceAudioFilter = "adelay=200|200,apad,volume=1.18";
+    if (voiceDur > 0 && totalVideoDur > 0) {
+      const usable = Math.max(2, totalVideoDur - 0.3);
+      if (voiceDur > usable) {
+        appliedTempo = Math.min(1.55, Math.max(1.02, voiceDur / usable));
+        audioStartSec = 0.0;
+        voiceAudioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.18`;
+      } else if (voiceDur < usable - 0.8) {
+        appliedTempo = Math.max(0.86, Math.min(0.98, voiceDur / (usable - 0.2)));
+        audioStartSec = 0.2;
+        voiceAudioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.18`;
+      }
+    }
+    const actualSpokenDurSec = voiceDur > 0
+      ? Math.min(totalVideoDur - audioStartSec, voiceDur / appliedTempo)
+      : Math.max(2, totalVideoDur - audioStartSec);
 
-      videoHasAudio = videoInfo.hasAudio;
-      const videoDur = videoInfo.durationSec;
-      const voiceDur = voiceInfo.durationSec;
-
-      if (videoDur && voiceDur) {
-        const usableDur = Math.max(2, videoDur - 0.25);
-        if (voiceDur > usableDur) {
-          // Speed up smoothly so the ENTIRE narration finishes cleanly before the last frame (never cut off mid-sentence!)
-          const ratio = Math.min(1.75, Math.max(1.02, voiceDur / usableDur));
-          audioFilter = `atempo=${ratio.toFixed(3)},apad`;
-        } else if (voiceDur < usableDur - 0.9) {
-          // Gently relax pace (down to 0.86x max so it stays natural) so voice fills almost the entire video
-          const ratio = Math.max(0.86, Math.min(0.98, voiceDur / (usableDur - 0.25)));
-          audioFilter = `adelay=150|150,atempo=${ratio.toFixed(3)},apad`;
-        } else {
-          audioFilter = "adelay=150|150,apad";
-        }
-      } else {
-        audioFilter = "adelay=150|150,apad";
+    let tmpAss: string | null = null;
+    if (subtitleText && subtitleText.trim()) {
+      const assContent = buildDouyinAssSubtitles({
+        narration: subtitleText,
+        audioStartSec,
+        actualSpokenDurSec,
+      });
+      if (assContent) {
+        tmpAss = path.join(os.tmpdir(), `mkt-sub-${id}.ass`);
+        tempFiles.push(tmpAss);
+        await writeFile(tmpAss, assContent, "utf8");
       }
     }
 
-    const cropFilter =
+    const args: string[] = ["-v", "error", "-y"];
+    for (const cp of clipPaths) {
+      args.push("-i", cp);
+    }
+    let nextIdx = clipPaths.length;
+    const voiceIdx = tmpVoiceWav ? nextIdx++ : -1;
+    if (tmpVoiceWav) args.push("-i", tmpVoiceWav);
+    const bgmIdx = bgmPath ? nextIdx++ : -1;
+    if (bgmPath) args.push("-stream_loop", "-1", "-i", bgmPath);
+
+    const cropExpr =
       bottomPercent > 0
-        ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0`
-        : null;
+        ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
+        : "";
+    const normExpr = `${cropExpr}scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,format=yuv420p,setsar=1`;
 
-    if (voiceBuffer && videoHasAudio) {
-      // Unified filter_complex for both optional crop + mixing 25% original ambient audio + 115% crisp voiceover
-      const filterParts: string[] = [];
-      let videoMap = "0:v:0";
-      if (cropFilter) {
-        filterParts.push(`[0:v]${cropFilter}[vout]`);
-        videoMap = "[vout]";
-      }
-      filterParts.push(
-        `[0:a]volume=0.25[orig]`,
-        `[1:a]${audioFilter},volume=1.15[vo]`,
-        `[orig][vo]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]`
-      );
-      args.push(
-        "-filter_complex",
-        filterParts.join(";"),
-        "-map",
-        videoMap,
-        "-map",
-        "[aout]",
-        "-c:v",
-        "libx264",
-        "-crf",
-        "18",
-        "-preset",
-        "fast",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-shortest",
-        "-movflags",
-        "+faststart",
-        tmpOut,
-      );
-    } else if (voiceBuffer) {
-      if (cropFilter) {
-        args.push("-vf", cropFilter);
-      }
-      args.push(
-        "-af",
-        `${audioFilter},volume=1.15`,
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0",
-        "-c:v",
-        "libx264",
-        "-crf",
-        "18",
-        "-preset",
-        "fast",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-shortest",
-        "-movflags",
-        "+faststart",
-        tmpOut,
-      );
+    const filterParts: string[] = [];
+    if (clipPaths.length === 1) {
+      filterParts.push(`[0:v]${normExpr}[vbase]`);
     } else {
-      if (cropFilter) {
-        args.push("-vf", cropFilter);
+      const concatIn: string[] = [];
+      for (let i = 0; i < clipPaths.length; i++) {
+        filterParts.push(`[${i}:v]${normExpr}[vc${i}]`);
+        concatIn.push(`[vc${i}]`);
       }
-      args.push(
-        "-map",
-        "0:v:0",
-        "-map",
-        "0:a?",
-        "-c:v",
-        "libx264",
-        "-crf",
-        "18",
-        "-preset",
-        "fast",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "copy",
-        "-movflags",
-        "+faststart",
-        tmpOut,
-      );
+      filterParts.push(`${concatIn.join("")}concat=n=${clipPaths.length}:v=1:a=0[vbase]`);
     }
+
+    let videoOut = "[vbase]";
+    if (tmpAss) {
+      const escapedAss = tmpAss.replace(/\\/g, "/").replace(/:/g, "\\:");
+      filterParts.push(`${videoOut}ass='${escapedAss}'[vsub]`);
+      videoOut = "[vsub]";
+    }
+
+    let audioOut: string | null = null;
+    const fadeOutStart = Math.max(0.5, totalVideoDur - 1.4).toFixed(2);
+    if (voiceIdx >= 0 && bgmIdx >= 0) {
+      filterParts.push(`[${voiceIdx}:a]${voiceAudioFilter}[avoice]`);
+      filterParts.push(
+        `[${bgmIdx}:a]atrim=0:${totalVideoDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.14,afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=1.3[abgm]`,
+      );
+      filterParts.push(
+        `[avoice][abgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[afinal]`,
+      );
+      audioOut = "[afinal]";
+    } else if (voiceIdx >= 0) {
+      filterParts.push(`[${voiceIdx}:a]${voiceAudioFilter}[afinal]`);
+      audioOut = "[afinal]";
+    } else if (bgmIdx >= 0) {
+      filterParts.push(
+        `[${bgmIdx}:a]atrim=0:${totalVideoDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.35,afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=1.3[afinal]`,
+      );
+      audioOut = "[afinal]";
+    }
+
+    args.push(
+      "-t",
+      totalVideoDur.toFixed(2),
+      "-filter_complex",
+      filterParts.join(";"),
+      "-map",
+      videoOut,
+    );
+    if (audioOut) {
+      args.push("-map", audioOut, "-c:a", "aac", "-b:a", "192k");
+    } else {
+      args.push("-map", "0:a?", "-c:a", "aac", "-b:a", "128k");
+    }
+
+    args.push(
+      "-c:v",
+      "libx264",
+      "-crf",
+      "19",
+      "-preset",
+      "fast",
+      "-pix_fmt",
+      "yuv420p",
+      "-shortest",
+      "-movflags",
+      "+faststart",
+      tmpOut,
+    );
 
     await execFileAsync(ffmpegBin, args, {
-      timeout: 55_000,
-      maxBuffer: 256 * 1024,
+      timeout: 90_000,
+      maxBuffer: 512 * 1024,
     });
     return await readFile(tmpOut);
   } finally {
-    await unlink(tmpIn).catch(() => {});
-    await unlink(tmpVoice).catch(() => {});
-    await unlink(tmpOut).catch(() => {});
+    await Promise.all(tempFiles.map((f) => unlink(f).catch(() => {})));
   }
 }
 
@@ -478,7 +597,7 @@ export async function GET(req: NextRequest) {
     const finalBuf =
       cropBottom > 0
         ? await processFinalVideo({
-            inputBuffer: rawBuf,
+            inputBuffers: [rawBuf],
             bottomPercent: cropBottom,
           })
         : rawBuf;
@@ -540,8 +659,10 @@ async function handleBridgePost(req: NextRequest) {
             : [],
         },
       );
+      const secondPrompt = `${base.prompt} Show a second lifestyle angle in a bright modern living room near a sunlit window and wooden furniture, demonstrating how naturally the product looks when placed or hung in everyday home decor.`;
       return NextResponse.json({
         basePrompt: base.prompt,
+        secondPrompt,
         expandedPrompt: expandPromptForLongDuration(base.prompt, durationSec),
         voiceScript: base.voiceScript,
         durationSec,
@@ -551,29 +672,40 @@ async function handleBridgePost(req: NextRequest) {
       });
     }
 
-    // Download clip from Bridge + trim bottom edge + merge CapCut Vietnamese voiceover in one ffmpeg pass
+    // Download 1 or 2 clips from Bridge + trim bottom edge + concat + BGM + Douyin subtitles + CapCut Vietnamese voiceover
     if (body.action === "finalize-clip") {
-      const jobId = String(body.jobId || "");
+      const jobIds: string[] = Array.isArray(body.jobIds)
+        ? body.jobIds.map((x: unknown) => String(x || "").trim()).filter(Boolean)
+        : body.jobId
+          ? [String(body.jobId).trim()]
+          : [];
       const rawCrop = Number(body.cropBottom ?? 12);
       const cropBottom = ALLOWED_CROPS.has(rawCrop) ? rawCrop : 12;
       const voiceScript = String(body.voiceScript || "").trim();
       const enableVoice = body.enableVoice !== false;
+      const enableSubtitles = body.enableSubtitles === true;
+      const bgmChoice = String(body.bgm || "none").trim();
 
-      if (!jobId) {
+      if (jobIds.length === 0) {
         return NextResponse.json({ error: "MISSING_JOB_ID" }, { status: 400 });
       }
 
-      const clipRes = await callBridge(
-        token,
-        `/clips/${encodeURIComponent(jobId)}.mp4`,
-      );
-      if (!clipRes.ok) {
-        return NextResponse.json(
-          { error: "CLIP_DOWNLOAD_FAILED" },
-          { status: 502 },
+      const rawBuffers: Buffer[] = [];
+      for (const jid of jobIds) {
+        const clipRes = await callBridge(
+          token,
+          `/clips/${encodeURIComponent(jid)}.mp4`,
         );
+        if (!clipRes.ok) {
+          return NextResponse.json(
+            { error: `CLIP_DOWNLOAD_FAILED (${jid})` },
+            { status: 502 },
+          );
+        }
+        rawBuffers.push(Buffer.from(await clipRes.arrayBuffer()));
       }
-      const rawBuf = Buffer.from(await clipRes.arrayBuffer());
+
+      const bgmResolved = await resolveBgmTrackPath(bgmChoice);
 
       let voiceBuf: Buffer | null = null;
       let voiceStatus = "skipped";
@@ -616,17 +748,19 @@ async function handleBridgePost(req: NextRequest) {
         }
       }
 
-      let finalBuf: Buffer = rawBuf;
+      let finalBuf: Buffer = rawBuffers[0];
       let ffmpegStatus = "ok";
       try {
         finalBuf = await processFinalVideo({
-          inputBuffer: rawBuf,
+          inputBuffers: rawBuffers,
           bottomPercent: cropBottom,
           voiceBuffer: voiceBuf,
+          bgmPath: bgmResolved.path,
+          subtitleText: enableSubtitles ? voiceScript : undefined,
         });
       } catch (err) {
         ffmpegStatus = `fallback-raw: ${err instanceof Error ? err.message : "ffmpeg failed"}`;
-        finalBuf = rawBuf;
+        finalBuf = rawBuffers[0];
       }
 
       return new NextResponse(new Uint8Array(finalBuf), {
@@ -636,6 +770,7 @@ async function handleBridgePost(req: NextRequest) {
           "Cache-Control": "no-store",
           "X-Crop-Bottom": String(cropBottom),
           "X-Voice-Status": encodeURIComponent(voiceStatus.slice(0, 180)),
+          "X-Bgm-Used": encodeURIComponent(bgmResolved.name),
           "X-Ffmpeg-Status": encodeURIComponent(ffmpegStatus.slice(0, 180)),
         },
       });

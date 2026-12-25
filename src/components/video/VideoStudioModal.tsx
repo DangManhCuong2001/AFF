@@ -72,14 +72,18 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
 
   // Motion prompt & Vietnamese Voiceover state
-  const [durationSec, setDurationSec] = useState<8 | 15>(8);
+  const [durationSec, setDurationSec] = useState<8 | 16>(16);
   const [storyMode, setStoryMode] = useState<"realistic_cut" | "single_stage">(
     "single_stage"
   );
   const [cropBottom, setCropBottom] = useState<0 | 8 | 12 | 16 | 20>(12);
   const [prompt, setPrompt] = useState("");
+  const [secondPrompt, setSecondPrompt] = useState("");
   const [voiceScript, setVoiceScript] = useState("");
   const [enableVoice, setEnableVoice] = useState(true);
+  const [enableSubtitles, setEnableSubtitles] = useState(true);
+  const [bgmChoice, setBgmChoice] = useState("auto");
+  const [bgmTracks, setBgmTracks] = useState<string[]>([]);
   const [voiceProvider, setVoiceProvider] = useState<
     "capcut" | "elevenlabs" | "google"
   >("capcut");
@@ -105,9 +109,15 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const abortPollRef = useRef(false);
 
-  // Auto-check Bridge status on open
+  // Auto-check Bridge status & load BGM tracks on open
   useEffect(() => {
     void checkBridge();
+    fetch("/api/video/bgm")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.tracks)) setBgmTracks(d.tracks);
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -124,7 +134,7 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
   }, []);
 
   async function loadMotionPrompt(
-    sec: 8 | 15,
+    sec: 8 | 16,
     mode: "realistic_cut" | "single_stage" = storyMode
   ) {
     setLoadingPrompt(true);
@@ -144,6 +154,7 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
       const data = await res.json();
       if (res.ok && data.basePrompt) {
         setPrompt(data.basePrompt);
+        if (data.secondPrompt) setSecondPrompt(data.secondPrompt);
         if (data.voiceScript) setVoiceScript(data.voiceScript);
         setPromptProvider(data.provider || "gemini");
       }
@@ -299,99 +310,113 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
               .catch(() => null)
           : Promise.resolve(null);
 
-      // 1. Submit job to Google Vids Bridge (1 image OR 3 reference images)
-      const genRes = await fetch("/api/vids/bridge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "generate",
-          ...(imageDataUrls.length === 3
-            ? { images: imageDataUrls }
-            : { image: imageDataUrls[0] }),
-          prompt,
-          durationSec,
-        }),
-      });
-      const genData = await genRes.json();
-      if (!genRes.ok || !genData.job?.id) {
-        throw new Error(explainError(genData.error || "LOCAL_SUBMISSION_FAILED"));
-      }
-
-      const jobId: string = genData.job.id;
-      setStageMsg({
-        type: "info",
-        text: `Đã gửi lệnh sang Google Vids (Job ${jobId.slice(0, 8)})${enableVoice && voiceScript.trim() ? " & đang tạo song song giọng đọc CapCut" : ""}. Giữ tab Google Vids mở — thường mất ~65–85 giây...`,
-      });
-
-      // 2. Poll Bridge until complete or failed
-      let finished = false;
-      const startedPollAt = Date.now();
-      const deadline = startedPollAt + 240_000;
-      while (!finished && !abortPollRef.current && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 3000));
-        if (abortPollRef.current) break;
-        const pollRes = await fetch("/api/vids/bridge", {
+      // Helper to submit & poll one 8s Google Vids clip
+      const runSingleClip = async (
+        clipPrompt: string,
+        clipIndex: number,
+        totalClips: number
+      ): Promise<string> => {
+        const genRes = await fetch("/api/vids/bridge", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "poll", jobId }),
+          body: JSON.stringify({
+            action: "generate",
+            ...(imageDataUrls.length === 3
+              ? { images: imageDataUrls }
+              : { image: imageDataUrls[0] }),
+            prompt: clipPrompt,
+            durationSec: 8,
+          }),
         });
-        const pollData = await pollRes.json();
-        if (!pollRes.ok) {
-          throw new Error(explainError(pollData.error || "POLL_FAILED"));
-        }
-        const status = pollData.job?.status;
-        const detail = pollData.job?.detail ? ` (${pollData.job.detail})` : "";
-        if (status === "failed") {
+        const genData = await genRes.json();
+        if (!genRes.ok || !genData.job?.id) {
           throw new Error(
-            explainError(pollData.job?.code || "GENERATION_FAILED_CHECK_VIDS")
+            explainError(genData.error || "LOCAL_SUBMISSION_FAILED")
           );
         }
-        if (status === "complete") {
-          finished = true;
-          if (typeof pollData.remainingJobs === "number") {
-            setBridgeStatus((prev) => ({
-              ...prev,
-              remainingJobs: pollData.remainingJobs,
-            }));
-          }
-        } else if (status === "pending" && Date.now() - startedPollAt > 15_000) {
-          setStageMsg({
-            type: "info",
-            text: `Trạng thái: PENDING — Extension chưa nhận lệnh. Hãy mở tab Google Vids lên phía trước (foreground) và kiểm tra Extension đang kết nối!${detail}`,
-          });
-        } else {
-          setStageMsg({
-            type: "info",
-            text: `Trạng thái Google Vids: ${String(status || "running").toUpperCase()}${detail} — giữ tab Google Vids ở foreground (~65–90s)...`,
-          });
-        }
-      }
 
-      if (abortPollRef.current) {
+        const jid: string = genData.job.id;
         setStageMsg({
           type: "info",
-          text: "Đã dừng chờ trên giao diện. Kiểm tra tab Google Vids xem clip có đang chạy không nhé.",
+          text: `Đang tạo Clip ${clipIndex}/${totalClips} (8s) trên Google Vids (Job ${jid.slice(0, 8)})${clipIndex === 1 && enableVoice && voiceScript.trim() ? " & tạo song song giọng đọc" : ""}. Giữ tab Google Vids mở (~65–85s/clip)...`,
         });
-        return;
+
+        let finished = false;
+        const startedPollAt = Date.now();
+        const deadline = startedPollAt + 240_000;
+        while (!finished && !abortPollRef.current && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 3000));
+          if (abortPollRef.current) break;
+          const pollRes = await fetch("/api/vids/bridge", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "poll", jobId: jid }),
+          });
+          const pollData = await pollRes.json();
+          if (!pollRes.ok) {
+            throw new Error(explainError(pollData.error || "POLL_FAILED"));
+          }
+          const status = pollData.job?.status;
+          const detail = pollData.job?.detail ? ` (${pollData.job.detail})` : "";
+          if (status === "failed") {
+            throw new Error(
+              explainError(pollData.job?.code || "GENERATION_FAILED_CHECK_VIDS")
+            );
+          }
+          if (status === "complete") {
+            finished = true;
+            if (typeof pollData.remainingJobs === "number") {
+              setBridgeStatus((prev) => ({
+                ...prev,
+                remainingJobs: pollData.remainingJobs,
+              }));
+            }
+          } else if (status === "pending" && Date.now() - startedPollAt > 15_000) {
+            setStageMsg({
+              type: "info",
+              text: `Clip ${clipIndex}/${totalClips}: PENDING — Mở tab Google Vids lên phía trước và kiểm tra Extension đang kết nối!${detail}`,
+            });
+          } else {
+            setStageMsg({
+              type: "info",
+              text: `Clip ${clipIndex}/${totalClips} — Google Vids: ${String(status || "running").toUpperCase()}${detail} (~65–90s)...`,
+            });
+          }
+        }
+
+        if (abortPollRef.current) throw new Error("Đã dừng theo yêu cầu.");
+        if (!finished) {
+          throw new Error(
+            `Quá thời gian chờ Clip ${clipIndex}/${totalClips} (4 phút). Hãy kiểm tra tab Google Vids.`
+          );
+        }
+        return jid;
+      };
+
+      const totalClips = durationSec === 16 ? 2 : 1;
+      const completedJobIds: string[] = [];
+      const job1 = await runSingleClip(prompt, 1, totalClips);
+      completedJobIds.push(job1);
+
+      if (totalClips === 2) {
+        const clip2Prompt =
+          secondPrompt.trim() ||
+          `${prompt} Show a second natural home lifestyle angle near a bright window and wooden table, highlighting the product details clearly.`;
+        const job2 = await runSingleClip(clip2Prompt, 2, 2);
+        completedJobIds.push(job2);
       }
 
-      if (!finished) {
-        throw new Error(
-          "Quá thời gian chờ Google Vids (4 phút). Hãy mở tab Google Vids lên foreground kiểm tra hoặc khởi động lại Bridge."
-        );
-      }
-
-      // 3. Wait for parallel CapCut voiceover (if enabled) then crop + merge in one ffmpeg pass
-      setLastCompletedJobId(jobId);
+      // Wait for parallel CapCut voiceover (if enabled) then concat + crop + BGM + Douyin subtitles + voiceover in one ffmpeg pass
+      setLastCompletedJobId(completedJobIds[completedJobIds.length - 1]);
       let preGeneratedVoiceBase64: string | null = null;
       if (enableVoice && voiceScript.trim()) {
         setStageMsg({
           type: "info",
-          text: "Google Vids đã xong! Đang chờ hoàn tất giọng đọc CapCut tiếng Việt để ghép...",
+          text: "Google Vids đã dựng xong! Đang ghép 2 clip + nhạc nền + phụ đề + giọng đọc tiếng Việt...",
         });
         preGeneratedVoiceBase64 = await voicePromise;
       }
-      await finalizeAndSaveJob(jobId, preGeneratedVoiceBase64);
+      await finalizeAndSaveJob(completedJobIds, preGeneratedVoiceBase64);
     } catch (err) {
       setStageMsg({
         type: "error",
@@ -404,20 +429,23 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
   }
 
   async function finalizeAndSaveJob(
-    jobId: string,
+    jobIdOrIds: string | string[],
     preGeneratedVoiceBase64?: string | null
   ) {
+    const jobIds = Array.isArray(jobIdOrIds) ? jobIdOrIds : [jobIdOrIds];
     setStageMsg({
       type: "info",
-      text: `Đang cắt ${cropBottom}% viền đáy${enableVoice && voiceScript.trim() ? " & ghép giọng đọc CapCut tiếng Việt (có thể mất 30–90s nếu chưa tạo sẵn giọng)" : ""}...`,
+      text: `Đang ghép ${jobIds.length} clip, cắt ${cropBottom}% viền đáy${bgmChoice !== "none" ? ", trộn nhạc nền" : ""}${enableSubtitles ? ", phụ đề Douyin" : ""}${enableVoice && voiceScript.trim() ? " & giọng đọc tiếng Việt" : ""}...`,
     });
     const mp4Res = await fetch("/api/vids/bridge", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "finalize-clip",
-        jobId,
+        jobIds,
         cropBottom,
+        bgm: bgmChoice,
+        enableSubtitles,
         enableVoice,
         voiceProvider,
         voiceScript: voiceScript.trim(),
@@ -497,7 +525,8 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
       body: JSON.stringify({
         action: "create_video",
         productId: product.id,
-        title: `[Video AI ${durationSec}s] ${product.name}`,
+        title: product.name,
+        body: voiceScript.trim() || product.name,
         videoUrl: publicVideoUrl,
         durationSec,
       }),
@@ -779,18 +808,21 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
                     </select>
                   </div>
                   <div className="inline-flex rounded-lg bg-black/60 border border-white/10 p-0.5 text-[11px]">
-                    {([8, 15] as const).map((sec) => (
+                    {([8, 16] as const).map((sec) => (
                       <button
                         key={sec}
                         type="button"
-                        onClick={() => setDurationSec(sec)}
+                        onClick={() => {
+                          setDurationSec(sec);
+                          void loadMotionPrompt(sec);
+                        }}
                         className={`px-2.5 py-0.5 rounded-md font-medium ${
                           durationSec === sec
                             ? "bg-pink-600 text-white"
                             : "text-zinc-400 hover:text-white"
                         }`}
                       >
-                        {sec}s
+                        {sec === 16 ? "16s (2×8s Douyin)" : "8s"}
                       </button>
                     ))}
                   </div>
@@ -816,8 +848,41 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
               />
             </div>
 
-            {/* Step 2b: Vietnamese CapCut Voiceover */}
+            {/* Step 2b: Vietnamese CapCut Voiceover + BGM + Douyin Subtitles */}
             <div className="rounded-xl bg-black/45 border border-white/10 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-zinc-300 font-semibold">🎵 Nhạc nền:</span>
+                  <select
+                    value={bgmChoice}
+                    onChange={(e) => setBgmChoice(e.target.value)}
+                    className="rounded-lg bg-zinc-900 border border-white/10 px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-pink-500"
+                  >
+                    <option value="auto">
+                      {bgmTracks.length > 0
+                        ? `Tự động ngẫu nhiên (${bgmTracks.length} bài)`
+                        : "Tự động (public/bgm/)"}
+                    </option>
+                    <option value="none">Không nhạc nền</option>
+                    {bgmTracks.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={enableSubtitles}
+                    onChange={(e) => setEnableSubtitles(e.target.checked)}
+                    className="accent-pink-500"
+                  />
+                  Phụ đề tiếng Việt kiểu Douyin
+                </label>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-200 cursor-pointer">
                   <input
