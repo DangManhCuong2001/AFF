@@ -167,20 +167,45 @@ export default function FashionStudioPage() {
   }, []);
 
   useEffect(() => {
-    // Load saved KOLs from localStorage
+    // Load saved KOLs from localStorage, and auto-seed the built-in default KOL portrait
+    let loaded: SavedKol[] = [];
     try {
       const raw = localStorage.getItem(KOL_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as SavedKol[];
-        if (Array.isArray(parsed) && parsed.length) {
-          setKols(parsed);
-          const savedSel = localStorage.getItem(SELECTED_KOL_KEY);
-          setSelectedKolId(
-            savedSel && parsed.some((k) => k.id === savedSel) ? savedSel : parsed[0].id,
-          );
-        }
+        if (Array.isArray(parsed)) loaded = parsed;
       }
     } catch {}
+
+    const savedSel =
+      typeof localStorage !== "undefined" ? localStorage.getItem(SELECTED_KOL_KEY) : null;
+
+    if (loaded.length > 0) {
+      setKols(loaded);
+      setSelectedKolId(
+        savedSel && loaded.some((k) => k.id === savedSel) ? savedSel : loaded[0].id,
+      );
+    }
+
+    if (!loaded.some((k) => k.id === "kol-default-vn")) {
+      void urlToDataUrl("/fashion-kol-default.jpg").then((dataUrl) => {
+        if (!dataUrl) return;
+        const defaultKol: SavedKol = {
+          id: "kol-default-vn",
+          name: "Mẫu Nữ Mặc Định",
+          dataUrl,
+        };
+        setKols((prev) => {
+          if (prev.some((k) => k.id === defaultKol.id)) return prev;
+          const next = [defaultKol, ...prev];
+          try {
+            localStorage.setItem(KOL_STORAGE_KEY, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+        setSelectedKolId((prevSel) => prevSel || defaultKol.id);
+      });
+    }
 
     void checkBridge();
     void loadProducts();
