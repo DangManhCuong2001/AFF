@@ -1,14 +1,15 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 1;
+  const BUILD = 2;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
 
   const isFlowPath = () =>
-    location.origin === "https://labs.google" &&
-    location.pathname.startsWith("/fx/tools/flow");
+    (location.origin === "https://labs.google" &&
+      /\/flow(?:\/|$)/i.test(location.pathname)) ||
+    location.origin === "https://flow.google.com";
 
   let lastCreatedFileInput = null;
   let suppressFilePicker = false;

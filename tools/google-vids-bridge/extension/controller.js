@@ -27,7 +27,9 @@ async function api(path, options = {}) {
   return response;
 }
 const isFlowUrl = (u) =>
-  typeof u === "string" && u.startsWith("https://labs.google/fx/tools/flow");
+  typeof u === "string" &&
+  (/^https:\/\/labs\.google\/.*\/flow(?:\/|\?|$)/i.test(u) ||
+    /^https:\/\/flow\.google\.com\//i.test(u));
 const isSupportedUrl = (u) =>
   typeof u === "string" &&
   (u.startsWith("https://docs.google.com/videos/") || isFlowUrl(u));
@@ -207,10 +209,12 @@ async function nativePage(action, input) {
   }
 }
 async function findTabs() {
-  const [flowTabs, vidsTabs] = await Promise.all([
-    chrome.tabs.query({ url: "https://labs.google/fx/tools/flow*" }),
+  const [labsTabs, flowDomainTabs, vidsTabs] = await Promise.all([
+    chrome.tabs.query({ url: "https://labs.google/*" }),
+    chrome.tabs.query({ url: "https://flow.google.com/*" }),
     chrome.tabs.query({ url: "https://docs.google.com/videos/*" }),
   ]);
+  const flowTabs = [...labsTabs.filter((t) => isFlowUrl(t.url)), ...flowDomainTabs];
   const tabs = [...flowTabs, ...vidsTabs];
   byId("tab").replaceChildren();
   for (const tab of tabs) {
@@ -527,7 +531,7 @@ async function loop() {
       const isFlow = await isCurrentTabFlow();
       if (isFlow) {
         let flow = await flowPage("status");
-        if (!flow || (typeof flow.build === "number" && flow.build < 1)) {
+        if (!flow || (typeof flow.build === "number" && flow.build < 2)) {
           await chrome.scripting.executeScript({
             target: { tabId: selectedTab },
             world: "MAIN",
