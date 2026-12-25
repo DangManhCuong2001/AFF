@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 28;
+  const BUILD = 29;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -432,26 +432,43 @@
     try {
       if (current.requestSeen)
         throw error("NATIVE_DUPLICATE_GENERATE_BLOCKED", true);
-      const parsed =
-        current.handles.length === 1
-          ? protocol.inspectTemplate(body)
-          : protocol.inspectIngredientsTemplate(body, current.handles.length);
-      const paths =
-        current.handles.length === 1 ? [parsed.imagePath] : parsed.imagePaths;
-      const handles = paths.map((path) => {
-        let handle = parsed.data;
-        for (const index of path) handle = handle[index];
-        return handle;
-      });
-      const handlesMatch =
-        handles.length === current.handles.length &&
-        (handles.every((handle, index) => handle === current.handles[index]) ||
-          handles.every((handle) => current.handles.includes(handle)));
-      if (
-        normalizedPrompt(parsed.data[3][3][0][0][2]) !== current.prompt ||
-        !handlesMatch
-      )
-        throw error("NATIVE_REFERENCE_OR_PROMPT_MISMATCH");
+      let verified = false;
+      try {
+        const parsed =
+          current.handles.length === 1
+            ? protocol.inspectTemplate(body)
+            : protocol.inspectIngredientsTemplate(body, current.handles.length);
+        const paths =
+          current.handles.length === 1 ? [parsed.imagePath] : parsed.imagePaths;
+        const handles = paths.map((path) => {
+          let handle = parsed.data;
+          for (const index of path) handle = handle[index];
+          return handle;
+        });
+        const handlesMatch =
+          handles.length === current.handles.length &&
+          (handles.every((handle, index) => handle === current.handles[index]) ||
+            handles.every((handle) => current.handles.includes(handle)));
+        if (
+          normalizedPrompt(parsed.data[3][3][0][0][2]) === current.prompt &&
+          handlesMatch
+        ) {
+          verified = true;
+        }
+      } catch (inspectErr) {
+        // Fallback for localized ingredient labels (e.g. "Hình ảnh 1") or minor
+        // Google Vids payload index shifts: verify uploaded handles directly.
+        const raw = typeof body === "string" ? body : JSON.stringify(body || "");
+        if (
+          current.handles.length > 0 &&
+          current.handles.every((h) => typeof h === "string" && raw.includes(h))
+        ) {
+          verified = true;
+        } else {
+          throw inspectErr;
+        }
+      }
+      if (!verified) throw error("NATIVE_REFERENCE_OR_PROMPT_MISMATCH");
       current.requestSeen = true;
       submitted.add(current.id);
       return current;
