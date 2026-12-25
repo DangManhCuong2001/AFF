@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 6;
+  const BUILD = 7;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -623,8 +623,12 @@
         }
       }
 
-      // Wait for Flow crop/confirm dialog if one pops up, OR thumbnail to appear
-      const waitEnd = Date.now() + 20000;
+      // Wait for Flow crop/confirm dialog if one pops up, OR thumbnail to appear in prompt bar.
+      // If Flow uploaded the image into the Assets/Uploads popover instead of auto-attaching it
+      // to the prompt box, click the newly uploaded asset card inside the popover to attach it!
+      let attached = false;
+      const waitEnd = Date.now() + 25000;
+      let triedSelectUploaded = false;
       while (Date.now() < waitEnd) {
         const cropSave = controls().find((el) =>
           /^(?:Crop and Save|Crop & Save|Save|Done|Apply|Confirm|Cắt và lưu|Lưu|Xong)$/i.test(
@@ -633,10 +637,44 @@
         );
         if (cropSave) {
           press(cropSave);
-          await pause(600);
+          await pause(700);
         }
-        if (countAttachedImages() > beforeImgs) break;
-        await pause(300);
+        if (countAttachedImages() > beforeImgs) {
+          attached = true;
+          break;
+        }
+        // After 5s of waiting, if the Uploads/Assets picker popover is open and has image thumbnails,
+        // switch to Uploads tab (if present) and click the first uploaded image card to attach it.
+        if (!triedSelectUploaded && waitEnd - Date.now() < 20000) {
+          const uploadsTab = controls().find((el) =>
+            /drive_folder_uploadUploads|^Uploads$/i.test(label(el)) &&
+            el.getAttribute("role") === "tab",
+          );
+          if (uploadsTab) {
+            if (uploadsTab.getAttribute("aria-selected") !== "true") {
+              press(uploadsTab);
+              await pause(600);
+            }
+            const popover =
+              uploadsTab.closest('[role="dialog"], [role="menu"], [data-radix-popper-content-wrapper]') ||
+              uploadsTab.parentElement?.parentElement?.parentElement;
+            if (popover) {
+              const cardImg = [...popover.querySelectorAll("img")].find(
+                (img) => visible(img) && (img.naturalWidth > 20 || img.width > 20),
+              );
+              if (cardImg) {
+                const clickable = cardImg.closest('button,[role="button"],[role="option"]') || cardImg;
+                press(clickable);
+                triedSelectUploaded = true;
+                await pause(700);
+              }
+            }
+          }
+        }
+        await pause(350);
+      }
+      if (!attached && countAttachedImages() <= beforeImgs) {
+        throw error("FLOW_INGREDIENT_NOT_ATTACHED");
       }
       await pause(400);
     }

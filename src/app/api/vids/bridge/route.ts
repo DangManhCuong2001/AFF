@@ -258,14 +258,14 @@ async function processFinalVideo(params: {
       bottomPercent > 0
         ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
         : "";
-    const normExpr = `${cropExpr}scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,format=yuv420p,setsar=1`;
+    const normExpr = `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
       filterParts.push(`[0:v]${normExpr}[vbase]`);
     } else if (clipPaths.length === 2) {
       // Douyin-pace 5-cut interleave (~3.0-3.5s per cut) so 16s feels snappy & dynamic instead of 2 long 8s static shots!
-      const zoomDetailExpr = `${cropExpr}scale=860:1528:force_original_aspect_ratio=increase,crop=720:1280:(iw-720)/2:(ih-1280)/2,fps=30,format=yuv420p,setsar=1`;
+      const zoomDetailExpr = `${cropExpr}scale=1240:2204:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,unsharp=5:5:0.5:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
       filterParts.push(
         `[0:v]split=3[c0a][c0b][c0c]`,
         `[1:v]split=2[c1a][c1b]`,
@@ -332,7 +332,7 @@ async function processFinalVideo(params: {
       "-c:v",
       "libx264",
       "-crf",
-      "19",
+      "18",
       "-preset",
       "fast",
       "-pix_fmt",
