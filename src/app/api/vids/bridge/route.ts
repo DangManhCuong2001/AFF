@@ -263,6 +263,20 @@ async function processFinalVideo(params: {
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
       filterParts.push(`[0:v]${normExpr}[vbase]`);
+    } else if (clipPaths.length === 2) {
+      // Douyin-pace 5-cut interleave (~3.0-3.5s per cut) so 16s feels snappy & dynamic instead of 2 long 8s static shots!
+      const zoomDetailExpr = `${cropExpr}scale=860:1528:force_original_aspect_ratio=increase,crop=720:1280:(iw-720)/2:(ih-1280)/2,fps=30,format=yuv420p,setsar=1`;
+      filterParts.push(
+        `[0:v]split=3[c0a][c0b][c0c]`,
+        `[1:v]split=2[c1a][c1b]`,
+        `[c0a]trim=start=0:end=3.4,setpts=PTS-STARTPTS,${normExpr}[s0]`,
+        `[c1a]trim=start=0:end=3.4,setpts=PTS-STARTPTS,${normExpr}[s1]`,
+        `[c0b]trim=start=3.4:end=6.2,setpts=PTS-STARTPTS,${zoomDetailExpr}[s2]`,
+        `[c1b]trim=start=3.4:end=7.6,setpts=PTS-STARTPTS,${normExpr}[s3]`,
+        `[c0c]trim=start=6.2:end=8.0,setpts=PTS-STARTPTS,${normExpr}[s4]`,
+        `[s0][s1][s2][s3][s4]concat=n=5:v=1:a=0[vbase]`,
+      );
+      totalVideoDur = 15.8;
     } else {
       const concatIn: string[] = [];
       for (let i = 0; i < clipPaths.length; i++) {
@@ -458,7 +472,7 @@ async function buildMotionPrompt(
   const imgPhrase = imgCount > 1 ? `${imgCount} images` : "the provided image";
 
   const baseTemplatePrefix = noHands
-    ? `Create a vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the single product cleanly in natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; use only a slow, smooth handheld camera pan and gentle push-in around the stationary product so there are no distorted hands or duplicate overlapping items. Use clean visuals free of any watermarks or text. All motion must be realistic, subtle, and preserve the exact shape and details of the product.`
+    ? `Create a lively, cinematic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product with dynamic real-world camera movement in bright natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; instead, use a smooth continuous 3D camera orbit and vertical tilt-down reveal starting close on the upper details, gliding down to the lower details, and arcing 35 degrees sideways to show genuine 3D parallax depth, shimmering light reflections, and lively natural sway in a fresh breeze. Clean visuals free of any watermarks, text, or duplicate overlapping items.`
     : `Create a vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase and demonstrate the product. Leave 20% of the space at the bottom of the frame empty. The video should feature only one person using the product, without revealing their face. Use clean visuals free of any watermarks or text. All actions must be realistic, in real time, and accurately reflect the product's features.`;
 
   const fallback8s = `${baseTemplatePrefix} The product is ${name}${usp ? `, equipped with ${usp}` : ""}.`;
@@ -665,7 +679,7 @@ async function handleBridgePost(req: NextRequest) {
         noHands,
       );
       const secondPrompt = noHands
-        ? `${base.prompt} Second angle: medium shot of the single product neatly hung or placed in a bright modern living room near a sunlit window and warm wooden wall, no hands, no people, no duplicate overlapping items, only a gentle breeze softly moving any hanging details as the camera slowly pulls back.`
+        ? `${base.prompt} Second scene: dynamic handheld walk-in dolly shot moving smoothly from across a sunlit modern living room toward a warm wooden wall near a bright window where the product hangs, arcing slightly around it to reveal real 3D room depth, dancing sunlight beams, and lively swaying motion in the breeze. No people, no hands, no duplicate overlapping items.`
         : `${base.prompt} Show a second lifestyle angle in a bright modern living room near a sunlit window and wooden furniture, demonstrating how naturally the product looks when placed or hung in everyday home decor.`;
       return NextResponse.json({
         basePrompt: base.prompt,
