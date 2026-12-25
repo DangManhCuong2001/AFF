@@ -309,7 +309,7 @@ async function processFinalVideo(params: {
       audioOut = "[afinal]";
     } else if (bgmIdx >= 0) {
       filterParts.push(
-        `[${bgmIdx}:a]atrim=0:${totalVideoDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.35,afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=1.3[afinal]`,
+        `[${bgmIdx}:a]atrim=0:${totalVideoDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.65,afade=t=in:st=0:d=0.4,afade=t=out:st=${fadeOutStart}:d=1.3[afinal]`,
       );
       audioOut = "[afinal]";
     }
@@ -337,7 +337,6 @@ async function processFinalVideo(params: {
       "fast",
       "-pix_fmt",
       "yuv420p",
-      "-shortest",
       "-movflags",
       "+faststart",
       tmpOut,
