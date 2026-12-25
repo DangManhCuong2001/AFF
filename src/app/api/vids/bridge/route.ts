@@ -475,12 +475,15 @@ async function buildMotionPrompt(
     /treo|tua rua|đèn lồng|lồng đèn|decor|trang trí|chữ xuân|túi may mắn|tết|chuông|tranh|hoa giả|cành hoa|dây đèn/i.test(
       `${name} ${product?.category || ""} ${desc}`,
     );
-  const effectiveNoHands =
-    noHands === "auto" ? isHangingOrDelicateDecor : Boolean(noHands);
 
-  const baseTemplatePrefix = effectiveNoHands
-    ? `Create a lively, cinematic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in bright natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; keep the camera mostly front-facing (maximum 10-degree gentle angle shift so the product shape, lettering, and details NEVER morph or change) using a smooth vertical tilt-down reveal and gentle forward push-in with natural breeze swaying any hanging details. Clean visuals free of any watermarks, text, or duplicate overlapping items.`
-    : `Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in a bright modern home. Leave 20% of the space at the bottom of the frame empty. Keep the camera front-facing (maximum 10-degree gentle shift so the product shape and details NEVER morph). Show ONE simple, natural human action without revealing the person's face (for example, one hand gently opening, placing, or demonstrating the product cleanly and stepping back). Clean visuals free of any watermarks, text, or duplicate overlapping items.`;
+  const actionRule = isHangingOrDelicateDecor
+    ? `Show ONE simple, natural human action without revealing the person's face: one hand briefly and cleanly hangs the top cord/loop onto a wall hook or gently adjusts it from the top, then withdraws cleanly out of frame — keep fingers strictly away from the lower tassels and never spawn duplicate overlapping items.`
+    : `Show ONE simple, natural human action without revealing the person's face: one hand gently placing, opening, or demonstrating the product cleanly and naturally.`;
+
+  const baseTemplatePrefix =
+    noHands === true
+      ? `Create a lively, cinematic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in bright natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; keep the camera mostly front-facing (maximum 10-degree gentle angle shift so the product shape, lettering, and details NEVER morph or change) using a smooth vertical tilt-down reveal and gentle forward push-in with natural breeze swaying any hanging details. Clean visuals free of any watermarks, text, or duplicate overlapping items.`
+      : `Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in a bright modern home. Leave 20% of the space at the bottom of the frame empty. Keep the camera mostly front-facing (maximum 10-degree gentle shift so the product shape, lettering, and details NEVER morph). ${actionRule} Clean visuals free of any watermarks, text, or duplicate overlapping items.`;
 
   const fallback8s = `${baseTemplatePrefix} The product is ${name}${usp ? `, equipped with ${usp}` : ""}.`;
 
