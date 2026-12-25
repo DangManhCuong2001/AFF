@@ -543,29 +543,29 @@ export default function FashionStudioPage() {
         script = planned.voiceScript;
       }
 
-      // Clip 1 (Close-up / upper-body): [Face anchor, Outfit 1, (optional Outfit 2)]
-      const clip1Images = [selectedKol.dataUrl, ...outfitImages].slice(0, 3);
-      // Clip 2 (Full-body OOTD): if KOL has full-body anchor (e.g. Lina v2.0), follow anchor_policy:
-      // [body-front, face-front-neutral, Outfit 1] for 100% locked face + 165cm body proportions!
-      const clip2Images = selectedKol.fullBodyDataUrl
-        ? [selectedKol.fullBodyDataUrl, selectedKol.dataUrl, outfitImages[0]].filter(Boolean)
-        : clip1Images;
+      // Clip 1 (Full-Body Dynamic OOTD): [Lina body-front (full face + 165cm body), Outfit 1]
+      const clip1Images = [
+        selectedKol.fullBodyDataUrl || selectedKol.dataUrl,
+        ...outfitImages,
+      ].slice(0, 2);
+      // Clip 2 (Lively Medium Detail Showcase): [Lina face-front-neutral, Outfit 1]
+      const clip2Images = [selectedKol.dataUrl, ...outfitImages].slice(0, 2);
 
       const jobIds: string[] = [];
       const j1 = await submitAndPollClip(
         p1,
         clip1Images,
-        durationSec === 16 ? "Bước 2/4 (Clip 1 — Cận chất vải & thử đồ)" : "Bước 2/3 (Clip AI 8s)",
+        durationSec === 16 ? "Bước 2/4 (Clip 1 — Toàn thân OOTD năng động)" : "Bước 2/3 (Clip OOTD 8s)",
       );
       jobIds.push(j1);
 
       if (durationSec === 16) {
-        setStepText("Đã xong Clip 1! Nghỉ 2s trước khi quay Clip 2 (Toàn thân OOTD)...");
+        setStepText("Đã xong Clip 1! Nghỉ 2s trước khi quay Clip 2 (Cận chất vải & tương tác)...");
         await new Promise((r) => setTimeout(r, 2000));
         const j2 = await submitAndPollClip(
           p2,
           clip2Images,
-          "Bước 3/4 (Clip 2 — Toàn thân OOTD)",
+          "Bước 3/4 (Clip 2 — Cận chất vải & tương tác)",
         );
         jobIds.push(j2);
       }
