@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AFF Google Vids & Flow — Local Bridge",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "description": "Local bridge for Google Vids and Google Flow. Google authentication stays in your browser tab.",
   "permissions": ["scripting", "storage", "tabs"],
   "host_permissions": [

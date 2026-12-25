@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 8;
+  const BUILD = 9;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -527,20 +527,23 @@
       const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
       const mime = dataUrl.slice(5, dataUrl.indexOf(";"));
       const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      const fileName = `ing-${stamp}-${i + 1}.${mime === "image/png" ? "png" : "jpg"}`;
-      let file = new File([bytes], fileName, { type: mime });
-      if (mime === "image/webp") {
-        const bmp = await createImageBitmap(file);
+      const fileName = `ing-${stamp}-${i + 1}.jpg`;
+      let file = new File([bytes], fileName, { type: mime === "image/png" ? "image/png" : "image/jpeg" });
+      if (mime === "image/webp" || mime === "image/png") {
         try {
-          const canvas = document.createElement("canvas");
-          canvas.width = bmp.width;
-          canvas.height = bmp.height;
-          canvas.getContext("2d").drawImage(bmp, 0, 0);
-          const png = await new Promise((r) => canvas.toBlob(r, "image/png"));
-          if (png) file = new File([png], `ing-${stamp}-${i + 1}.png`, { type: "image/png" });
-        } finally {
-          bmp.close();
-        }
+          const rawBlob = new Blob([bytes], { type: mime });
+          const bmp = await createImageBitmap(rawBlob);
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+            canvas.getContext("2d").drawImage(bmp, 0, 0);
+            const jpg = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+            if (jpg) file = new File([jpg], fileName, { type: "image/jpeg" });
+          } finally {
+            bmp.close();
+          }
+        } catch {}
       }
 
       lastCreatedFileInput = null;
@@ -626,7 +629,7 @@
       const baseName = file.name.replace(/\.[^.]+$/, "");
       let attached = false;
       let clickedAddToPrompt = false;
-      const waitEnd = Date.now() + 28000;
+      const waitEnd = Date.now() + 40000;
       while (Date.now() < waitEnd) {
         const allCtrl = controls();
         const cropSave = allCtrl.find((el) =>
@@ -639,37 +642,24 @@
           await pause(600);
           continue;
         }
-        if (countAttachedImages() > beforeImgs) {
-          attached = true;
-          break;
-        }
         if (!clickedAddToPrompt) {
-          // Ensure Uploads tab is active if our option isn't visible yet
-          const optIdx = allCtrl.findIndex(
+          const opt = allCtrl.find(
             (el) =>
               el.getAttribute("role") === "option" &&
               label(el).includes(baseName),
           );
-          if (optIdx >= 0) {
-            // Prefer the "Add to prompt" button right next to this option
-            const nextCtrl = allCtrl[optIdx + 1];
-            if (nextCtrl && /^Add to prompt$/i.test(label(nextCtrl))) {
-              press(nextCtrl);
-            } else {
-              press(allCtrl[optIdx]);
+          if (opt) {
+            press(opt);
+            await pause(300);
+            const addBtn = controls().find((el) => /^Add to prompt$/i.test(label(el)));
+            if (addBtn && !addBtn.disabled && addBtn.getAttribute("aria-disabled") !== "true") {
+              press(addBtn);
+              await pause(600);
             }
             clickedAddToPrompt = true;
-            await pause(700);
-            // If clicking Add to prompt attached it, we're done!
-            if (countAttachedImages() > beforeImgs) {
-              attached = true;
-              break;
-            }
-            // Some Flow builds render attached ingredients as chips/buttons without <img>;
-            // once "Add to prompt" was clicked for this exact uploaded file, mark attached!
             attached = true;
             break;
-          } else if (waitEnd - Date.now() < 23000) {
+          } else if (waitEnd - Date.now() < 34000) {
             const uploadsTab = allCtrl.find(
               (el) =>
                 /drive_folder_uploadUploads|^Uploads$/i.test(label(el)) &&
@@ -687,7 +677,7 @@
       if (!attached && countAttachedImages() <= beforeImgs) {
         throw error("FLOW_INGREDIENT_NOT_ATTACHED");
       }
-      await pause(400);
+      await pause(500);
     }
   }
 
