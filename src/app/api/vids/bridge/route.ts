@@ -427,6 +427,7 @@ async function buildMotionPrompt(
     imageUrls?: string[];
     imageDataUrls?: string[];
   },
+  noHands = true,
 ): Promise<{
   prompt: string;
   voiceScript: string;
@@ -456,7 +457,9 @@ async function buildMotionPrompt(
   );
   const imgPhrase = imgCount > 1 ? `${imgCount} images` : "the provided image";
 
-  const baseTemplatePrefix = `Create a vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase and demonstrate the product. Leave 20% of the space at the bottom of the frame empty. The video should feature only one person using the product, without revealing their face. Use clean visuals free of any watermarks or text. All actions must be realistic, in real time, and accurately reflect the product's features.`;
+  const baseTemplatePrefix = noHands
+    ? `Create a vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the single product cleanly in natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; use only a slow, smooth handheld camera pan and gentle push-in around the stationary product so there are no distorted hands or duplicate overlapping items. Use clean visuals free of any watermarks or text. All motion must be realistic, subtle, and preserve the exact shape and details of the product.`
+    : `Create a vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase and demonstrate the product. Leave 20% of the space at the bottom of the frame empty. The video should feature only one person using the product, without revealing their face. Use clean visuals free of any watermarks or text. All actions must be realistic, in real time, and accurately reflect the product's features.`;
 
   const fallback8s = `${baseTemplatePrefix} The product is ${name}${usp ? `, equipped with ${usp}` : ""}.`;
 
@@ -643,9 +646,10 @@ async function handleBridgePost(req: NextRequest) {
     const token = req.headers.get("x-vids-pairing") || "";
 
     if (body.action === "plan-motion") {
-      const durationSec = Number(body.durationSec) || 15;
+      const durationSec = Number(body.durationSec) || 16;
       const storyMode =
         body.storyMode === "single_stage" ? "single_stage" : "realistic_cut";
+      const noHands = body.noHands !== false;
       const base = await buildMotionPrompt(
         String(body.productId || ""),
         durationSec,
@@ -658,8 +662,11 @@ async function handleBridgePost(req: NextRequest) {
             ? body.imageDataUrls
             : [],
         },
+        noHands,
       );
-      const secondPrompt = `${base.prompt} Show a second lifestyle angle in a bright modern living room near a sunlit window and wooden furniture, demonstrating how naturally the product looks when placed or hung in everyday home decor.`;
+      const secondPrompt = noHands
+        ? `${base.prompt} Second angle: medium shot of the single product neatly hung or placed in a bright modern living room near a sunlit window and warm wooden wall, no hands, no people, no duplicate overlapping items, only a gentle breeze softly moving any hanging details as the camera slowly pulls back.`
+        : `${base.prompt} Show a second lifestyle angle in a bright modern living room near a sunlit window and wooden furniture, demonstrating how naturally the product looks when placed or hung in everyday home decor.`;
       return NextResponse.json({
         basePrompt: base.prompt,
         secondPrompt,
