@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 4;
+  const BUILD = 5;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -372,49 +372,88 @@
   async function configurePortraitFast() {
     const settingsBtn = findSettingsButton();
     if (!settingsBtn) return;
-    press(settingsBtn);
-    await pause(400);
+    // Open Settings trigger popover if Video radio isn't already visible
+    if (!controls().some((el) => /^(?:videocam)?Video$/i.test(label(el)))) {
+      press(settingsBtn);
+      await pause(400);
+    }
 
-    // 0. Ensure Video mode (not Image)
+    // 0. Ensure Video mode (radio "videocamVideo")
     const videoOpt = controls().find((el) =>
-      /^(?:videocam)?Video$/i.test(label(el)) ||
-      /\bVideo\b/i.test(label(el)) && !/Videos|Image|Audio|Voice/i.test(label(el)),
+      /^(?:videocam)?Video$/i.test(label(el)),
     );
-    if (videoOpt && videoOpt.getAttribute("aria-selected") !== "true" && videoOpt.getAttribute("aria-pressed") !== "true") {
+    if (
+      videoOpt &&
+      videoOpt.getAttribute("aria-checked") !== "true" &&
+      videoOpt.getAttribute("aria-selected") !== "true" &&
+      videoOpt.getAttribute("aria-pressed") !== "true"
+    ) {
       press(videoOpt);
-      await pause(250);
+      await pause(350);
     }
 
-    // 1. Portrait (9:16)
-    const portraitOpt = controls().find((el) =>
-      /\b(?:Portrait|9:16|Vertical|Khổ dọc)\b/i.test(elementText(el)),
+    // 1. Portrait (9:16): open "Aspect ratio: ..." dropdown if needed, then pick 9:16 / Portrait
+    const aspectTrigger = controls().find((el) =>
+      /^Aspect ratio:/i.test(label(el)),
     );
-    if (portraitOpt) {
-      press(portraitOpt);
-      await pause(200);
+    if (aspectTrigger && !/9:16|Portrait/i.test(label(aspectTrigger))) {
+      press(aspectTrigger);
+      await pause(300);
+      const portraitOpt = controls().find(
+        (el) =>
+          el !== aspectTrigger &&
+          /\b(?:9:16|Portrait|Vertical|Khổ dọc)\b/i.test(elementText(el)),
+      );
+      if (portraitOpt) {
+        press(portraitOpt);
+        await pause(250);
+      }
+    } else if (!aspectTrigger) {
+      const portraitOpt = controls().find((el) =>
+        /\b(?:Portrait|9:16|Vertical|Khổ dọc)\b/i.test(elementText(el)),
+      );
+      if (portraitOpt) {
+        press(portraitOpt);
+        await pause(200);
+      }
     }
 
-    // 2. Outputs per prompt = 1 (save credits!)
+    // 2. Outputs per prompt = x1 (save credits!)
     const oneOut = controls().find((el) =>
       /^(?:1|x1|1 output|1 video)$/i.test(label(el)),
     );
-    if (oneOut) {
+    if (
+      oneOut &&
+      oneOut.getAttribute("aria-checked") !== "true" &&
+      oneOut.getAttribute("aria-selected") !== "true"
+    ) {
       press(oneOut);
       await pause(200);
     }
 
     // 3. Prefer Veo Fast (20 credits instead of 100!)
-    const fastModel = controls().find((el) =>
-      /Veo\s*3(?:\.\d)?\s*[-–]?\s*Fast/i.test(elementText(el)),
+    const modelTrigger = controls().find((el) =>
+      /^Select model/i.test(label(el)),
     );
-    if (fastModel) {
-      press(fastModel);
-      await pause(200);
+    if (modelTrigger && !/Fast/i.test(elementText(modelTrigger))) {
+      press(modelTrigger);
+      await pause(300);
+      const fastModel = controls().find(
+        (el) =>
+          el !== modelTrigger &&
+          /Veo\s*3(?:\.\d)?\s*[-–]?\s*Fast|Fast/i.test(elementText(el)),
+      );
+      if (fastModel) {
+        press(fastModel);
+        await pause(250);
+      }
     }
 
     // Close settings popover
-    press(settingsBtn);
-    await pause(250);
+    if (controls().some((el) => /^(?:videocam)?Video$/i.test(label(el)))) {
+      press(settingsBtn);
+      await pause(250);
+    }
   }
 
   async function fillPrompt(text) {
