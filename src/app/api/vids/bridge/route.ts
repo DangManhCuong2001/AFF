@@ -472,8 +472,8 @@ async function buildMotionPrompt(
   const imgPhrase = imgCount > 1 ? `${imgCount} images` : "the provided image";
 
   const baseTemplatePrefix = noHands
-    ? `Create a lively, cinematic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product with dynamic real-world camera movement in bright natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; instead, use a smooth continuous 3D camera orbit and vertical tilt-down reveal starting close on the upper details, gliding down to the lower details, and arcing 35 degrees sideways to show genuine 3D parallax depth, shimmering light reflections, and lively natural sway in a fresh breeze. Clean visuals free of any watermarks, text, or duplicate overlapping items.`
-    : `Create a vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase and demonstrate the product. Leave 20% of the space at the bottom of the frame empty. The video should feature only one person using the product, without revealing their face. Use clean visuals free of any watermarks or text. All actions must be realistic, in real time, and accurately reflect the product's features.`;
+    ? `Create a lively, cinematic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in bright natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; keep the camera mostly front-facing (maximum 10-degree gentle angle shift so the product shape, lettering, and details NEVER morph or change) using a smooth vertical tilt-down reveal and gentle forward push-in with natural breeze swaying any hanging details. Clean visuals free of any watermarks, text, or duplicate overlapping items.`
+    : `Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in a bright modern home. Leave 20% of the space at the bottom of the frame empty. Keep the camera front-facing (maximum 10-degree gentle shift so the product shape and details NEVER morph). Show ONE simple, natural human action without revealing the person's face (for example, one hand gently hanging/placing the product or lightly touching the top loop and stepping back — never tangling fingers in fine tassels). Clean visuals free of any watermarks, text, or duplicate overlapping items.`;
 
   const fallback8s = `${baseTemplatePrefix} The product is ${name}${usp ? `, equipped with ${usp}` : ""}.`;
 
@@ -678,9 +678,7 @@ async function handleBridgePost(req: NextRequest) {
         },
         noHands,
       );
-      const secondPrompt = noHands
-        ? `${base.prompt} Second scene: dynamic handheld walk-in dolly shot moving smoothly from across a sunlit modern living room toward a warm wooden wall near a bright window where the product hangs, arcing slightly around it to reveal real 3D room depth, dancing sunlight beams, and lively swaying motion in the breeze. No people, no hands, no duplicate overlapping items.`
-        : `${base.prompt} Show a second lifestyle angle in a bright modern living room near a sunlit window and wooden furniture, demonstrating how naturally the product looks when placed or hung in everyday home decor.`;
+      const secondPrompt = `${base.prompt} Second scene: dynamic handheld walk-in dolly shot moving smoothly from across a sunlit modern living room toward a warm wooden wall near a bright window where the product is neatly placed or hung, keeping a steady front-facing angle with dancing sunlight beams and lively natural sway. No people, no hands, no duplicate overlapping items.`;
       return NextResponse.json({
         basePrompt: base.prompt,
         secondPrompt,
