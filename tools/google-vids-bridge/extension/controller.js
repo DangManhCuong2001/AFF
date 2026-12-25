@@ -26,12 +26,25 @@ async function api(path, options = {}) {
   if (!response.ok) throw new Error(`LOCAL_HTTP_${response.status}`);
   return response;
 }
+const isFlowUrl = (u) =>
+  typeof u === "string" && u.startsWith("https://labs.google/fx/tools/flow");
+const isSupportedUrl = (u) =>
+  typeof u === "string" &&
+  (u.startsWith("https://docs.google.com/videos/") || isFlowUrl(u));
+async function isCurrentTabFlow() {
+  if (!selectedTab || !chrome.tabs?.get) return false;
+  try {
+    const tab = await chrome.tabs.get(selectedTab);
+    return isFlowUrl(tab?.url);
+  } catch {
+    return false;
+  }
+}
 async function ensureTab() {
   if (selectedTab && chrome.tabs?.get) {
     try {
       const tab = await chrome.tabs.get(selectedTab);
-      if (tab?.url?.startsWith("https://docs.google.com/videos/"))
-        return selectedTab;
+      if (isSupportedUrl(tab?.url)) return selectedTab;
     } catch {}
   }
   await findTabs();
@@ -102,6 +115,28 @@ async function syncBlueprint(status) {
   return inPage("status");
 }
 async function performUiCheck(check) {
+  const flow = await isCurrentTabFlow();
+  if (flow) {
+    await chrome.scripting.executeScript({
+      target: { tabId: selectedTab },
+      world: "MAIN",
+      files: ["flow-ui.js"],
+    });
+    const responses = await chrome.scripting.executeScript({
+      target: { tabId: selectedTab },
+      world: "MAIN",
+      func: (action, input) => window.__affFlowUIV1.run(action, input),
+      args: [check.action, check.input || null],
+    });
+    await api(`/ui/${check.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        responses[0]?.result || { ok: false, code: "UI_CHECK_FAILED" },
+      ),
+    });
+    return;
+  }
   const native = check.action !== "select-animate";
   await chrome.scripting.executeScript({
     target: { tabId: selectedTab },
@@ -124,6 +159,28 @@ async function performUiCheck(check) {
       responses[0]?.result || { ok: false, code: "UI_CHECK_FAILED" },
     ),
   });
+}
+async function flowPage(action, input) {
+  try {
+    await ensureTab();
+    if (!selectedTab) return null;
+    const result = await chrome.scripting.executeScript({
+      target: { tabId: selectedTab },
+      world: "MAIN",
+      func: (action, input) =>
+        action === "status"
+          ? window.__affFlowUIV1?.status()
+          : window.__affFlowUIV1.run(action, input),
+      args: [action, input || null],
+    });
+    return result[0]?.result;
+  } catch (error) {
+    if (/No tab with id/i.test(error?.message || "")) {
+      await findTabs();
+      show("Tab Google Flow vừa được làm mới. Vui lòng chọn lại tab và bấm Kết nối.");
+    }
+    throw error;
+  }
 }
 async function nativePage(action, input) {
   try {
@@ -150,14 +207,18 @@ async function nativePage(action, input) {
   }
 }
 async function findTabs() {
-  const tabs = await chrome.tabs.query({
-    url: "https://docs.google.com/videos/*",
-  });
+  const [flowTabs, vidsTabs] = await Promise.all([
+    chrome.tabs.query({ url: "https://labs.google/fx/tools/flow*" }),
+    chrome.tabs.query({ url: "https://docs.google.com/videos/*" }),
+  ]);
+  const tabs = [...flowTabs, ...vidsTabs];
   byId("tab").replaceChildren();
   for (const tab of tabs) {
     const option = document.createElement("option");
     option.value = String(tab.id);
-    option.textContent = tab.title || `Google Vids (${tab.id})`;
+    const prefix = isFlowUrl(tab.url) ? "[Flow] " : "[Vids] ";
+    option.textContent =
+      prefix + (tab.title || (isFlowUrl(tab.url) ? `Google Flow (${tab.id})` : `Google Vids (${tab.id})`));
     byId("tab").append(option);
   }
   if (
@@ -206,8 +267,9 @@ async function perform(job) {
           }),
         }).catch(() => {});
       }, 3000);
-    const result = ["create-ui", "fashion-ingredients"].includes(job.engine)
-      ? await nativePage("generate-create", {
+    const isFlow = await isCurrentTabFlow();
+    const result = isFlow
+      ? await flowPage("generate-create", {
           id: job.id,
           prompt: job.prompt,
           ...(job.durationSec ? { durationSec: job.durationSec } : {}),
@@ -216,11 +278,21 @@ async function perform(job) {
             : { image: job.image }),
           confirmGeneration: true,
         })
-      : await inPage("run", {
-          prompt: job.prompt,
-          image: job.image,
-          uploadOnly: job.kind === "upload",
-        });
+      : ["create-ui", "fashion-ingredients"].includes(job.engine)
+        ? await nativePage("generate-create", {
+            id: job.id,
+            prompt: job.prompt,
+            ...(job.durationSec ? { durationSec: job.durationSec } : {}),
+            ...(job.engine === "fashion-ingredients"
+              ? { images: job.images }
+              : { image: job.image }),
+            confirmGeneration: true,
+          })
+        : await inPage("run", {
+            prompt: job.prompt,
+            image: job.image,
+            uploadOnly: job.kind === "upload",
+          });
     if (!result?.ok) {
       await reportFailure(
         job.id,
@@ -243,20 +315,24 @@ async function perform(job) {
       show("Upload ảnh thành công. Chưa gọi Generate và chưa tạo clip.");
       return;
     }
-    const url = new URL(result.url);
+    const isBlobResult = typeof result.url === "string" && result.url.startsWith("blob:");
+    const url = isBlobResult ? null : new URL(result.url);
     const isAllowedGoogleHost = (host) =>
       host === window.__affVidsProtocol.RESULT_HOST ||
+      host === "storage.googleapis.com" ||
+      host === "labs.google" ||
       host.endsWith(".google.com") ||
       host.endsWith(".googleusercontent.com") ||
       host.endsWith(".googlevideo.com") ||
       host.endsWith(".googleapis.com") ||
       host.endsWith(".gstatic.com");
     if (
-      url.protocol !== "https:" ||
-      !isAllowedGoogleHost(url.hostname) ||
-      url.username ||
-      url.password ||
-      url.port
+      !isBlobResult &&
+      (url.protocol !== "https:" ||
+        !isAllowedGoogleHost(url.hostname) ||
+        url.username ||
+        url.password ||
+        url.port)
     ) {
       show(`URL bị từ chối: ${url.hostname}${url.pathname}`);
       throw new Error("INVALID_RESULT_URL");
@@ -276,26 +352,33 @@ async function perform(job) {
       seenHref.add(key);
       candidates.push({ href, credentials });
     };
-    // For multi-account (/videos/u/1/...), Google usercontent hosts authenticate via /u/N/ path prefix!
-    if (authuser && authuser !== "0") {
-      if (url.pathname.startsWith("/u/0/")) {
-        const uRep = new URL(url.href);
-        uRep.pathname = uRep.pathname.replace(/^\/u\/0\//, `/u/${authuser}/`);
-        addCandidate(uRep.href, "include");
-      } else if (!/^\/u\/\d+\//.test(url.pathname)) {
-        const uPrefix = new URL(url.href);
-        uPrefix.pathname = `/u/${authuser}${url.pathname}`;
-        addCandidate(uPrefix.href, "include");
-        const uBoth = new URL(uPrefix.href);
-        uBoth.searchParams.set("authuser", authuser);
-        addCandidate(uBoth.href, "include");
+    if (!isBlobResult) {
+      // For multi-account (/videos/u/1/...), Google usercontent hosts authenticate via /u/N/ path prefix!
+      if (authuser && authuser !== "0") {
+        if (url.pathname.startsWith("/u/0/")) {
+          const uRep = new URL(url.href);
+          uRep.pathname = uRep.pathname.replace(/^\/u\/0\//, `/u/${authuser}/`);
+          addCandidate(uRep.href, "include");
+        } else if (!/^\/u\/\d+\//.test(url.pathname)) {
+          const uPrefix = new URL(url.href);
+          uPrefix.pathname = `/u/${authuser}${url.pathname}`;
+          addCandidate(uPrefix.href, "include");
+          const uBoth = new URL(uPrefix.href);
+          uBoth.searchParams.set("authuser", authuser);
+          addCandidate(uBoth.href, "include");
+        }
+        const uQuery = new URL(url.href);
+        uQuery.searchParams.set("authuser", authuser);
+        addCandidate(uQuery.href, "include");
       }
-      const uQuery = new URL(url.href);
-      uQuery.searchParams.set("authuser", authuser);
-      addCandidate(uQuery.href, "include");
+      if (url.hostname === "storage.googleapis.com") {
+        addCandidate(url.href, "omit");
+        addCandidate(url.href, "include");
+      } else {
+        addCandidate(url.href, "include");
+        addCandidate(url.href, "omit");
+      }
     }
-    addCandidate(url.href, "include");
-    addCandidate(url.href, "omit");
 
     let response = null;
     let firstErrorStatus = 0;
@@ -441,6 +524,65 @@ async function perform(job) {
 async function loop() {
   while (running) {
     try {
+      const isFlow = await isCurrentTabFlow();
+      if (isFlow) {
+        let flow = await flowPage("status");
+        if (!flow || (typeof flow.build === "number" && flow.build < 1)) {
+          await chrome.scripting.executeScript({
+            target: { tabId: selectedTab },
+            world: "MAIN",
+            files: ["flow-ui.js"],
+          });
+          flow = await flowPage("status");
+        }
+        byId("version").textContent =
+          `Extension ${chrome.runtime.getManifest().version} · Google Flow (build ${flow?.build || 1})`;
+        const ready = !!flow?.ready;
+        await api("/worker/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            installed: true,
+            protocolVersion: 4,
+            version: chrome.runtime.getManifest().version,
+            nativeProtocol: 1,
+            nativeReady: ready,
+            fashionIngredientsProtocol: 1,
+            fashionIngredientsReady: ready,
+            legacyReady: ready,
+            uiTools: true,
+            uploadReady: ready,
+            ready,
+            hasBlueprint: true,
+            sessionReady: true,
+            busy: !!flow?.busy,
+            ageSec: 0,
+            error: null,
+          }),
+        });
+        const { check } = await (await api("/worker/ui?version=1")).json();
+        if (check) await performUiCheck(check);
+        const { job } = ready
+          ? await (
+              await api(
+                `/worker/next?allowGenerate=1&protocolVersion=4&nativeProtocol=1&fashionIngredientsProtocol=1`,
+              )
+            ).json()
+          : { job: null };
+        if (job) await perform(job);
+        else if (!ready) {
+          show(
+            "Mở 1 dự án (New project) trong tab Google Flow để hiện ô nhập prompt.",
+          );
+        } else if (
+          !byId("status").textContent.startsWith("Đã lưu") &&
+          !byId("status").textContent.startsWith("Đã ghi nhận")
+        ) {
+          show("Sẵn sàng (Google Flow). Gửi tác vụ từ Vipee để tạo clip bằng credits Flow.");
+        }
+        if (running) await pause(2000);
+        continue;
+      }
       let status = await inPage("status");
       if (status?.protocolVersion !== 4) {
         show("Đang cập nhật script trong tab Vids. Không tạo clip học mẫu…");
@@ -531,8 +673,8 @@ byId("refresh").addEventListener("click", async () => {
   const count = byId("tab").options.length;
   show(
     count
-      ? `Đã tìm thấy ${count} tab Google Vids. Chọn tab rồi bấm Kết nối.`
-      : "Không tìm thấy tab Google Vids nào đang mở trong cửa sổ Chrome này.",
+      ? `Đã tìm thấy ${count} tab Google Flow / Vids. Chọn tab rồi bấm Kết nối.`
+      : "Không tìm thấy tab Google Flow hoặc Google Vids nào đang mở.",
   );
 });
 byId("connect").addEventListener("click", () => {

@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "AFF Google Vids — Local Experiment",
-  "version": "0.5.0",
-  "version": "0.5.8",
-  "description": "Experimental local Vids bridge. Google authentication stays in the Vids page; no cookie permissions.",
+  "name": "AFF Google Vids & Flow — Local Bridge",
+  "version": "0.6.0",
+  "description": "Local bridge for Google Vids and Google Flow. Google authentication stays in your browser tab.",
   "permissions": ["scripting", "storage", "tabs"],
   "host_permissions": [
     "https://docs.google.com/*",
+    "https://labs.google/*",
+    "https://storage.googleapis.com/*",
     "https://*.google.com/*",
     "https://*.googleusercontent.com/*",
     "https://*.googlevideo.com/*",
@@ -14,7 +15,7 @@
     "https://*.gstatic.com/*",
     "http://127.0.0.1/*"
   ],
-  "action": { "default_title": "Open AFF Vids connection" },
+  "action": { "default_title": "Open AFF Vids & Flow connection" },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {

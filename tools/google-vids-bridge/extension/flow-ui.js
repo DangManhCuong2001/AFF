@@ -1,0 +1,641 @@
+/* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
+(function () {
+  "use strict";
+  const BUILD = 1;
+  if (window.__affFlowUIV1?.status().busy) return;
+  if (window.__affFlowUIV1?.build === BUILD) return;
+  window.__affFlowUIV1?.dispose();
+
+  const isFlowPath = () =>
+    location.origin === "https://labs.google" &&
+    location.pathname.startsWith("/fx/tools/flow");
+
+  let lastCreatedFileInput = null;
+  let suppressFilePicker = false;
+  const origInputClick = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () {
+    if (this.type === "file") {
+      lastCreatedFileInput = this;
+      if (suppressFilePicker) return;
+    }
+    return origInputClick.apply(this, arguments);
+  };
+
+  // Passively watch fetch responses for newly generated Flow video URLs (storage.googleapis.com / googleusercontent.com)
+  const capturedVideoUrls = [];
+  const nativeFetch = window.fetch.bind(window);
+  function scanJsonForVideoUrls(value, out) {
+    if (!value) return;
+    if (typeof value === "string") {
+      if (
+        /^https:\/\/(?:storage\.googleapis\.com|[^/]*usercontent\.google\.com|[^/]*googleusercontent\.com|[^/]*googlevideo\.com)\//i.test(
+          value,
+        ) &&
+        (/\.(?:mp4|webm)(?:\?|$)/i.test(value) ||
+          /video|fifeUrl|media|download/i.test(value))
+      ) {
+        out.push(value);
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) scanJsonForVideoUrls(item, out);
+      return;
+    }
+    if (typeof value === "object") {
+      for (const key of Object.keys(value)) {
+        const v = value[key];
+        if (
+          typeof v === "string" &&
+          /^https:\/\//.test(v) &&
+          /video|fifeUrl|servingUrl|mediaUrl|downloadUrl/i.test(key)
+        ) {
+          out.push(v);
+        } else {
+          scanJsonForVideoUrls(v, out);
+        }
+      }
+    }
+  }
+  window.fetch = async function (input, init) {
+    const response = await nativeFetch(input, init);
+    try {
+      const url = input instanceof Request ? input.url : String(input);
+      if (/labs\.google|aisandbox-pa\.googleapis\.com/i.test(url) && response.ok) {
+        const ct = response.headers.get("content-type") || "";
+        if (/json|text/i.test(ct)) {
+          void response
+            .clone()
+            .text()
+            .then((text) => {
+              if (!/https:\/\/storage\.googleapis\.com|fifeUrl|video/i.test(text))
+                return;
+              try {
+                const parsed = JSON.parse(
+                  text.replace(/^\)\]\}'[^\n]*\n/, ""),
+                );
+                const found = [];
+                scanJsonForVideoUrls(parsed, found);
+                for (const u of found) {
+                  if (!capturedVideoUrls.includes(u)) {
+                    capturedVideoUrls.push(u);
+                    if (capturedVideoUrls.length > 40) capturedVideoUrls.shift();
+                  }
+                }
+              } catch {}
+            })
+            .catch(() => {});
+        }
+      }
+    } catch {}
+    return response;
+  };
+
+  const visible = (el) => {
+    if (!el || !el.isConnected) return false;
+    const rects = el.getClientRects();
+    if (!rects.length) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== "hidden" && style.display !== "none";
+  };
+
+  const label = (el) =>
+    String(
+      el.getAttribute("aria-label") ||
+        el.getAttribute("data-tooltip") ||
+        el.title ||
+        el.textContent ||
+        "",
+    )
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ");
+
+  const elementText = (el) => {
+    if (!el) return "";
+    const aria = el.getAttribute?.("aria-label") || "";
+    const tooltip = el.getAttribute?.("data-tooltip") || el.title || "";
+    const text = el.textContent || "";
+    return `${aria} ${tooltip} ${text}`
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ");
+  };
+
+  const controls = () =>
+    [
+      ...document.querySelectorAll(
+        'button,[role="button"],[role="tab"],[role="option"],[role="menuitem"],[role="menuitemradio"],[role="radio"],[role="combobox"]',
+      ),
+    ].filter(visible);
+
+  const safe = (text) =>
+    typeof text === "string" &&
+    text.length <= 180 &&
+    !/https?:|@|[A-Za-z0-9_-]{60,}/.test(text)
+      ? text
+      : "[omitted]";
+
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function error(code, uncertain = false) {
+    return Object.assign(new Error(code), { uncertain });
+  }
+
+  function press(el) {
+    el.scrollIntoView?.({ block: "nearest" });
+    const rect = el.getBoundingClientRect?.() || {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    };
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    if (typeof PointerEvent === "function") {
+      for (const type of [
+        "pointerover",
+        "pointerenter",
+        "pointerdown",
+        "pointerup",
+      ]) {
+        el.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: type !== "pointerenter",
+            cancelable: true,
+            view: window,
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            clientX: cx,
+            clientY: cy,
+            button: 0,
+            buttons: type === "pointerdown" ? 1 : 0,
+          }),
+        );
+      }
+    }
+    for (const type of ["mousedown", "mouseup"]) {
+      el.dispatchEvent(
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          clientX: cx,
+          clientY: cy,
+          button: 0,
+          buttons: type === "mousedown" ? 1 : 0,
+        }),
+      );
+    }
+    try {
+      el.click?.();
+    } catch {}
+  }
+
+  async function until(predicate, code, ms = 15000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const value = predicate();
+      if (value) return value;
+      await pause(150);
+    }
+    throw error(code);
+  }
+
+  function promptField() {
+    const candidates = [
+      ...document.querySelectorAll('textarea,[contenteditable="true"]'),
+    ].filter(visible);
+    return (
+      candidates.find((el) =>
+        /generate|video|prompt|describe|mô tả|tạo|what do you want|create/i.test(
+          `${el.getAttribute("placeholder") || ""} ${el.getAttribute("aria-label") || ""}`,
+        ),
+      ) ||
+      candidates.find((el) => el.tagName === "TEXTAREA") ||
+      candidates[0] ||
+      null
+    );
+  }
+
+  function allVideoUrls() {
+    return [...document.querySelectorAll("video, video source")]
+      .flatMap((el) => [el.currentSrc, el.src])
+      .filter(
+        (u, i, a) =>
+          typeof u === "string" &&
+          u.length > 0 &&
+          a.indexOf(u) === i &&
+          (u.startsWith("https://") || u.startsWith("blob:")),
+      );
+  }
+
+  function promptContainer() {
+    const field = promptField();
+    if (!field) return document.body;
+    let node = field.parentElement;
+    for (let i = 0; i < 6 && node; i++) {
+      if (node.querySelectorAll("button").length >= 3) return node;
+      node = node.parentElement;
+    }
+    return field.parentElement || document.body;
+  }
+
+  function findModeButton() {
+    return controls().find((el) =>
+      /^(?:Text to Video|Frames to Video|Ingredients to Video|Create Image|Chuyển văn bản thành video|Khung hình thành video|Thành phần thành video)/i.test(
+        label(el),
+      ),
+    );
+  }
+
+  function findSettingsButton() {
+    const scope = promptContainer();
+    const scoped = controls().filter((el) => scope.contains(el));
+    const list = scoped.length ? scoped : controls();
+    return list.find((el) => {
+      const t = elementText(el);
+      return (
+        /\b(?:tune|settings|cài đặt|Veo\s*3|9:16|16:9|Portrait|Landscape)\b/i.test(
+          t,
+        ) && !/account|profile|help|feedback/i.test(t)
+      );
+    });
+  }
+
+  function findGenerateButton() {
+    const scope = promptContainer();
+    const scoped = controls().filter(
+      (el) => scope.contains(el) && el.getAttribute("role") !== "tab",
+    );
+    const list = scoped.length ? scoped : controls();
+    const exact = list.find((el) =>
+      /^(?:arrow_forward|Generate|Create|Submit|Send|Tạo|Gửi)$/i.test(
+        label(el),
+      ),
+    );
+    if (exact) return exact;
+    return list.find((el) =>
+      /\b(?:arrow_forward|generate|submit|create)\b/i.test(elementText(el)),
+    );
+  }
+
+  function findFileInput() {
+    if (lastCreatedFileInput && lastCreatedFileInput.isConnected) {
+      return lastCreatedFileInput;
+    }
+    const inDoc = [...document.querySelectorAll('input[type="file"]')].find(
+      (el) =>
+        !el.accept ||
+        /image/i.test(el.accept) ||
+        /\.(png|jpe?g|webp)/i.test(el.accept),
+    );
+    if (inDoc) return inDoc;
+    if (lastCreatedFileInput) return lastCreatedFileInput;
+    return null;
+  }
+
+  function findAddIngredientButton() {
+    const scope = promptContainer();
+    const scoped = controls().filter((el) => scope.contains(el));
+    const list = scoped.length ? scoped : controls();
+    return (
+      list.find((el) =>
+        /^(?:add|\+|Add|Add image|Add ingredient|Upload|Ingredients|Thêm|Tải lên)$/i.test(
+          label(el),
+        ),
+      ) ||
+      list.find((el) => /\b(?:add_photo|add|upload|ingredient)\b/i.test(elementText(el)))
+    );
+  }
+
+  function countAttachedImages() {
+    const scope = promptContainer();
+    return [...scope.querySelectorAll("img")].filter(
+      (img) => visible(img) && (img.naturalWidth > 20 || img.width > 20),
+    ).length;
+  }
+
+  async function ensureIngredientsMode() {
+    const modeBtn = findModeButton();
+    if (!modeBtn) return;
+    if (/Ingredients to Video|Thành phần thành video/i.test(label(modeBtn))) {
+      return;
+    }
+    press(modeBtn);
+    await pause(350);
+    const ingOption = controls().find((el) =>
+      /Ingredients to Video|Thành phần thành video/i.test(label(el)),
+    );
+    if (ingOption) {
+      press(ingOption);
+      await pause(400);
+    }
+  }
+
+  async function configurePortraitFast() {
+    const settingsBtn = findSettingsButton();
+    if (!settingsBtn) return;
+    press(settingsBtn);
+    await pause(350);
+
+    // 1. Portrait (9:16)
+    const portraitOpt = controls().find((el) =>
+      /\b(?:Portrait|9:16|Vertical|Khổ dọc)\b/i.test(elementText(el)),
+    );
+    if (portraitOpt) {
+      press(portraitOpt);
+      await pause(200);
+    }
+
+    // 2. Outputs per prompt = 1 (save credits!)
+    const oneOut = controls().find((el) =>
+      /^(?:1|x1|1 output|1 video)$/i.test(label(el)),
+    );
+    if (oneOut) {
+      press(oneOut);
+      await pause(200);
+    }
+
+    // 3. Prefer Veo Fast (20 credits instead of 100!)
+    const fastModel = controls().find((el) =>
+      /Veo\s*3(?:\.\d)?\s*[-–]?\s*Fast/i.test(elementText(el)),
+    );
+    if (fastModel) {
+      press(fastModel);
+      await pause(200);
+    }
+
+    // Close settings popover
+    press(settingsBtn);
+    await pause(250);
+  }
+
+  async function fillPrompt(text) {
+    const field = await until(promptField, "FLOW_PROMPT_FIELD_MISSING", 10000);
+    field.focus();
+    if (field.tagName === "TEXTAREA" || field.tagName === "INPUT") {
+      const proto =
+        field.tagName === "TEXTAREA"
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(field);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand("insertText", false, text);
+      field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text }));
+    }
+    await pause(200);
+  }
+
+  async function uploadImages(images) {
+    // Clear any existing attached ingredient thumbnails in the prompt bar
+    const scope = promptContainer();
+    for (let n = 0; n < 6; n++) {
+      const rem = controls().find(
+        (el) =>
+          scope.contains(el) &&
+          /^(?:close|remove|delete|×|x|Xóa|Gỡ)$/i.test(label(el)),
+      );
+      if (!rem) break;
+      press(rem);
+      await pause(250);
+    }
+
+    for (let i = 0; i < images.length; i++) {
+      const beforeImgs = countAttachedImages();
+      const dataUrl = images[i];
+      const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+      const mime = dataUrl.slice(5, dataUrl.indexOf(";"));
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      let file = new File(
+        [bytes],
+        `product-${i + 1}.${mime === "image/png" ? "png" : "jpg"}`,
+        { type: mime },
+      );
+      if (mime === "image/webp") {
+        const bmp = await createImageBitmap(file);
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+          canvas.getContext("2d").drawImage(bmp, 0, 0);
+          const png = await new Promise((r) => canvas.toBlob(r, "image/png"));
+          if (png) file = new File([png], `product-${i + 1}.png`, { type: "image/png" });
+        } finally {
+          bmp.close();
+        }
+      }
+
+      lastCreatedFileInput = null;
+      let input = findFileInput();
+      if (!input) {
+        suppressFilePicker = true;
+        try {
+          const addBtn = findAddIngredientButton();
+          if (addBtn) {
+            press(addBtn);
+            await pause(400);
+            const uploadOpt = controls().find((el) =>
+              /^(?:Upload|Upload image|Upload from computer|Tải lên|Tải ảnh lên)$/i.test(
+                label(el),
+              ),
+            );
+            if (uploadOpt) {
+              press(uploadOpt);
+              await pause(300);
+            }
+          }
+          input = await until(findFileInput, "FLOW_IMAGE_INPUT_MISSING", 8000);
+        } finally {
+          suppressFilePicker = false;
+        }
+      }
+
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+
+      // Wait for Flow crop/confirm dialog if one pops up, OR thumbnail to appear
+      const waitEnd = Date.now() + 20000;
+      while (Date.now() < waitEnd) {
+        const cropSave = controls().find((el) =>
+          /^(?:Crop and Save|Crop & Save|Save|Done|Apply|Confirm|Cắt và lưu|Lưu|Xong)$/i.test(
+            label(el),
+          ),
+        );
+        if (cropSave) {
+          press(cropSave);
+          await pause(600);
+        }
+        if (countAttachedImages() > beforeImgs) break;
+        await pause(300);
+      }
+      await pause(400);
+    }
+  }
+
+  let busy = false;
+
+  function inspect() {
+    const scope = promptContainer();
+    return {
+      ok: true,
+      engine: "flow-ui",
+      url: location.pathname,
+      videoUrls: allVideoUrls(),
+      capturedVideoUrls: capturedVideoUrls.slice(-10),
+      modeButton: findModeButton() ? safe(label(findModeButton())) : null,
+      settingsButton: findSettingsButton()
+        ? safe(label(findSettingsButton()))
+        : null,
+      generateButton: findGenerateButton()
+        ? safe(label(findGenerateButton()))
+        : null,
+      attachedImages: countAttachedImages(),
+      controls: controls()
+        .slice(0, 120)
+        .map((el) => ({
+          label: safe(label(el)),
+          role: el.getAttribute("role") || el.tagName.toLowerCase(),
+          inPrompt: scope.contains(el),
+          disabled:
+            el.disabled === true || el.getAttribute("aria-disabled") === "true",
+        })),
+      fields: [
+        ...document.querySelectorAll('input,textarea,[contenteditable="true"]'),
+      ]
+        .filter((el) => visible(el) || el.type === "file")
+        .slice(0, 25)
+        .map((el) => ({
+          label: safe(
+            el.getAttribute("aria-label") ||
+              el.getAttribute("placeholder") ||
+              "",
+          ),
+          type: el.type || el.tagName.toLowerCase(),
+          accept: el.type === "file" ? safe(el.accept) : "",
+        })),
+    };
+  }
+
+  async function generate(job) {
+    const images = Array.isArray(job?.images)
+      ? job.images
+      : job?.image
+        ? [job.image]
+        : [];
+    const prompt = String(job?.prompt || "").trim();
+    if (!prompt || !images.length) throw error("FLOW_INVALID_INPUT");
+
+    const beforeDomVideos = new Set(allVideoUrls());
+    const beforeNetVideos = new Set(capturedVideoUrls);
+
+    await ensureIngredientsMode();
+    await configurePortraitFast();
+    await uploadImages(images);
+    await fillPrompt(prompt);
+
+    const genBtn = await until(
+      () => {
+        const b = findGenerateButton();
+        return b && !b.disabled && b.getAttribute("aria-disabled") !== "true"
+          ? b
+          : null;
+      },
+      "FLOW_GENERATE_NOT_READY",
+      20000,
+    );
+
+    press(genBtn);
+
+    // Wait up to 8 minutes for a NEW video URL (either in DOM <video> or captured from Flow API)
+    const end = Date.now() + 8 * 60 * 1000;
+    while (Date.now() < end) {
+      const domNew = allVideoUrls().find((u) => !beforeDomVideos.has(u));
+      if (domNew) {
+        await pause(1500);
+        return {
+          ok: true,
+          url: domNew,
+          width: 720,
+          height: 1280,
+          engine: "flow-ui",
+        };
+      }
+      const netNew = capturedVideoUrls.find((u) => !beforeNetVideos.has(u));
+      if (netNew) {
+        await pause(1500);
+        return {
+          ok: true,
+          url: netNew,
+          width: 720,
+          height: 1280,
+          engine: "flow-ui",
+        };
+      }
+      await pause(1500);
+    }
+    throw error("FLOW_GENERATE_TIMEOUT", true);
+  }
+
+  const api = Object.freeze({
+    build: BUILD,
+    dispose: () => {
+      window.fetch = nativeFetch;
+      HTMLInputElement.prototype.click = origInputClick;
+    },
+    status: () => ({
+      version: 1,
+      build: BUILD,
+      engine: "flow-ui",
+      ready: isFlowPath() && !!promptField() && !busy,
+      busy,
+    }),
+    run: async (action, job) => {
+      if (!isFlowPath())
+        return { ok: false, code: "FLOW_PAGE_REQUIRED", uncertain: false };
+      if (action === "inspect") return inspect();
+      if (busy) return { ok: false, code: "FLOW_UI_BUSY", uncertain: false };
+      busy = true;
+      try {
+        if (action === "select-create") {
+          await ensureIngredientsMode();
+          return inspect();
+        }
+        if (action === "generate-create") {
+          return await generate(job);
+        }
+        return { ok: false, code: "UI_ACTION_UNSUPPORTED", uncertain: false };
+      } catch (cause) {
+        const rawCode = String(cause?.message || "");
+        const cleanCode = rawCode.startsWith("FLOW_")
+          ? rawCode.split(":")[0]
+          : "FLOW_UI_FAILED";
+        return {
+          ...inspect(),
+          ok: false,
+          code: /^[A-Z0-9_]{1,70}$/.test(cleanCode) ? cleanCode : "FLOW_UI_FAILED",
+          detail: rawCode.slice(0, 180),
+          uncertain: cause?.uncertain === true,
+        };
+      } finally {
+        busy = false;
+      }
+    },
+  });
+
+  Object.defineProperty(window, "__affFlowUIV1", {
+    value: api,
+    configurable: true,
+  });
+})();
