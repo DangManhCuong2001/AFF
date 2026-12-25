@@ -399,6 +399,21 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
       completedJobIds.push(job1);
 
       if (totalClips === 2) {
+        // Wait briefly for Google Vids Bridge heartbeat to flip worker.ready back to true after Clip 1
+        setStageMsg({
+          type: "info",
+          text: "Clip 1/2 đã xong! Đang chờ Google Vids Bridge sẵn sàng để gửi tiếp Clip 2/2...",
+        });
+        for (let w = 0; w < 15; w++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const stRes = await fetch("/api/vids/bridge", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "status" }),
+          });
+          const stData = await stRes.json().catch(() => ({}));
+          if (stData.worker?.connected && stData.worker?.ready) break;
+        }
         const clip2Prompt =
           secondPrompt.trim() ||
           `${prompt} Show a second natural home lifestyle angle near a bright window and wooden table, highlighting the product details clearly.`;
