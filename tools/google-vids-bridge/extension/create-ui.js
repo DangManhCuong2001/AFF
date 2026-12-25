@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 29;
+  const BUILD = 30;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -182,12 +182,35 @@
   }
   function press(el) {
     el.scrollIntoView?.({ block: "nearest" });
+    const rect = el.getBoundingClientRect?.() || { left: 0, top: 0, width: 0, height: 0 };
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    if (typeof PointerEvent === "function") {
+      for (const type of ["pointerover", "pointerenter", "pointerdown", "pointerup"]) {
+        el.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: type !== "pointerenter",
+            cancelable: true,
+            view: window,
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            clientX: cx,
+            clientY: cy,
+            button: 0,
+            buttons: type === "pointerdown" ? 1 : 0,
+          }),
+        );
+      }
+    }
     for (const type of ["mousedown", "mouseup"])
       el.dispatchEvent(
         new MouseEvent(type, {
           bubbles: true,
           cancelable: true,
           view: window,
+          clientX: cx,
+          clientY: cy,
           button: 0,
           buttons: type === "mousedown" ? 1 : 0,
         }),
@@ -729,7 +752,7 @@
     )
       return;
     prepared = null;
-    for (let n = 0; n < 8; n++) {
+    for (let n = 0; n < 10; n++) {
       const remove = controls().find(
         (el) =>
           /^(?:Remove|Xóa|Gỡ)\s+(?:image|ingredient|reference|@?image|ảnh|thành phần|\d+)/i.test(
@@ -740,7 +763,19 @@
       );
       if (!remove) break;
       press(remove);
-      await pause(150);
+      await pause(300);
+      if (remove.isConnected && visible(remove)) {
+        try {
+          remove.focus?.();
+          remove.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }),
+          );
+          remove.dispatchEvent(
+            new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }),
+          );
+        } catch {}
+        await pause(250);
+      }
     }
     const handles = [];
     for (let imageIndex = 0; imageIndex < job.images.length; imageIndex++) {
