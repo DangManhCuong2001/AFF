@@ -24,6 +24,7 @@ type SavedKol = {
   id: string;
   name: string;
   dataUrl: string;
+  fullBodyDataUrl?: string;
 };
 
 type ProductOption = {
@@ -187,17 +188,42 @@ export default function FashionStudioPage() {
       );
     }
 
+    if (!loaded.some((k) => k.id === "kol-lina-v2")) {
+      void Promise.all([
+        urlToDataUrl("/fashion-kols/lina-v2/face-front-neutral.jpg"),
+        urlToDataUrl("/fashion-kols/lina-v2/body-front.jpg"),
+      ]).then(([faceUrl, bodyUrl]) => {
+        if (!faceUrl) return;
+        const linaKol: SavedKol = {
+          id: "kol-lina-v2",
+          name: "Lina v2.0 (Chính)",
+          dataUrl: faceUrl,
+          fullBodyDataUrl: bodyUrl || undefined,
+        };
+        setKols((prev) => {
+          if (prev.some((k) => k.id === linaKol.id)) return prev;
+          const next = [linaKol, ...prev];
+          try {
+            localStorage.setItem(KOL_STORAGE_KEY, JSON.stringify(next));
+            localStorage.setItem(SELECTED_KOL_KEY, linaKol.id);
+          } catch {}
+          return next;
+        });
+        setSelectedKolId(linaKol.id);
+      });
+    }
+
     if (!loaded.some((k) => k.id === "kol-default-vn")) {
       void urlToDataUrl("/fashion-kol-default.jpg").then((dataUrl) => {
         if (!dataUrl) return;
         const defaultKol: SavedKol = {
           id: "kol-default-vn",
-          name: "Mẫu Nữ Mặc Định",
+          name: "Mẫu Nữ 2 (Mái thưa)",
           dataUrl,
         };
         setKols((prev) => {
           if (prev.some((k) => k.id === defaultKol.id)) return prev;
-          const next = [defaultKol, ...prev];
+          const next = [...prev, defaultKol];
           try {
             localStorage.setItem(KOL_STORAGE_KEY, JSON.stringify(next));
           } catch {}
@@ -517,13 +543,18 @@ export default function FashionStudioPage() {
         script = planned.voiceScript;
       }
 
-      // Always send [Fixed KOL Image, Outfit Image 1, (optional Outfit Image 2)] (2 or 3 ingredients)
-      const ingredientImages = [selectedKol.dataUrl, ...outfitImages].slice(0, 3);
+      // Clip 1 (Close-up / upper-body): [Face anchor, Outfit 1, (optional Outfit 2)]
+      const clip1Images = [selectedKol.dataUrl, ...outfitImages].slice(0, 3);
+      // Clip 2 (Full-body OOTD): if KOL has full-body anchor (e.g. Lina v2.0), follow anchor_policy:
+      // [body-front, face-front-neutral, Outfit 1] for 100% locked face + 165cm body proportions!
+      const clip2Images = selectedKol.fullBodyDataUrl
+        ? [selectedKol.fullBodyDataUrl, selectedKol.dataUrl, outfitImages[0]].filter(Boolean)
+        : clip1Images;
 
       const jobIds: string[] = [];
       const j1 = await submitAndPollClip(
         p1,
-        ingredientImages,
+        clip1Images,
         durationSec === 16 ? "Bước 2/4 (Clip 1 — Cận chất vải & thử đồ)" : "Bước 2/3 (Clip AI 8s)",
       );
       jobIds.push(j1);
@@ -533,7 +564,7 @@ export default function FashionStudioPage() {
         await new Promise((r) => setTimeout(r, 2000));
         const j2 = await submitAndPollClip(
           p2,
-          ingredientImages,
+          clip2Images,
           "Bước 3/4 (Clip 2 — Toàn thân OOTD)",
         );
         jobIds.push(j2);
