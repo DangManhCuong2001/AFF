@@ -441,7 +441,7 @@ async function buildMotionPrompt(
     imageUrls?: string[];
     imageDataUrls?: string[];
   },
-  noHands = true,
+  noHands: boolean | "auto" = "auto",
 ): Promise<{
   prompt: string;
   voiceScript: string;
@@ -471,9 +471,16 @@ async function buildMotionPrompt(
   );
   const imgPhrase = imgCount > 1 ? `${imgCount} images` : "the provided image";
 
-  const baseTemplatePrefix = noHands
+  const isHangingOrDelicateDecor =
+    /treo|tua rua|đèn lồng|lồng đèn|decor|trang trí|chữ xuân|túi may mắn|tết|chuông|tranh|hoa giả|cành hoa|dây đèn/i.test(
+      `${name} ${product?.category || ""} ${desc}`,
+    );
+  const effectiveNoHands =
+    noHands === "auto" ? isHangingOrDelicateDecor : Boolean(noHands);
+
+  const baseTemplatePrefix = effectiveNoHands
     ? `Create a lively, cinematic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in bright natural daylight. Leave 20% of the space at the bottom of the frame empty. Do not show any people or human hands; keep the camera mostly front-facing (maximum 10-degree gentle angle shift so the product shape, lettering, and details NEVER morph or change) using a smooth vertical tilt-down reveal and gentle forward push-in with natural breeze swaying any hanging details. Clean visuals free of any watermarks, text, or duplicate overlapping items.`
-    : `Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in a bright modern home. Leave 20% of the space at the bottom of the frame empty. Keep the camera front-facing (maximum 10-degree gentle shift so the product shape and details NEVER morph). Show ONE simple, natural human action without revealing the person's face (for example, one hand gently hanging/placing the product or lightly touching the top loop and stepping back — never tangling fingers in fine tassels). Clean visuals free of any watermarks, text, or duplicate overlapping items.`;
+    : `Create a lively, realistic vertical video (9:16 aspect ratio) using ${imgPhrase} to showcase the product in a bright modern home. Leave 20% of the space at the bottom of the frame empty. Keep the camera front-facing (maximum 10-degree gentle shift so the product shape and details NEVER morph). Show ONE simple, natural human action without revealing the person's face (for example, one hand gently opening, placing, or demonstrating the product cleanly and stepping back). Clean visuals free of any watermarks, text, or duplicate overlapping items.`;
 
   const fallback8s = `${baseTemplatePrefix} The product is ${name}${usp ? `, equipped with ${usp}` : ""}.`;
 
@@ -663,7 +670,8 @@ async function handleBridgePost(req: NextRequest) {
       const durationSec = Number(body.durationSec) || 16;
       const storyMode =
         body.storyMode === "single_stage" ? "single_stage" : "realistic_cut";
-      const noHands = body.noHands !== false;
+      const noHands: boolean | "auto" =
+        typeof body.noHands === "boolean" ? body.noHands : "auto";
       const base = await buildMotionPrompt(
         String(body.productId || ""),
         durationSec,

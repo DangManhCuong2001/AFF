@@ -82,7 +82,6 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
   const [voiceScript, setVoiceScript] = useState("");
   const [enableVoice, setEnableVoice] = useState(true);
   const [enableSubtitles, setEnableSubtitles] = useState(true);
-  const [noHands, setNoHands] = useState(true);
   const [bgmChoice, setBgmChoice] = useState("auto");
   const [bgmTracks, setBgmTracks] = useState<string[]>([]);
   const [voiceProvider, setVoiceProvider] = useState<
@@ -136,8 +135,7 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
 
   async function loadMotionPrompt(
     sec: 8 | 16,
-    mode: "realistic_cut" | "single_stage" = storyMode,
-    noHandsFlag: boolean = noHands
+    mode: "realistic_cut" | "single_stage" = storyMode
   ) {
     setLoadingPrompt(true);
     try {
@@ -149,7 +147,6 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
           productId: product.id,
           durationSec: sec,
           storyMode: mode,
-          noHands: noHandsFlag,
           imageUrls: selectedImages.filter((u) => !u.startsWith("data:")),
           imageDataUrls: selectedImages.filter((u) => u.startsWith("data:")),
         }),
@@ -889,20 +886,6 @@ export function VideoStudioModal({ product, onClose, onSaved }: Props) {
                     ))}
                   </select>
                 </div>
-
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={noHands}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setNoHands(next);
-                      void loadMotionPrompt(durationSec, storyMode, next);
-                    }}
-                    className="accent-pink-500"
-                  />
-                  Không lộ tay (tránh lỗi 6 ngón)
-                </label>
 
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300">
                   <input
