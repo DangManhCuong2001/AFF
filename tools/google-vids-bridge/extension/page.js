@@ -158,7 +158,7 @@
       if (!uploadUrl) throw new Error('UPLOAD_START_URL_MISSING');
       let upload;
       try { upload = new URL(uploadUrl); } catch { throw new Error('UPLOAD_START_URL_INVALID'); }
-      if (upload.origin !== location.origin || upload.pathname !== '/upload/temporaryblob/videos' || !upload.searchParams.has('upload_id')) throw new Error('INVALID_UPLOAD_URL');
+      if (upload.origin !== location.origin || !/^\/(?:u\/\d+\/)?upload\/(?:u\/\d+\/)?temporaryblob\/videos/.test(upload.pathname) || !upload.searchParams.has('upload_id')) throw new Error('INVALID_UPLOAD_URL');
       stage = 'upload_put';
       // Supply Scotty's explicit finalize command and byte offset. The earlier
       // bare PUT failed with ERR_HTTP2_PROTOCOL_ERROR in the user's browser;

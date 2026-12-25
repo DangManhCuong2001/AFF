@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 27;
+  const BUILD = 28;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -418,7 +418,9 @@
       return (
         method.toUpperCase() === "PUT" &&
         value.origin === "https://docs.google.com" &&
-        value.pathname === "/upload/temporaryblob/videos"
+        /^\/(?:u\/\d+\/)?upload\/(?:u\/\d+\/)?temporaryblob\/videos/.test(
+          value.pathname,
+        )
       );
     } catch {
       return false;
