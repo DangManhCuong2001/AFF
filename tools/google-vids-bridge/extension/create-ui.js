@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 25;
+  const BUILD = 26;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -43,7 +43,7 @@
       return true;
     if (
       !/\b(16:9|Landscape|Ngang)\b/i.test(txt) &&
-      /\b(?:\d+s|\d+\s*seconds?)\b/i.test(txt)
+      /\b(?:\d+s|\d+\s*seconds?|\d+\s*giây)\b/i.test(txt)
     )
       return true;
     return false;
@@ -84,11 +84,11 @@
       const txt = elementText(el);
       const html = el.innerHTML || "";
       return (
-        /Generation settings/i.test(txt) ||
+        /Generation settings|Cài đặt/i.test(txt) ||
         /\bVeo\b/i.test(txt) ||
-        (/\b(?:720p|1080p)\b/i.test(txt) &&
-          /\b(?:\d+s|\d+\s*seconds?)\b/i.test(txt)) ||
-        (txt.includes("📱") && /\b\d+s\b/i.test(txt)) ||
+        (/\b(?:720p|1080p|Omni)\b/i.test(txt) &&
+          /\b(?:\d+s|\d+\s*seconds?|\d+\s*giây)\b/i.test(txt)) ||
+        (txt.includes("📱") && /\b(?:\d+s|\d+\s*giây)\b/i.test(txt)) ||
         ((txt.includes("Omni") ||
           txt.includes("Veo") ||
           txt.includes("720p")) &&
@@ -102,7 +102,7 @@
       mode: controls().some(
         (c) =>
           c.getAttribute("role") === "tab" &&
-          /^Create$/i.test(label(c)) &&
+          /^(?:Create|Tạo)$/i.test(label(c)) &&
           c.getAttribute("aria-selected") === "true",
       )
         ? "create"
@@ -226,7 +226,7 @@
     // ready Create form.
     if (!settings()) {
       const freshCreate = controls().find((el) =>
-        /^(?:Generate an AI video clip|AI video clip|Create video|Tạo đoạn video bằng AI)$/i.test(
+        /^(?:Generate an AI video clip|AI video clip|Create video|Tạo đoạn video bằng AI|Video AI|Đoạn video do AI tạo)$/i.test(
           label(el),
         ),
       );
@@ -238,11 +238,11 @@
     if (
       !controls().some(
         (el) =>
-          el.getAttribute("role") === "tab" && /^Create$/i.test(label(el)),
+          el.getAttribute("role") === "tab" && /^(?:Create|Tạo)$/i.test(label(el)),
       )
     ) {
       const openBtn = controls().find((el) =>
-        /^(?:Generate an AI video clip|AI video clip|Create video|Tạo đoạn video bằng AI)$/i.test(
+        /^(?:Generate an AI video clip|AI video clip|Create video|Tạo đoạn video bằng AI|Video AI|Đoạn video do AI tạo)$/i.test(
           label(el),
         ),
       );
@@ -251,7 +251,7 @@
         () =>
           controls().some(
             (el) =>
-              el.getAttribute("role") === "tab" && /^Create$/i.test(label(el)),
+              el.getAttribute("role") === "tab" && /^(?:Create|Tạo)$/i.test(label(el)),
           ),
         "NATIVE_CREATE_TAB_MISSING",
         5000,
@@ -260,12 +260,12 @@
     if (config().mode !== "create") {
       const createTab = controls().find(
         (el) =>
-          el.getAttribute("role") === "tab" && /^Create$/i.test(label(el)),
+          el.getAttribute("role") === "tab" && /^(?:Create|Tạo)$/i.test(label(el)),
       );
       if (createTab) press(createTab);
     }
     await until(() => config().mode === "create", "NATIVE_CREATE_NOT_SELECTED");
-    const expand = controls().find((el) => /^Expand$/i.test(label(el)));
+    const expand = controls().find((el) => /^(?:Expand|Mở rộng)$/i.test(label(el)));
     if (expand) {
       press(expand);
       await pause(300);
@@ -306,7 +306,7 @@
           const field = await until(
             () =>
               document.querySelector(
-                'input[type="range"], input[aria-label*="duration" i]',
+                'input[type="range"], input[aria-label*="duration" i], input[aria-label*="thời lượng" i]',
               ),
             "NATIVE_DURATION_CONTROL_NOT_FOUND",
             5000,
@@ -346,7 +346,7 @@
       [...document.querySelectorAll("input")].some(
         (el) =>
           visible(el) &&
-          /duration/i.test(el.getAttribute("aria-label") || "") &&
+          /duration|thời lượng/i.test(el.getAttribute("aria-label") || "") &&
           el.type === "range",
       )
     ) {
@@ -614,23 +614,23 @@
   function findAddButton() {
     const list = controls();
     const exact = list.find((el) =>
-      /^(?:Add avatar or ingredients|Ingredients|Add|Add image|\+ Add|\+Add|Add ingredient|Add an ingredient|Upload)$/i.test(
+      /^(?:Add avatar or ingredients|Ingredients|Add|Add image|\+ Add|\+Add|Add ingredient|Add an ingredient|Upload|Thành phần|Thêm thành phần|Thêm hình ảnh|Tải lên)$/i.test(
         label(el),
       ),
     );
     if (exact) return exact;
     const partial = list.find(
       (el) =>
-        /\b(?:Ingredients|Add avatar|Add ingredient|Add)\b/i.test(label(el)) &&
+        /\b(?:Ingredients|Add avatar|Add ingredient|Add|Thành phần|Thêm thành phần)\b/i.test(label(el)) &&
         !/address|comment/i.test(label(el)),
     );
     if (partial) return partial;
     return list.find((el) => label(el) === "+");
   }
   function findGenerateButton() {
-    const list = controls();
+    const list = controls().filter((el) => el.getAttribute("role") !== "tab");
     const exact = list.find((el) =>
-      /^(?:Generate|Generate video|Generate video clip|Create video|Submit|Send)$/i.test(
+      /^(?:Generate|Generate video|Generate video clip|Create video|Submit|Send|Tạo|Tạo video|Tạo đoạn video|Gửi)$/i.test(
         label(el),
       ),
     );
@@ -638,7 +638,7 @@
     const aria = list.find(
       (el) =>
         el.getAttribute("aria-label") &&
-        /\bgenerate\b/i.test(el.getAttribute("aria-label")),
+        /(?:\bgenerate\b|\btạo\b|\bgửi\b)/i.test(el.getAttribute("aria-label")),
     );
     if (aria) return aria;
     return list.find(
@@ -646,7 +646,7 @@
         el.tagName === "BUTTON" &&
         !el.disabled &&
         el.getAttribute("aria-disabled") !== "true" &&
-        !/clear/i.test(label(el)) &&
+        !/clear|xóa/i.test(label(el)) &&
         (label(el) === "↑" ||
           label(el) === "" ||
           /\bgenerate\b/i.test(label(el))),
@@ -686,10 +686,10 @@
     for (let n = 0; n < 8; n++) {
       const remove = controls().find(
         (el) =>
-          /^Remove\s+(?:image|ingredient|reference|@?image|\d+)/i.test(
+          /^(?:Remove|Xóa|Gỡ)\s+(?:image|ingredient|reference|@?image|ảnh|thành phần|\d+)/i.test(
             label(el),
           ) ||
-          (label(el) === "Remove" &&
+          (/^(?:Remove|Xóa|Gỡ)$/i.test(label(el)) &&
             !el.closest('[role="dialog"], [role="menu"]')),
       );
       if (!remove) break;

@@ -1,21 +1,28 @@
 /* global chrome */
-'use strict';
-const LOCAL = 'http://127.0.0.1:4317';
-const byId = id => document.getElementById(id);
+"use strict";
+const LOCAL = "http://127.0.0.1:4317";
+const byId = (id) => document.getElementById(id);
 let running = false;
 let activeJob = false;
-let token = '';
+let token = "";
 let selectedTab = null;
-let savedSignature = '';
-const BLUEPRINT_KEY = 'affVidsBlueprintV1';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const show = message => { byId('status').textContent = message; };
+let savedSignature = "";
+const BLUEPRINT_KEY = "affVidsBlueprintV1";
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const show = (message) => {
+  byId("status").textContent = message;
+};
 // Show the installed manifest version before connecting, even if Vids or the
 // local bridge is unavailable. Page-script and extension versions may differ.
-byId('version').textContent = `Extension ${chrome.runtime.getManifest().version} · Chưa kết nối tab Vids`;
+byId("version").textContent =
+  `Extension ${chrome.runtime.getManifest().version} · Chưa kết nối tab Vids`;
 
 async function api(path, options = {}) {
-  const response = await fetch(`${LOCAL}${path}`, {...options, headers: {...options.headers, Authorization: `Bearer ${token}`}, signal: options.signal || AbortSignal.timeout(15_000)});
+  const response = await fetch(`${LOCAL}${path}`, {
+    ...options,
+    headers: { ...options.headers, Authorization: `Bearer ${token}` },
+    signal: options.signal || AbortSignal.timeout(15_000),
+  });
   if (!response.ok) throw new Error(`LOCAL_HTTP_${response.status}`);
   return response;
 }
@@ -23,7 +30,8 @@ async function ensureTab() {
   if (selectedTab && chrome.tabs?.get) {
     try {
       const tab = await chrome.tabs.get(selectedTab);
-      if (tab?.url?.startsWith('https://docs.google.com/videos/')) return selectedTab;
+      if (tab?.url?.startsWith("https://docs.google.com/videos/"))
+        return selectedTab;
     } catch {}
   }
   await findTabs();
@@ -32,27 +40,40 @@ async function ensureTab() {
 async function inPage(action, job) {
   try {
     await ensureTab();
-    if (!selectedTab) return {installed: false, ready: false};
+    if (!selectedTab) return { installed: false, ready: false };
     const results = await chrome.scripting.executeScript({
-      target: {tabId: selectedTab}, world: 'MAIN',
+      target: { tabId: selectedTab },
+      world: "MAIN",
       func: async (name, input) => {
-        const bridge = window.__affVidsBridgeV4 || window.__affVidsBridgeV3 || window.__affVidsBridgeV2 || window.__affVidsBridge;
-        if (!bridge) return {installed: false, ready: false};
-        if (name === 'status') return bridge.status();
-        if (name === 'run') {
-          if (bridge.status().protocolVersion !== 4) return {ok: false, code: 'PAGE_VERSION_MISMATCH', uncertain: false};
+        const bridge =
+          window.__affVidsBridgeV4 ||
+          window.__affVidsBridgeV3 ||
+          window.__affVidsBridgeV2 ||
+          window.__affVidsBridge;
+        if (!bridge) return { installed: false, ready: false };
+        if (name === "status") return bridge.status();
+        if (name === "run") {
+          if (bridge.status().protocolVersion !== 4)
+            return {
+              ok: false,
+              code: "PAGE_VERSION_MISMATCH",
+              uncertain: false,
+            };
           return bridge.run(input);
         }
-        if (name === 'exportBlueprint') return bridge.exportBlueprint();
-        if (name === 'restoreBlueprint') return bridge.restoreBlueprint(input);
-        return {ok: false, code: 'UNKNOWN_ACTION'};
-      }, args: [action, job || null],
+        if (name === "exportBlueprint") return bridge.exportBlueprint();
+        if (name === "restoreBlueprint") return bridge.restoreBlueprint(input);
+        return { ok: false, code: "UNKNOWN_ACTION" };
+      },
+      args: [action, job || null],
     });
     return results[0]?.result;
   } catch (error) {
-    if (/No tab with id/i.test(error?.message || '')) {
+    if (/No tab with id/i.test(error?.message || "")) {
       await findTabs();
-      show('Tab Google Vids vừa được làm mới. Vui lòng chọn lại tab và bấm Kết nối.');
+      show(
+        "Tab Google Vids vừa được làm mới. Vui lòng chọn lại tab và bấm Kết nối.",
+      );
     }
     throw error;
   }
@@ -62,199 +83,391 @@ async function syncBlueprint(status) {
   if (!status.hasBlueprint) {
     const stored = await chrome.storage.local.get(BLUEPRINT_KEY);
     let value;
-    try { value = protocol.validateBlueprint(stored[BLUEPRINT_KEY]); }
-    catch { value = protocol.validateBlueprint(window.__affVidsSeed); }
-    await inPage('restoreBlueprint', value);
+    try {
+      value = protocol.validateBlueprint(stored[BLUEPRINT_KEY]);
+    } catch {
+      value = protocol.validateBlueprint(window.__affVidsSeed);
+    }
+    await inPage("restoreBlueprint", value);
   }
-  const exported = await inPage('exportBlueprint');
+  const exported = await inPage("exportBlueprint");
   if (exported) {
     const value = protocol.validateBlueprint(exported);
     const signature = JSON.stringify(value);
     if (signature !== savedSignature) {
-      await chrome.storage.local.set({[BLUEPRINT_KEY]: value});
+      await chrome.storage.local.set({ [BLUEPRINT_KEY]: value });
       savedSignature = signature;
     }
   }
-  return inPage('status');
+  return inPage("status");
 }
 async function performUiCheck(check) {
-  const native = check.action !== 'select-animate';
-  await chrome.scripting.executeScript({target: {tabId: selectedTab}, world: 'MAIN', files: [native ? 'create-ui.js' : 'native-ui.js']});
-  const responses = await chrome.scripting.executeScript({target: {tabId: selectedTab}, world: 'MAIN', func: (action, input, useNative) => useNative ? window.__affVidsCreateUIV1.run(action, input) : window.__affVidsNativeUIV1.run(action), args: [check.action, check.input || null, native]});
-  await api(`/ui/${check.id}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(responses[0]?.result || {ok: false, code: 'UI_CHECK_FAILED'})});
+  const native = check.action !== "select-animate";
+  await chrome.scripting.executeScript({
+    target: { tabId: selectedTab },
+    world: "MAIN",
+    files: [native ? "create-ui.js" : "native-ui.js"],
+  });
+  const responses = await chrome.scripting.executeScript({
+    target: { tabId: selectedTab },
+    world: "MAIN",
+    func: (action, input, useNative) =>
+      useNative
+        ? window.__affVidsCreateUIV1.run(action, input)
+        : window.__affVidsNativeUIV1.run(action),
+    args: [check.action, check.input || null, native],
+  });
+  await api(`/ui/${check.id}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(
+      responses[0]?.result || { ok: false, code: "UI_CHECK_FAILED" },
+    ),
+  });
 }
 async function nativePage(action, input) {
   try {
     await ensureTab();
     if (!selectedTab) return null;
-    const result = await chrome.scripting.executeScript({target: {tabId: selectedTab}, world: 'MAIN', func: (action, input) => action === 'status' ? window.__affVidsCreateUIV1?.status() : window.__affVidsCreateUIV1.run(action, input), args: [action, input || null]});
+    const result = await chrome.scripting.executeScript({
+      target: { tabId: selectedTab },
+      world: "MAIN",
+      func: (action, input) =>
+        action === "status"
+          ? window.__affVidsCreateUIV1?.status()
+          : window.__affVidsCreateUIV1.run(action, input),
+      args: [action, input || null],
+    });
     return result[0]?.result;
   } catch (error) {
-    if (/No tab with id/i.test(error?.message || '')) {
+    if (/No tab with id/i.test(error?.message || "")) {
       await findTabs();
-      show('Tab Google Vids vừa được làm mới. Vui lòng chọn lại tab và bấm Kết nối.');
+      show(
+        "Tab Google Vids vừa được làm mới. Vui lòng chọn lại tab và bấm Kết nối.",
+      );
     }
     throw error;
   }
 }
 async function findTabs() {
-  const tabs = await chrome.tabs.query({url: 'https://docs.google.com/videos/*'});
-  byId('tab').replaceChildren();
+  const tabs = await chrome.tabs.query({
+    url: "https://docs.google.com/videos/*",
+  });
+  byId("tab").replaceChildren();
   for (const tab of tabs) {
-    const option = document.createElement('option');
+    const option = document.createElement("option");
     option.value = String(tab.id);
     option.textContent = tab.title || `Google Vids (${tab.id})`;
-    byId('tab').append(option);
+    byId("tab").append(option);
   }
-  if (tabs.length && (!selectedTab || !tabs.some(t => t.id === selectedTab))) {
+  if (
+    tabs.length &&
+    (!selectedTab || !tabs.some((t) => t.id === selectedTab))
+  ) {
     selectedTab = tabs[0].id;
-    byId('tab').value = String(selectedTab);
+    byId("tab").value = String(selectedTab);
   }
 }
 async function reportFailure(id, code, uncertain, detail) {
-  await api(`/jobs/${id}/failure`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code, uncertain, ...(detail ? {detail} : {})})});
+  await api(`/jobs/${id}/failure`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, uncertain, ...(detail ? { detail } : {}) }),
+  });
 }
 async function perform(job) {
   activeJob = true;
   let submitted = false;
   let heartbeat;
   try {
-    show(job.kind === 'upload' ? 'Đang kiểm tra upload ảnh. Không gọi Generate.' : 'Đang tải ảnh và tạo một clip trong Google Vids…');
+    show(
+      job.kind === "upload"
+        ? "Đang kiểm tra upload ảnh. Không gọi Generate."
+        : "Đang tải ảnh và tạo một clip trong Google Vids…",
+    );
     submitted = true;
-    if (['create-ui', 'fashion-ingredients'].includes(job.engine)) heartbeat = setInterval(() => {void api('/worker/status', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({installed: true, protocolVersion: 4, version: chrome.runtime.getManifest().version, nativeProtocol: 1, nativeReady: false, fashionIngredientsProtocol: 1, fashionIngredientsReady: false, ready: false, uploadReady: false, busy: true, uiTools: true})}).catch(() => {});}, 3000);
-    const result = ['create-ui', 'fashion-ingredients'].includes(job.engine) ? await nativePage('generate-create', {id: job.id, prompt: job.prompt, ...(job.durationSec ? {durationSec: job.durationSec} : {}), ...(job.engine === 'fashion-ingredients' ? {images: job.images} : {image: job.image}), confirmGeneration: true}) : await inPage('run', {prompt: job.prompt, image: job.image, uploadOnly: job.kind === 'upload'});
+    if (["create-ui", "fashion-ingredients"].includes(job.engine))
+      heartbeat = setInterval(() => {
+        void api("/worker/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            installed: true,
+            protocolVersion: 4,
+            version: chrome.runtime.getManifest().version,
+            nativeProtocol: 1,
+            nativeReady: false,
+            fashionIngredientsProtocol: 1,
+            fashionIngredientsReady: false,
+            ready: false,
+            uploadReady: false,
+            busy: true,
+            uiTools: true,
+          }),
+        }).catch(() => {});
+      }, 3000);
+    const result = ["create-ui", "fashion-ingredients"].includes(job.engine)
+      ? await nativePage("generate-create", {
+          id: job.id,
+          prompt: job.prompt,
+          ...(job.durationSec ? { durationSec: job.durationSec } : {}),
+          ...(job.engine === "fashion-ingredients"
+            ? { images: job.images }
+            : { image: job.image }),
+          confirmGeneration: true,
+        })
+      : await inPage("run", {
+          prompt: job.prompt,
+          image: job.image,
+          uploadOnly: job.kind === "upload",
+        });
     if (!result?.ok) {
-      await reportFailure(job.id, result?.code || 'PAGE_DISCONNECTED', result?.uncertain ?? true, result?.detail);
-      show(`Đã ghi nhận: ${result?.code || 'PAGE_DISCONNECTED'}${result?.detail ? ' - ' + result.detail : ''}. Sẵn sàng nhận tác vụ mới.`);
+      await reportFailure(
+        job.id,
+        result?.code || "PAGE_DISCONNECTED",
+        result?.uncertain ?? true,
+        result?.detail,
+      );
+      show(
+        `Đã ghi nhận: ${result?.code || "PAGE_DISCONNECTED"}${result?.detail ? " - " + result.detail : ""}. Sẵn sàng nhận tác vụ mới.`,
+      );
       if (result?.uncertain === true && !result?.detail) running = false;
       return;
     }
     if (result.uploadOnly) {
-      await api(`/jobs/${job.id}/upload-verified`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-      show('Upload ảnh thành công. Chưa gọi Generate và chưa tạo clip.');
+      await api(`/jobs/${job.id}/upload-verified`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      show("Upload ảnh thành công. Chưa gọi Generate và chưa tạo clip.");
       return;
     }
     const url = new URL(result.url);
     const isAllowedGoogleHost = (host) =>
       host === window.__affVidsProtocol.RESULT_HOST ||
-      host.endsWith('.google.com') ||
-      host.endsWith('.googleusercontent.com') ||
-      host.endsWith('.googlevideo.com') ||
-      host.endsWith('.googleapis.com') ||
-      host.endsWith('.gstatic.com');
-    if (url.protocol !== 'https:' || !isAllowedGoogleHost(url.hostname) || url.username || url.password || url.port) {
+      host.endsWith(".google.com") ||
+      host.endsWith(".googleusercontent.com") ||
+      host.endsWith(".googlevideo.com") ||
+      host.endsWith(".googleapis.com") ||
+      host.endsWith(".gstatic.com");
+    if (
+      url.protocol !== "https:" ||
+      !isAllowedGoogleHost(url.hostname) ||
+      url.username ||
+      url.password ||
+      url.port
+    ) {
       show(`URL bị từ chối: ${url.hostname}${url.pathname}`);
-      throw new Error('INVALID_RESULT_URL');
+      throw new Error("INVALID_RESULT_URL");
     }
-    show('Đã nhận kết quả Google. Đang tải MP4 về máy…');
-    const response = await fetch(url.href, {credentials: 'include', signal: AbortSignal.timeout(120_000)});
+    show("Đã nhận kết quả Google. Đang tải MP4 về máy…");
+    const response = await fetch(url.href, {
+      credentials: "include",
+      signal: AbortSignal.timeout(120_000),
+    });
     if (!response.ok) throw new Error(`DOWNLOAD_HTTP_${response.status}`);
     const finalUrl = new URL(response.url);
-    if (finalUrl.protocol !== 'https:' || !isAllowedGoogleHost(finalUrl.hostname)) throw new Error('INVALID_DOWNLOAD_HOST');
-    const advertisedSize = Number(response.headers.get('content-length'));
-    if (advertisedSize > 80 * 1024 * 1024) throw new Error('VIDEO_TOO_LARGE');
+    if (
+      finalUrl.protocol !== "https:" ||
+      !isAllowedGoogleHost(finalUrl.hostname)
+    )
+      throw new Error("INVALID_DOWNLOAD_HOST");
+    const advertisedSize = Number(response.headers.get("content-length"));
+    if (advertisedSize > 80 * 1024 * 1024) throw new Error("VIDEO_TOO_LARGE");
     const reader = response.body.getReader();
     const chunks = [];
     let total = 0;
     for (;;) {
-      const {done, value} = await reader.read();
+      const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > 80 * 1024 * 1024) { await reader.cancel(); throw new Error('VIDEO_TOO_LARGE'); }
+      if (total > 80 * 1024 * 1024) {
+        await reader.cancel();
+        throw new Error("VIDEO_TOO_LARGE");
+      }
       chunks.push(value);
     }
-    await api(`/jobs/${job.id}/result`, {method: 'POST', headers: {'Content-Type': 'video/mp4', 'X-Vids-Width': String(result.width), 'X-Vids-Height': String(result.height)}, body: new Blob(chunks, {type: 'video/mp4'}), signal: AbortSignal.timeout(120_000)});
-    show(`Đã lưu clip. Kích thước do Google trả về: ${result.width} × ${result.height}. Xem tại ${LOCAL}.`);
+    await api(`/jobs/${job.id}/result`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "video/mp4",
+        "X-Vids-Width": String(result.width),
+        "X-Vids-Height": String(result.height),
+      },
+      body: new Blob(chunks, { type: "video/mp4" }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    show(
+      `Đã lưu clip. Kích thước do Google trả về: ${result.width} × ${result.height}. Xem tại ${LOCAL}.`,
+    );
   } catch (error) {
     // Report static codes only, never a captured URL or Chrome exception text.
-    const code = /^[A-Z][A-Z0-9_]{1,70}$/.test(error.message) ? error.message : 'BRIDGE_DISCONNECTED';
+    const code = /^[A-Z][A-Z0-9_]{1,70}$/.test(error.message)
+      ? error.message
+      : "BRIDGE_DISCONNECTED";
     await reportFailure(job.id, code, submitted).catch(() => {});
-    show(`Đã dừng: ${code}. Nếu Generate đã gửi, kiểm tra lịch sử Vids trước khi thử lại.`);
+    show(
+      `Đã dừng: ${code}. Nếu Generate đã gửi, kiểm tra lịch sử Vids trước khi thử lại.`,
+    );
     running = false;
-  } finally { clearInterval(heartbeat); activeJob = false; }
+  } finally {
+    clearInterval(heartbeat);
+    activeJob = false;
+  }
 }
 async function loop() {
   while (running) {
     try {
-      let status = await inPage('status');
+      let status = await inPage("status");
       if (status?.protocolVersion !== 4) {
-        show('Đang cập nhật script trong tab Vids. Không tạo clip học mẫu…');
-        await chrome.scripting.executeScript({target: {tabId: selectedTab}, world: 'MAIN', files: ['protocol.js', 'page.js']});
-        status = await inPage('status');
+        show("Đang cập nhật script trong tab Vids. Không tạo clip học mẫu…");
+        await chrome.scripting.executeScript({
+          target: { tabId: selectedTab },
+          world: "MAIN",
+          files: ["protocol.js", "page.js"],
+        });
+        status = await inPage("status");
       }
       const compatible = status?.protocolVersion === 4;
       if (compatible) status = await syncBlueprint(status);
-      let native = await nativePage('status');
-      if (!native || (typeof native.build === 'number' && native.build < 25)) {
-        await chrome.scripting.executeScript({target: {tabId: selectedTab}, world: 'MAIN', files: ['create-ui.js']});
-        native = await nativePage('status');
+      let native = await nativePage("status");
+      if (!native || (typeof native.build === "number" && native.build < 26)) {
+        await chrome.scripting.executeScript({
+          target: { tabId: selectedTab },
+          world: "MAIN",
+          files: ["create-ui.js"],
+        });
+        native = await nativePage("status");
       }
-      byId('version').textContent = `Extension ${chrome.runtime.getManifest().version} · Tab Vids ${status?.version || 'chưa xác định'}`;
+      byId("version").textContent =
+        `Extension ${chrome.runtime.getManifest().version} · Tab Vids ${status?.version || "chưa xác định"}`;
       const ready = !!native?.ready;
-      await api('/worker/status', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({installed: !!status?.installed, protocolVersion: status?.protocolVersion, version: chrome.runtime.getManifest().version, nativeProtocol: native?.version, nativeReady: ready, fashionIngredientsProtocol: native?.build >= 6 ? 1 : 0, fashionIngredientsReady: ready && native?.build >= 6, legacyReady: !!status?.ready, uiTools: true, uploadReady: compatible && !!status?.uploadReady, ready: compatible && ready, hasBlueprint: !!status?.hasBlueprint, sessionReady: !!status?.sessionReady, busy: !!status?.busy || !!native?.busy, ageSec: status?.ageSec ?? null, error: status?.error || null})});
-      if (!compatible) { show('PAGE_VERSION_MISMATCH: đóng cửa sổ kết nối cũ, tải lại extension và mở cửa sổ mới.'); running = false; continue; }
-      const {check} = await (await api('/worker/ui?version=1')).json();
+      await api("/worker/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          installed: !!status?.installed,
+          protocolVersion: status?.protocolVersion,
+          version: chrome.runtime.getManifest().version,
+          nativeProtocol: native?.version,
+          nativeReady: ready,
+          fashionIngredientsProtocol: native?.build >= 6 ? 1 : 0,
+          fashionIngredientsReady: ready && native?.build >= 6,
+          legacyReady: !!status?.ready,
+          uiTools: true,
+          uploadReady: compatible && !!status?.uploadReady,
+          ready: compatible && ready,
+          hasBlueprint: !!status?.hasBlueprint,
+          sessionReady: !!status?.sessionReady,
+          busy: !!status?.busy || !!native?.busy,
+          ageSec: status?.ageSec ?? null,
+          error: status?.error || null,
+        }),
+      });
+      if (!compatible) {
+        show(
+          "PAGE_VERSION_MISMATCH: đóng cửa sổ kết nối cũ, tải lại extension và mở cửa sổ mới.",
+        );
+        running = false;
+        continue;
+      }
+      const { check } = await (await api("/worker/ui?version=1")).json();
       if (check) await performUiCheck(check);
-      const {job} = status?.uploadReady ? await (await api(`/worker/next?allowGenerate=${ready || status?.ready ? '1' : '0'}&protocolVersion=4&nativeProtocol=1&fashionIngredientsProtocol=${native?.build >= 6 ? '1' : '0'}`)).json() : {job: null};
+      const { job } = status?.uploadReady
+        ? await (
+            await api(
+              `/worker/next?allowGenerate=${ready || status?.ready ? "1" : "0"}&protocolVersion=4&nativeProtocol=1&fashionIngredientsProtocol=${native?.build >= 6 ? "1" : "0"}`,
+            )
+          ).json()
+        : { job: null };
       if (job) await perform(job);
       else if (!ready) {
-        if (!byId('status').textContent.startsWith('Upload ảnh thành công')) show('Mở bảng AI video trong tab Vids đã đăng nhập để nhận tác vụ Create. Không cần tạo clip mẫu.');
-      } else if (!byId('status').textContent.startsWith('Đã lưu') && !byId('status').textContent.startsWith('Upload ảnh thành công')) show('Sẵn sàng. Chọn ảnh và gửi một tác vụ từ trang local.');
+        if (!byId("status").textContent.startsWith("Upload ảnh thành công"))
+          show(
+            "Mở bảng AI video trong tab Vids đã đăng nhập để nhận tác vụ Create. Không cần tạo clip mẫu.",
+          );
+      } else if (
+        !byId("status").textContent.startsWith("Đã lưu") &&
+        !byId("status").textContent.startsWith("Upload ảnh thành công")
+      )
+        show("Sẵn sàng. Chọn ảnh và gửi một tác vụ từ trang local.");
     } catch {
-      show('Đang chờ kết nối server local hoặc tab Google Vids…');
+      show("Đang chờ kết nối server local hoặc tab Google Vids…");
       await pause(3000);
     }
     if (running) await pause(2000);
   }
-  byId('connect').disabled = false;
-  byId('stop').disabled = true;
-  byId('tab').disabled = false;
-  byId('token').disabled = false;
+  byId("connect").disabled = false;
+  byId("stop").disabled = true;
+  byId("tab").disabled = false;
+  byId("token").disabled = false;
 }
-byId('refresh').addEventListener('click', async () => {
+byId("refresh").addEventListener("click", async () => {
   if (running) return;
   await findTabs();
-  const count = byId('tab').options.length;
-  show(count ? `Đã tìm thấy ${count} tab Google Vids. Chọn tab rồi bấm Kết nối.` : 'Không tìm thấy tab Google Vids nào đang mở trong cửa sổ Chrome này.');
+  const count = byId("tab").options.length;
+  show(
+    count
+      ? `Đã tìm thấy ${count} tab Google Vids. Chọn tab rồi bấm Kết nối.`
+      : "Không tìm thấy tab Google Vids nào đang mở trong cửa sổ Chrome này.",
+  );
 });
-byId('connect').addEventListener('click', () => {
+byId("connect").addEventListener("click", () => {
   if (running || activeJob) return;
-  token = byId('token').value.trim();
-  selectedTab = Number(byId('tab').value);
-  if (!/^[a-f0-9]{64}$/.test(token) || !selectedTab) { show('Chọn tab Vids và nhập mã kết nối local 64 ký tự.'); return; }
+  token = byId("token").value.trim();
+  selectedTab = Number(byId("tab").value);
+  if (!/^[a-f0-9]{64}$/.test(token) || !selectedTab) {
+    show("Chọn tab Vids và nhập mã kết nối local 64 ký tự.");
+    return;
+  }
   running = true;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('affVidsToken', token);
-      localStorage.setItem('affVidsAutoConnect', 'true');
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("affVidsToken", token);
+      localStorage.setItem("affVidsAutoConnect", "true");
     }
   } catch {}
-  byId('connect').disabled = true;
-  byId('stop').disabled = false;
-  byId('tab').disabled = true;
-  byId('token').disabled = true;
+  byId("connect").disabled = true;
+  byId("stop").disabled = false;
+  byId("tab").disabled = true;
+  byId("token").disabled = true;
   void loop();
 });
-byId('reconnect').addEventListener('click', () => {
+byId("reconnect").addEventListener("click", () => {
   if (!selectedTab || activeJob) return;
   void chrome.tabs.reload(selectedTab);
-  show('Đang tải lại Vids để nhận phiên mới. Mở bảng tạo video; không cần tạo clip mẫu.');
+  show(
+    "Đang tải lại Vids để nhận phiên mới. Mở bảng tạo video; không cần tạo clip mẫu.",
+  );
 });
-byId('stop').addEventListener('click', () => {
+byId("stop").addEventListener("click", () => {
   running = false;
-  try { if (typeof localStorage !== 'undefined') localStorage.setItem('affVidsAutoConnect', 'false'); } catch {}
-  show(activeJob ? 'Đã ngừng nhận tác vụ mới. Tác vụ đã gửi vẫn có thể hoàn tất và dùng hạn mức.' : 'Đã ngừng nhận tác vụ.');
+  try {
+    if (typeof localStorage !== "undefined")
+      localStorage.setItem("affVidsAutoConnect", "false");
+  } catch {}
+  show(
+    activeJob
+      ? "Đã ngừng nhận tác vụ mới. Tác vụ đã gửi vẫn có thể hoàn tất và dùng hạn mức."
+      : "Đã ngừng nhận tác vụ.",
+  );
 });
 async function init() {
   try {
     await findTabs();
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem('affVidsToken');
-      if (saved && !byId('token').value) byId('token').value = saved;
-      const auto = localStorage.getItem('affVidsAutoConnect') === 'true';
-      const currentToken = byId('token').value.trim();
-      if (auto && /^[a-f0-9]{64}$/.test(currentToken) && selectedTab && !running) {
-        byId('connect').click();
+    if (typeof localStorage !== "undefined") {
+      const saved = localStorage.getItem("affVidsToken");
+      if (saved && !byId("token").value) byId("token").value = saved;
+      const auto = localStorage.getItem("affVidsAutoConnect") === "true";
+      const currentToken = byId("token").value.trim();
+      if (
+        auto &&
+        /^[a-f0-9]{64}$/.test(currentToken) &&
+        selectedTab &&
+        !running
+      ) {
+        byId("connect").click();
       }
     }
   } catch {}
