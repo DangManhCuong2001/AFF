@@ -728,7 +728,7 @@
       typeof job.prompt !== "string" ||
       !job.prompt.trim() ||
       job.prompt.length > 4000 ||
-      ![1, 3].includes(images.length) ||
+      ![1, 2, 3].includes(images.length) ||
       images.some(
         (image) =>
           !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(

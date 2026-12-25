@@ -56,8 +56,8 @@ function imageInput(value) {
   return value;
 }
 function fashionImageInputs(value) {
-  if (!Array.isArray(value) || value.length !== 3)
-    throw fail(400, "THREE_FASHION_INGREDIENTS_REQUIRED");
+  if (!Array.isArray(value) || value.length < 2 || value.length > 3)
+    throw fail(400, "TWO_OR_THREE_FASHION_INGREDIENTS_REQUIRED");
   return value.map(imageInput);
 }
 function safeJob(job) {

@@ -705,6 +705,97 @@ async function handleBridgePost(req: NextRequest) {
       });
     }
 
+    if (body.action === "fashion-plan") {
+      const productName = String(body.productName || "").trim() || "Bộ đồ thời trang";
+      const productDescription = String(body.productDescription || "").trim();
+      const stylePreset = String(body.stylePreset || "haul-room").trim();
+      const durationSec = Number(body.durationSec) === 8 ? 8 : 16;
+      const kolImage = typeof body.kolImage === "string" && body.kolImage.startsWith("data:image/") ? body.kolImage : "";
+      const outfitImages: string[] = Array.isArray(body.outfitImages)
+        ? body.outfitImages.filter((x: unknown) => typeof x === "string" && x.startsWith("data:image/")).slice(0, 2)
+        : [];
+
+      const settingMap: Record<string, string> = {
+        "haul-room": "a bright, sunlit modern minimalist apartment living room with warm beige walls, soft daylight, neutral sofa, and clean natural home aesthetic (Douyin try-on haul style)",
+        "cafe-sunlight": "a cozy aesthetic Korean-style cafe with warm morning sunlight streaming through large windows, wooden table, and soft blurred indoor plants",
+        "street-ootd": "a clean, sunlit modern city sidewalk with soft bokeh background, bright natural daylight, relaxed street-style OOTD atmosphere",
+        "mirror-minimal": "a stylish minimalist bedroom dressing corner with soft natural window light, neutral curtains, warm wooden floor, and tidy aesthetic",
+      };
+      const settingDesc = settingMap[stylePreset] || settingMap["haul-room"];
+
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      let prompt = `Create a lively, realistic vertical fashion try-on video (9:16 aspect ratio) in ${settingDesc}. Use the exact Vietnamese female model from Image 1 wearing the exact outfit "${productName}" shown in Image 2, preserving every fabric detail, color, collar, and cut. Upper-body to waist framing, she gently adjusts the collar and smooths the fabric to showcase texture and drape with a warm natural smile, authentic smartphone handheld motion, warm natural daylight, no text or watermarks. Leave 20% of the bottom frame empty.`;
+      let secondPrompt = `Create a realistic full-body vertical OOTD fashion video (9:16 aspect ratio) in ${settingDesc}. The exact same Vietnamese female model from Image 1 wears the exact same outfit "${productName}" from Image 2, standing full-body and doing a relaxed, natural 3/4 turn and gentle step to showcase the silhouette and flattering fit. Warm natural daylight, crisp smartphone camera aesthetic, zero text or watermarks. Leave 20% of the bottom frame empty.`;
+      let voiceScript = `Mấy bà ơi chiếc ${productName} này lên dáng xinh xỉu luôn á! Form chuẩn hack dáng cực kỳ, chất vải mềm mịn mặc siêu mát mà phối đồ kiểu gì cũng sang. Giá đang sale hời lắm, bấm ngay giỏ hàng bên dưới chốt đơn kẻo hết size nha!`;
+      let usedVision = false;
+
+      if (apiKey) {
+        try {
+          const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
+            {
+              text: `You are a viral TikTok / Douyin fashion affiliate creative director.
+The user wants a 16-second (2x8s) vertical 9:16 fashion try-on video modeled after a classic Douyin haul:
+- Image 1 is the FIXED KOL MODEL (her face, hair, and identity MUST stay 100% consistent across both clips).
+- Image 2 (and Image 3 if provided) is the EXACT FASHION PRODUCT: "${productName}". ${productDescription ? `Extra details: ${productDescription.slice(0, 300)}` : ""}
+- Setting: ${settingDesc}
+
+Return ONLY valid JSON with 3 keys:
+{
+  "prompt": "English prompt (55-85 words) for Clip 1 (8s): upper-body/waist close-up try-on shot of the exact model from Image 1 wearing the exact garment from Image 2 (describe its exact visible color, collar, sleeves, pattern, fabric from the image). She smiles naturally and gently touches/adjusts the collar or fabric to show texture and quality. Warm natural daylight, smartphone 9:16 aesthetic, NO text/watermarks, leave bottom 20% empty.",
+  "secondPrompt": "English prompt (55-85 words) for Clip 2 (8s): full-body OOTD fit-check shot of the exact same model from Image 1 wearing the exact same garment from Image 2 in the matching setting. She does a relaxed casual 3/4 turn and natural pose to showcase silhouette, drape, and full outfit styling. Warm natural daylight, smartphone 9:16 aesthetic, NO text/watermarks, leave bottom 20% empty.",
+  "voiceScript": "Natural, energetic Vietnamese TikTok fashion review script (${durationSec === 8 ? "20-26" : "40-48"} words). Mention flattering fit (hack dáng), real visible fabric/color details from the photo, easy styling, and short CTA to tap the cart (giỏ hàng bên dưới). No emojis, no hashtags."
+}`,
+            },
+          ];
+          const allImgs = [kolImage, ...outfitImages].filter(Boolean);
+          for (const dataUrl of allImgs) {
+            const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+            if (m) {
+              parts.push({ inlineData: { mimeType: m[1], data: m[2] } });
+              usedVision = true;
+            }
+          }
+          const gemRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts }],
+                generationConfig: { responseMimeType: "application/json", temperature: 0.6 },
+              }),
+              signal: AbortSignal.timeout(25_000),
+            },
+          );
+          if (gemRes.ok) {
+            const gemData = await gemRes.json();
+            const rawText = gemData?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const parsed = JSON.parse(rawText);
+            if (typeof parsed.prompt === "string" && parsed.prompt.trim().length > 20) {
+              prompt = parsed.prompt.trim();
+            }
+            if (typeof parsed.secondPrompt === "string" && parsed.secondPrompt.trim().length > 20) {
+              secondPrompt = parsed.secondPrompt.trim();
+            }
+            if (typeof parsed.voiceScript === "string" && parsed.voiceScript.trim().length > 15) {
+              voiceScript = parsed.voiceScript.trim();
+            }
+          }
+        } catch {
+          // fallback to structured default fashion prompts above
+        }
+      }
+
+      return NextResponse.json({
+        prompt,
+        secondPrompt,
+        voiceScript,
+        durationSec,
+        usedVision,
+        vibiConfigured: Boolean(process.env.VIBI_API_KEY?.trim()),
+      });
+    }
+
     // Download 1 or 2 clips from Bridge + trim bottom edge + concat + BGM + Douyin subtitles + CapCut Vietnamese voiceover
     if (body.action === "finalize-clip") {
       const jobIds: string[] = Array.isArray(body.jobIds)
@@ -871,7 +962,7 @@ async function handleBridgePost(req: NextRequest) {
       const multiImages = Array.isArray(body.images)
         ? body.images.filter((x: unknown) => typeof x === "string" && x.startsWith("data:image/"))
         : [];
-      const useMulti = multiImages.length === 3;
+      const useMulti = multiImages.length >= 2 && multiImages.length <= 3;
 
       const res = await callBridge(token, "/jobs", {
         kind: "generate",

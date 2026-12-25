@@ -1,0 +1,965 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  ImagePlus,
+  Loader2,
+  RefreshCw,
+  Shirt,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserCheck,
+  Video,
+  Wand2,
+} from "lucide-react";
+import { showToast } from "@/components/ToastHost";
+
+type SavedKol = {
+  id: string;
+  name: string;
+  dataUrl: string;
+};
+
+type ProductOption = {
+  id: string;
+  name: string;
+  description?: string;
+  imageUrl?: string;
+  images?: string[];
+};
+
+type StylePresetId = "haul-room" | "cafe-sunlight" | "street-ootd" | "mirror-minimal";
+
+const STYLE_PRESETS: Array<{ id: StylePresetId; label: string; desc: string }> = [
+  {
+    id: "haul-room",
+    label: "Try-On Haul phòng sáng",
+    desc: "Chuẩn nhịp video mẫu Douyin: cận cổ/vải + toàn thân OOTD",
+  },
+  {
+    id: "cafe-sunlight",
+    label: "Quán cà phê nắng Hàn",
+    desc: "Ánh sáng cửa sổ ấm áp, sang trọng, hợp váy & sơ mi",
+  },
+  {
+    id: "street-ootd",
+    label: "Phố đi bộ OOTD",
+    desc: "Năng động, bước nhẹ khoe dáng & độ rủ vải ngoài trời",
+  },
+  {
+    id: "mirror-minimal",
+    label: "Góc gương tối giản",
+    desc: "Phong cách phối đồ trước gương sáng sạch kiểu Hàn",
+  },
+];
+
+const KOL_STORAGE_KEY = "vipee_fashion_kols_v1";
+const SELECTED_KOL_KEY = "vipee_fashion_selected_kol_v1";
+
+async function fileToCompressedDataUrl(file: File, maxDim = 1024): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unsupported");
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    return canvas.toDataURL("image/jpeg", 0.88);
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function urlToDataUrl(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const file = new File([blob], "product.jpg", { type: blob.type || "image/jpeg" });
+    return await fileToCompressedDataUrl(file, 1024);
+  } catch {
+    return null;
+  }
+}
+
+export default function FashionStudioPage() {
+  // Bridge status
+  const [bridgeReady, setBridgeReady] = useState(false);
+  const [bridgeVersion, setBridgeVersion] = useState<string | null>(null);
+  const [remainingJobs, setRemainingJobs] = useState<number>(0);
+  const [checkingBridge, setCheckingBridge] = useState(false);
+
+  // Fixed KOL portraits
+  const [kols, setKols] = useState<SavedKol[]>([]);
+  const [selectedKolId, setSelectedKolId] = useState<string>("");
+  const [newKolName, setNewKolName] = useState("Mẫu KOL Chính");
+
+  // Product / Outfit selection
+  const [products, setProducts] = useState<ProductOption[]>([]);
+  const [selectedProductId, setSelectedProductId] = useState<string>("");
+  const [productName, setProductName] = useState("");
+  const [productDescription, setProductDescription] = useState("");
+  const [outfitImages, setOutfitImages] = useState<string[]>([]);
+  const [loadingProductImg, setLoadingProductImg] = useState(false);
+
+  // Video settings
+  const [stylePreset, setStylePreset] = useState<StylePresetId>("haul-room");
+  const [durationSec, setDurationSec] = useState<8 | 16>(16);
+  const [bgmTracks, setBgmTracks] = useState<string[]>([]);
+  const [bgmChoice, setBgmChoice] = useState<string>("auto");
+  const [enableVoice, setEnableVoice] = useState(true);
+  const [enableSubtitles, setEnableSubtitles] = useState(true);
+
+  // Plan prompts & script
+  const [clip1Prompt, setClip1Prompt] = useState("");
+  const [clip2Prompt, setClip2Prompt] = useState("");
+  const [voiceScript, setVoiceScript] = useState("");
+  const [planning, setPlanning] = useState(false);
+
+  // Run state
+  const [running, setRunning] = useState(false);
+  const [stepText, setStepText] = useState("");
+  const [errorText, setErrorText] = useState("");
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
+  const [savedContentId, setSavedContentId] = useState<string | null>(null);
+
+  const selectedKol = kols.find((k) => k.id === selectedKolId) || kols[0] || null;
+
+  const checkBridge = useCallback(async () => {
+    setCheckingBridge(true);
+    try {
+      const res = await fetch("/api/vids/bridge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "status" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const ready = Boolean(data.connected && data.worker?.connected && data.worker?.ready);
+      setBridgeReady(ready);
+      setBridgeVersion(data.worker?.version || null);
+      setRemainingJobs(Number(data.remainingJobs ?? 0));
+    } catch {
+      setBridgeReady(false);
+    } finally {
+      setCheckingBridge(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Load saved KOLs from localStorage
+    try {
+      const raw = localStorage.getItem(KOL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedKol[];
+        if (Array.isArray(parsed) && parsed.length) {
+          setKols(parsed);
+          const savedSel = localStorage.getItem(SELECTED_KOL_KEY);
+          setSelectedKolId(
+            savedSel && parsed.some((k) => k.id === savedSel) ? savedSel : parsed[0].id,
+          );
+        }
+      }
+    } catch {}
+
+    void checkBridge();
+
+    // Load products
+    fetch("/api/products")
+      .then((r) => r.json())
+      .then((d) => {
+        const list = Array.isArray(d.products) ? d.products : [];
+        setProducts(list);
+      })
+      .catch(() => {});
+
+    // Load BGM tracks
+    fetch("/api/video/bgm")
+      .then((r) => r.json())
+      .then((d) => {
+        const list = Array.isArray(d.tracks) ? d.tracks : [];
+        setBgmTracks(list);
+        if (list.length === 0) setBgmChoice("none");
+      })
+      .catch(() => {});
+  }, [checkBridge]);
+
+  const persistKols = (next: SavedKol[], nextSelectedId: string) => {
+    setKols(next);
+    setSelectedKolId(nextSelectedId);
+    try {
+      localStorage.setItem(KOL_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(SELECTED_KOL_KEY, nextSelectedId);
+    } catch {
+      showToast({ text: "Bộ nhớ trình duyệt gần đầy, hãy xóa bớt ảnh KOL cũ.", type: "error" });
+    }
+  };
+
+  const handleUploadKol = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file, 960);
+      const id = `kol-${Date.now()}`;
+      const label = newKolName.trim() || `Mẫu KOL ${kols.length + 1}`;
+      const next = [...kols, { id, name: label, dataUrl }];
+      persistKols(next, id);
+      setNewKolName(`Mẫu KOL ${next.length + 1}`);
+      showToast({ text: `Đã lưu cố định "${label}" cho các video thời trang!`, type: "success" });
+    } catch {
+      showToast({ text: "Không đọc được ảnh mẫu KOL.", type: "error" });
+    }
+  };
+
+  const handleDeleteKol = (id: string) => {
+    const next = kols.filter((k) => k.id !== id);
+    const nextSel = next[0]?.id || "";
+    persistKols(next, nextSel);
+    showToast({ text: "Đã xóa mẫu KOL.", type: "info" });
+  };
+
+  const handleSelectProduct = async (pid: string) => {
+    setSelectedProductId(pid);
+    if (!pid) return;
+    const prod = products.find((p) => p.id === pid);
+    if (!prod) return;
+    setProductName(prod.name || "");
+    setProductDescription(prod.description || "");
+    const urls = [
+      ...(prod.imageUrl ? [prod.imageUrl] : []),
+      ...(Array.isArray(prod.images) ? prod.images : []),
+    ].filter((u, i, a) => Boolean(u) && a.indexOf(u) === i).slice(0, 2);
+
+    if (urls.length > 0) {
+      setLoadingProductImg(true);
+      try {
+        const converted: string[] = [];
+        for (const u of urls) {
+          const d = await urlToDataUrl(u);
+          if (d) converted.push(d);
+        }
+        if (converted.length > 0) setOutfitImages(converted);
+      } finally {
+        setLoadingProductImg(false);
+      }
+    }
+  };
+
+  const handleUploadOutfit = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).slice(0, 2);
+    e.target.value = "";
+    if (!files.length) return;
+    try {
+      const next: string[] = [];
+      for (const f of files) {
+        next.push(await fileToCompressedDataUrl(f, 1024));
+      }
+      setOutfitImages((prev) => [...prev, ...next].slice(0, 2));
+    } catch {
+      showToast({ text: "Không đọc được ảnh trang phục.", type: "error" });
+    }
+  };
+
+  const generatePlan = async (): Promise<{
+    prompt: string;
+    secondPrompt: string;
+    voiceScript: string;
+  } | null> => {
+    if (!selectedKol) {
+      showToast({ text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước nhé!", type: "error" });
+      return null;
+    }
+    if (!outfitImages.length) {
+      showToast({ text: "Hãy chọn sản phẩm hoặc tải ít nhất 1 ảnh trang phục.", type: "error" });
+      return null;
+    }
+    setPlanning(true);
+    setErrorText("");
+    try {
+      const res = await fetch("/api/vids/bridge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "fashion-plan",
+          productName: productName.trim() || "Bộ trang phục thời trang",
+          productDescription: productDescription.trim(),
+          stylePreset,
+          durationSec,
+          kolImage: selectedKol.dataUrl,
+          outfitImages,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không tạo được kịch bản.");
+      setClip1Prompt(data.prompt || "");
+      setClip2Prompt(data.secondPrompt || "");
+      setVoiceScript(data.voiceScript || "");
+      showToast({ text: "Đã soạn xong kịch bản + Prompt thời trang!", type: "success" });
+      return {
+        prompt: data.prompt || "",
+        secondPrompt: data.secondPrompt || "",
+        voiceScript: data.voiceScript || "",
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Lỗi soạn kịch bản";
+      setErrorText(msg);
+      showToast({ text: msg, type: "error" });
+      return null;
+    } finally {
+      setPlanning(false);
+    }
+  };
+
+  const submitAndPollClip = async (
+    prompt: string,
+    images: string[],
+    label: string,
+  ): Promise<string> => {
+    setStepText(`${label}: Đang gửi sang Google Flow / Vids...`);
+    const genRes = await fetch("/api/vids/bridge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "generate",
+        prompt,
+        images,
+        image: images[0],
+        durationSec: 8,
+      }),
+    });
+    const genData = await genRes.json();
+    if (!genRes.ok || !genData.job?.id) {
+      throw new Error(genData.error || `Không gửi được ${label}`);
+    }
+    const jobId = genData.job.id as string;
+    const deadline = Date.now() + 9 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3500));
+      setStepText(`${label}: Google Flow / Vids đang render AI...`);
+      const pollRes = await fetch("/api/vids/bridge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "poll", jobId }),
+      });
+      const pollData = await pollRes.json();
+      const job = pollData.job;
+      if (job?.status === "complete") return jobId;
+      if (job?.status === "failed") {
+        throw new Error(job.detail || job.code || `${label} bị lỗi`);
+      }
+    }
+    throw new Error(`${label} quá thời gian chờ.`);
+  };
+
+  const handleCreateVideo = async () => {
+    if (!selectedKol) {
+      showToast({ text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước!", type: "error" });
+      return;
+    }
+    if (!outfitImages.length) {
+      showToast({ text: "Hãy chọn sản phẩm hoặc tải ảnh trang phục!", type: "error" });
+      return;
+    }
+    if (!bridgeReady) {
+      showToast({ text: "Bridge Google Flow / Vids chưa kết nối — hãy mở Extension Controller và bấm Kết nối.", type: "error" });
+      return;
+    }
+
+    setRunning(true);
+    setErrorText("");
+    setSavedContentId(null);
+    setVideoPreviewUrl(null);
+
+    try {
+      let p1 = clip1Prompt.trim();
+      let p2 = clip2Prompt.trim();
+      let script = voiceScript.trim();
+
+      if (!p1 || (durationSec === 16 && !p2)) {
+        setStepText("Bước 1/4: Gemini đang phân tích gương mặt KOL + trang phục & viết kịch bản...");
+        const planned = await generatePlan();
+        if (!planned) {
+          setRunning(false);
+          return;
+        }
+        p1 = planned.prompt;
+        p2 = planned.secondPrompt;
+        script = planned.voiceScript;
+      }
+
+      // Always send [Fixed KOL Image, Outfit Image 1, (optional Outfit Image 2)] (2 or 3 ingredients)
+      const ingredientImages = [selectedKol.dataUrl, ...outfitImages].slice(0, 3);
+
+      const jobIds: string[] = [];
+      const j1 = await submitAndPollClip(
+        p1,
+        ingredientImages,
+        durationSec === 16 ? "Bước 2/4 (Clip 1 — Cận chất vải & thử đồ)" : "Bước 2/3 (Clip AI 8s)",
+      );
+      jobIds.push(j1);
+
+      if (durationSec === 16) {
+        setStepText("Đã xong Clip 1! Nghỉ 2s trước khi quay Clip 2 (Toàn thân OOTD)...");
+        await new Promise((r) => setTimeout(r, 2000));
+        const j2 = await submitAndPollClip(
+          p2,
+          ingredientImages,
+          "Bước 3/4 (Clip 2 — Toàn thân OOTD)",
+        );
+        jobIds.push(j2);
+      }
+
+      setStepText("Bước cuối: Đang xuất Full HD 1080×1920 + giọng CapCut + nhạc nền + phụ đề...");
+      const finRes = await fetch("/api/vids/bridge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "finalize-clip",
+          jobIds,
+          cropBottom: 12,
+          voiceScript: script,
+          enableVoice,
+          voiceProvider: "capcut",
+          enableSubtitles,
+          bgm: bgmChoice,
+        }),
+      });
+      if (!finRes.ok) {
+        const errD = await finRes.json().catch(() => ({}));
+        throw new Error(errD.error || "Lỗi ghép video Full HD.");
+      }
+
+      const mp4Blob = await finRes.blob();
+      const localUrl = URL.createObjectURL(mp4Blob);
+      setVideoPreviewUrl(localUrl);
+
+      // Upload to Supabase Storage & save into Content Library
+      setStepText("Đang lưu video vào Kho nội dung Vipee...");
+      let publicVideoUrl: string | null = null;
+      const signRes = await fetch("/api/video/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: selectedProductId || "fashion-standalone",
+          ext: "mp4",
+        }),
+      });
+      if (signRes.ok) {
+        const signData = await signRes.json();
+        const upRes = await fetch(signData.signedUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "video/mp4" },
+          body: mp4Blob,
+        });
+        if (upRes.ok) publicVideoUrl = signData.publicUrl;
+      }
+
+      const title = productName.trim() || `Thời trang AI · ${selectedKol.name}`;
+      const saveRes = await fetch("/api/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_video",
+          productId: selectedProductId || null,
+          title,
+          body: script || title,
+          videoUrl: publicVideoUrl,
+          durationSec,
+        }),
+      });
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (saveData.content?.id) {
+        setSavedContentId(saveData.content.id);
+      }
+
+      setStepText("Hoàn tất! Video Thời trang Full HD đã lưu vào Kho nội dung.");
+      showToast({ text: "Đã tạo & lưu xong video Thời trang AI Full HD!", type: "success" });
+      void checkBridge();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Tạo video thất bại";
+      setErrorText(msg);
+      showToast({ text: msg, type: "error" });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-pink-500 to-violet-600 text-white shadow-lg shadow-pink-500/20">
+              <Shirt className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-white">
+                Thời trang AI · KOL Cố Định
+              </h1>
+              <p className="text-sm text-zinc-400">
+                Giữ cố định 1 gương mặt mẫu cho cả kênh · Tự lên đồ &amp; quay OOTD Full HD 1080p qua Google Flow / Vids
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <div
+            className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium ${
+              bridgeReady
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                bridgeReady ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+              }`}
+            />
+            {bridgeReady
+              ? `Bridge sẵn sàng${bridgeVersion ? ` (v${bridgeVersion})` : ""} · Còn ${remainingJobs} lượt`
+              : "Bridge chưa kết nối (mở Extension → Flow/Vids)"}
+          </div>
+          <button
+            type="button"
+            onClick={() => void checkBridge()}
+            disabled={checkingBridge}
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${checkingBridge ? "animate-spin" : ""}`} />
+            Kiểm tra
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left column: Setup */}
+        <div className="space-y-5 lg:col-span-7">
+          {/* Step 1: Fixed KOL Face */}
+          <section className="rounded-2xl border border-white/10 bg-zinc-900/60 p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-pink-400" />
+                <h2 className="text-sm font-semibold text-white">
+                  1. Gương mặt Mẫu / KOL cố định (lưu dùng cho mọi video sau)
+                </h2>
+              </div>
+              <span className="rounded-full bg-pink-500/15 px-2.5 py-0.5 text-[11px] font-medium text-pink-300">
+                {kols.length} mẫu đã lưu
+              </span>
+            </div>
+
+            {kols.length > 0 && (
+              <div className="mb-4 grid grid-cols-3 gap-3 sm:grid-cols-4">
+                {kols.map((kol) => {
+                  const active = selectedKol?.id === kol.id;
+                  return (
+                    <div
+                      key={kol.id}
+                      onClick={() => {
+                        setSelectedKolId(kol.id);
+                        try {
+                          localStorage.setItem(SELECTED_KOL_KEY, kol.id);
+                        } catch {}
+                      }}
+                      className={`group relative cursor-pointer overflow-hidden rounded-xl border-2 transition ${
+                        active
+                          ? "border-pink-500 ring-2 ring-pink-500/30"
+                          : "border-white/10 hover:border-white/30"
+                      }`}
+                    >
+                      <img
+                        src={kol.dataUrl}
+                        alt={kol.name}
+                        className="aspect-[3/4] w-full object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2">
+                        <p className="truncate text-xs font-medium text-white">{kol.name}</p>
+                      </div>
+                      {active && (
+                        <div className="absolute left-1.5 top-1.5 rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          Đang chọn
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteKol(kol.id);
+                        }}
+                        className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-zinc-300 opacity-0 transition hover:bg-red-600 hover:text-white group-hover:opacity-100"
+                        title="Xóa mẫu này"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <input
+                type="text"
+                value={newKolName}
+                onChange={(e) => setNewKolName(e.target.value)}
+                placeholder="Tên mẫu (vd: Mẫu Nữ Chính)"
+                className="min-w-[180px] flex-1 rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-pink-500 focus:outline-none"
+              />
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-pink-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-pink-500">
+                <Upload className="h-3.5 w-3.5" />
+                Tải ảnh gương mặt KOL cố định
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadKol}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            <p className="mt-2 text-[11px] text-zinc-500">
+              Mẹo: Chọn 1 ảnh rõ mặt, ánh sáng tự nhiên (mặc áo trơn đơn giản càng dễ ghép mọi loại trang phục). Ảnh được lưu sẵn trong máy để dùng lại xuyên suốt cả kênh.
+            </p>
+          </section>
+
+          {/* Step 2: Fashion Product & Outfit Photos */}
+          <section className="rounded-2xl border border-white/10 bg-zinc-900/60 p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <Shirt className="h-4 w-4 text-violet-400" />
+              <h2 className="text-sm font-semibold text-white">
+                2. Trang phục / Sản phẩm muốn lên đồ
+              </h2>
+            </div>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-zinc-400">
+                    Chọn nhanh từ Kho sản phẩm (tùy chọn)
+                  </label>
+                  <select
+                    value={selectedProductId}
+                    onChange={(e) => void handleSelectProduct(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
+                  >
+                    <option value="">— Tải ảnh trang phục thủ công —</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-zinc-400">
+                    Tên trang phục / sản phẩm
+                  </label>
+                  <input
+                    type="text"
+                    value={productName}
+                    onChange={(e) => setProductName(e.target.value)}
+                    placeholder="VD: Áo sơ mi cổ tàu dài tay vải đũi kem"
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs text-zinc-400">
+                    Ảnh trang phục (1–2 ảnh: toàn bộ đồ + cận chất vải)
+                  </span>
+                  {loadingProductImg && (
+                    <span className="flex items-center gap-1 text-[11px] text-violet-300">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Đang tải ảnh SP...
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  {outfitImages.map((src, idx) => (
+                    <div
+                      key={idx}
+                      className="group relative h-24 w-20 overflow-hidden rounded-xl border border-white/15"
+                    >
+                      <img src={src} alt={`Outfit ${idx + 1}`} className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOutfitImages((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="absolute right-1 top-1 rounded-full bg-black/75 p-1 text-white opacity-0 transition hover:bg-red-600 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                  {outfitImages.length < 2 && (
+                    <label className="flex h-24 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-white/20 bg-white/[0.03] text-xs text-zinc-400 transition hover:border-violet-400 hover:text-violet-300">
+                      <ImagePlus className="h-5 w-5" />
+                      <span>Thêm ảnh</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleUploadOutfit}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Step 3: Style & Output Settings */}
+          <section className="rounded-2xl border border-white/10 bg-zinc-900/60 p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-amber-400" />
+              <h2 className="text-sm font-semibold text-white">
+                3. Bối cảnh quay &amp; Hậu kỳ Full HD
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {STYLE_PRESETS.map((preset) => {
+                const active = stylePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setStylePreset(preset.id)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      active
+                        ? "border-violet-500 bg-violet-500/15 text-white"
+                        : "border-white/10 bg-black/30 text-zinc-300 hover:border-white/25"
+                    }`}
+                  >
+                    <p className="text-xs font-semibold">{preset.label}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">{preset.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs text-zinc-400">Độ dài video</label>
+                <select
+                  value={durationSec}
+                  onChange={(e) => setDurationSec(Number(e.target.value) === 8 ? 8 : 16)}
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
+                >
+                  <option value={16}>16s (2×8s · Cận + Toàn thân)</option>
+                  <option value={8}>8s (1 clip đơn)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-zinc-400">Nhạc nền</label>
+                <select
+                  value={bgmChoice}
+                  onChange={(e) => setBgmChoice(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
+                >
+                  {bgmTracks.length > 0 && (
+                    <option value="auto">Tự động ngẫu nhiên ({bgmTracks.length} bài)</option>
+                  )}
+                  {bgmTracks.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                  <option value="none">Không ghép nhạc nền</option>
+                </select>
+              </div>
+              <div className="flex flex-col justify-end gap-1.5 pb-1">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={enableVoice}
+                    onChange={(e) => setEnableVoice(e.target.checked)}
+                    className="accent-violet-500"
+                  />
+                  Giọng review CapCut
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={enableSubtitles}
+                    onChange={(e) => setEnableSubtitles(e.target.checked)}
+                    className="accent-violet-500"
+                  />
+                  Phụ đề Douyin
+                </label>
+              </div>
+            </div>
+
+            {/* Prompts & Voice script preview/edit */}
+            <div className="space-y-2.5 border-t border-white/10 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-zinc-300">
+                  Kịch bản giọng đọc &amp; Prompt quay AI (tự soạn hoặc chỉnh tay)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void generatePlan()}
+                  disabled={planning || running}
+                  className="flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 text-xs font-medium text-violet-200 hover:bg-violet-500/25 disabled:opacity-50"
+                >
+                  {planning ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Wand2 className="h-3.5 w-3.5" />
+                  )}
+                  Soạn kịch bản AI
+                </button>
+              </div>
+
+              <textarea
+                rows={2}
+                value={voiceScript}
+                onChange={(e) => setVoiceScript(e.target.value)}
+                placeholder="Lời đọc tiếng Việt review form dáng, chất vải, CTA giỏ hàng... (để trống = tự viết khi bấm Tạo video)"
+                className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+              />
+
+              {clip1Prompt && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <span className="mb-1 block text-[11px] text-zinc-400">
+                      Prompt Clip 1 (Cận chất vải &amp; thử đồ)
+                    </span>
+                    <textarea
+                      rows={3}
+                      value={clip1Prompt}
+                      onChange={(e) => setClip1Prompt(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-black/40 p-2 text-[11px] text-zinc-200 focus:border-violet-500 focus:outline-none"
+                    />
+                  </div>
+                  {durationSec === 16 && (
+                    <div>
+                      <span className="mb-1 block text-[11px] text-zinc-400">
+                        Prompt Clip 2 (Toàn thân OOTD)
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={clip2Prompt}
+                        onChange={(e) => setClip2Prompt(e.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-black/40 p-2 text-[11px] text-zinc-200 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCreateVideo()}
+              disabled={running || planning}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pink-600 to-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-pink-600/20 transition hover:from-pink-500 hover:to-violet-500 disabled:opacity-50"
+            >
+              {running ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Đang tạo video Thời trang AI...
+                </>
+              ) : (
+                <>
+                  <Video className="h-4 w-4" />
+                  Tạo Video Thời Trang {durationSec}s (Full HD 1080p)
+                </>
+              )}
+            </button>
+          </section>
+        </div>
+
+        {/* Right column: Preview & Progress */}
+        <div className="lg:col-span-5">
+          <div className="sticky top-20 rounded-2xl border border-white/10 bg-zinc-900/60 p-5">
+            <h2 className="mb-3 text-sm font-semibold text-white">
+              Xem trước &amp; Trạng thái
+            </h2>
+
+            {videoPreviewUrl ? (
+              <div className="space-y-3">
+                <div className="mx-auto max-w-[280px] overflow-hidden rounded-2xl border border-white/15 bg-black shadow-xl">
+                  <video
+                    src={videoPreviewUrl}
+                    controls
+                    autoPlay
+                    loop
+                    playsInline
+                    className="aspect-[9/16] w-full object-cover"
+                  />
+                </div>
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    {savedContentId
+                      ? "Đã xuất Full HD 1080p và lưu vào Kho nội dung!"
+                      : "Đã xuất xong video Full HD 1080p!"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <a
+                    href={videoPreviewUrl}
+                    download={`fashion-ai-${Date.now()}.mp4`}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-medium text-white hover:bg-white/10"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Tải MP4
+                  </a>
+                  <Link
+                    href="/library"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2.5 text-xs font-medium text-white hover:bg-violet-500"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Mở Kho nội dung
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="flex aspect-[9/16] max-h-[480px] w-full flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/40 p-6 text-center">
+                {running ? (
+                  <div className="space-y-3">
+                    <Loader2 className="mx-auto h-9 w-9 animate-spin text-pink-400" />
+                    <p className="text-sm font-medium text-white">Đang xử lý video...</p>
+                    <p className="text-xs text-zinc-400">{stepText}</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-pink-500/15 text-pink-400">
+                      <Shirt className="h-6 w-6" />
+                    </div>
+                    <p className="text-sm font-medium text-zinc-200">
+                      Chưa có video xem trước
+                    </p>
+                    <p className="max-w-[240px] text-xs text-zinc-500">
+                      Tải 1 ảnh gương mặt KOL cố định + chọn ảnh trang phục rồi bấm Tạo Video để Google Flow tự mặc đồ và quay 16s Full HD.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {errorText && (
+              <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+                {errorText}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
