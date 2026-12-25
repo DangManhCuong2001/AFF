@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 24;
+  const BUILD = 25;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -12,7 +12,9 @@
     if (this.type === "file") lastCreatedFileInput = this;
     return origInputClick.apply(this, arguments);
   };
+  const isVidsDocPath = () => /^\/videos\/(?:u\/\d+\/)?d\//.test(location.pathname);
   const visible = (el) =>
+    !!el &&
     !!el.getClientRects().length &&
     getComputedStyle(el).visibility !== "hidden";
   const label = (el) =>
@@ -356,7 +358,7 @@
     return [...document.querySelectorAll('textarea,[contenteditable="true"]')]
       .filter(visible)
       .find((el) =>
-        /Describe your video|Add your image, then describe|Specify how you want to use the ingredients|video prompt/i.test(
+        /Describe your video|Add your image, then describe|Specify how you want to use the ingredients|video prompt|Mô tả video của bạn/i.test(
           el.getAttribute("aria-label") || el.getAttribute("placeholder") || "",
         ),
       );
@@ -841,9 +843,9 @@
       build: BUILD,
       ready:
         location.origin === "https://docs.google.com" &&
-        location.pathname.startsWith("/videos/d/") &&
+        isVidsDocPath() &&
         controls().some((el) =>
-          /^Create$|^Generate an AI video clip$/.test(label(el)),
+          /^Create$|^Tạo$|^Generate an AI video clip$|^Video AI$/.test(label(el)),
         ) &&
         !busy,
       busy,
@@ -851,7 +853,7 @@
     run: async (action, job) => {
       if (
         location.origin !== "https://docs.google.com" ||
-        !location.pathname.startsWith("/videos/d/")
+        !isVidsDocPath()
       )
         return { ok: false, code: "VIDS_PAGE_REQUIRED", uncertain: false };
       if (action === "inspect") return inspect();

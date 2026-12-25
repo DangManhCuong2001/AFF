@@ -185,7 +185,7 @@ async function loop() {
       const compatible = status?.protocolVersion === 4;
       if (compatible) status = await syncBlueprint(status);
       let native = await nativePage('status');
-      if (!native || (typeof native.build === 'number' && native.build < 24)) {
+      if (!native || (typeof native.build === 'number' && native.build < 25)) {
         await chrome.scripting.executeScript({target: {tabId: selectedTab}, world: 'MAIN', files: ['create-ui.js']});
         native = await nativePage('status');
       }
@@ -211,7 +211,12 @@ async function loop() {
   byId('tab').disabled = false;
   byId('token').disabled = false;
 }
-byId('refresh').addEventListener('click', () => { if (!running) void findTabs(); });
+byId('refresh').addEventListener('click', async () => {
+  if (running) return;
+  await findTabs();
+  const count = byId('tab').options.length;
+  show(count ? `Đã tìm thấy ${count} tab Google Vids. Chọn tab rồi bấm Kết nối.` : 'Không tìm thấy tab Google Vids nào đang mở trong cửa sổ Chrome này.');
+});
 byId('connect').addEventListener('click', () => {
   if (running || activeJob) return;
   token = byId('token').value.trim();
