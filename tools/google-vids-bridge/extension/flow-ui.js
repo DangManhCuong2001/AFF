@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 9;
+  const BUILD = 10;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -629,7 +629,7 @@
       const baseName = file.name.replace(/\.[^.]+$/, "");
       let attached = false;
       let clickedAddToPrompt = false;
-      const waitEnd = Date.now() + 40000;
+      const waitEnd = Date.now() + 90000;
       while (Date.now() < waitEnd) {
         const allCtrl = controls();
         const cropSave = allCtrl.find((el) =>
@@ -659,7 +659,7 @@
             clickedAddToPrompt = true;
             attached = true;
             break;
-          } else if (waitEnd - Date.now() < 34000) {
+          } else if (waitEnd - Date.now() < 84000) {
             const uploadsTab = allCtrl.find(
               (el) =>
                 /drive_folder_uploadUploads|^Uploads$/i.test(label(el)) &&
