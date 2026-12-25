@@ -268,29 +268,121 @@ async function perform(job) {
       const m = tab?.url?.match(/\/videos\/u\/(\d+)\//);
       if (m) authuser = m[1];
     } catch {}
-    const candidates = [
-      { href: url.href, credentials: "include" },
-    ];
-    if (authuser && !url.searchParams.has("authuser")) {
-      const uAuth = new URL(url.href);
-      uAuth.searchParams.set("authuser", authuser);
-      candidates.push({ href: uAuth.href, credentials: "include" });
-    }
-    candidates.push({ href: url.href, credentials: "omit" });
-    let response = null;
-    let lastStatus = 0;
-    for (const c of candidates) {
-      const r = await fetch(c.href, {
-        credentials: c.credentials,
-        signal: AbortSignal.timeout(120_000),
-      });
-      if (r.ok) {
-        response = r;
-        break;
+    const seenHref = new Set();
+    const candidates = [];
+    const addCandidate = (href, credentials = "include") => {
+      const key = `${credentials}:${href}`;
+      if (!href || seenHref.has(key)) return;
+      seenHref.add(key);
+      candidates.push({ href, credentials });
+    };
+    // For multi-account (/videos/u/1/...), Google usercontent hosts authenticate via /u/N/ path prefix!
+    if (authuser && authuser !== "0") {
+      if (url.pathname.startsWith("/u/0/")) {
+        const uRep = new URL(url.href);
+        uRep.pathname = uRep.pathname.replace(/^\/u\/0\//, `/u/${authuser}/`);
+        addCandidate(uRep.href, "include");
+      } else if (!/^\/u\/\d+\//.test(url.pathname)) {
+        const uPrefix = new URL(url.href);
+        uPrefix.pathname = `/u/${authuser}${url.pathname}`;
+        addCandidate(uPrefix.href, "include");
+        const uBoth = new URL(uPrefix.href);
+        uBoth.searchParams.set("authuser", authuser);
+        addCandidate(uBoth.href, "include");
       }
-      lastStatus = r.status;
+      const uQuery = new URL(url.href);
+      uQuery.searchParams.set("authuser", authuser);
+      addCandidate(uQuery.href, "include");
     }
+    addCandidate(url.href, "include");
+    addCandidate(url.href, "omit");
+
+    let response = null;
+    let firstErrorStatus = 0;
+    const tryFetchCandidates = async (list) => {
+      for (const c of list) {
+        try {
+          const r = await fetch(c.href, {
+            credentials: c.credentials,
+            signal: AbortSignal.timeout(120_000),
+          });
+          if (r.ok) return r;
+          if (!firstErrorStatus) firstErrorStatus = r.status;
+        } catch {}
+      }
+      return null;
+    };
+
+    response = await tryFetchCandidates(candidates);
     let videoBlob = null;
+    if (!response && selectedTab) {
+      // Ask the live Vids tab for the exact <video> URL it rendered (already authenticated for /u/N/ or blob:)
+      const tabScan = await chrome.scripting.executeScript({
+        target: { tabId: selectedTab },
+        world: "MAIN",
+        func: async () => {
+          const readUrls = () =>
+            [...document.querySelectorAll("video, video source")]
+              .flatMap((el) => [el.currentSrc, el.src])
+              .filter(
+                (u, i, a) =>
+                  typeof u === "string" &&
+                  u.length > 0 &&
+                  a.indexOf(u) === i &&
+                  !u.includes("gstatic.com/docs/videos/videos/likeness/"),
+              );
+          let urls = readUrls();
+          const end = Date.now() + 5000;
+          while (!urls.length && Date.now() < end) {
+            await new Promise((r) => setTimeout(r, 300));
+            urls = readUrls();
+          }
+          // If there is a blob: URL in the tab, read it directly inside the tab (zero CORS!)
+          const blobUrl = urls.find((u) => u.startsWith("blob:"));
+          if (blobUrl) {
+            try {
+              const res = await fetch(blobUrl);
+              if (res.ok) {
+                const buf = await res.arrayBuffer();
+                if (buf.byteLength > 0 && buf.byteLength <= 80 * 1024 * 1024) {
+                  const bytes = new Uint8Array(buf);
+                  let binary = "";
+                  for (let i = 0; i < bytes.length; i += 0x8000) {
+                    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                  }
+                  return { ok: true, base64: btoa(binary) };
+                }
+              }
+            } catch {}
+          }
+          return { ok: false, urls: urls.filter((u) => u.startsWith("https://")) };
+        },
+      });
+      const scanRes = tabScan[0]?.result;
+      if (scanRes?.ok && scanRes.base64) {
+        const bin = atob(scanRes.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        videoBlob = new Blob([bytes], { type: "video/mp4" });
+      } else if (Array.isArray(scanRes?.urls) && scanRes.urls.length) {
+        const extra = [];
+        for (const uStr of scanRes.urls.reverse()) {
+          try {
+            const parsed = new URL(uStr);
+            if (isAllowedGoogleHost(parsed.hostname)) {
+              extra.push({ href: parsed.href, credentials: "include" });
+              if (authuser && authuser !== "0" && !/^\/u\/\d+\//.test(parsed.pathname)) {
+                const up = new URL(parsed.href);
+                up.pathname = `/u/${authuser}${parsed.pathname}`;
+                extra.push({ href: up.href, credentials: "include" });
+              }
+            }
+          } catch {}
+        }
+        response = await tryFetchCandidates(extra);
+      }
+    }
+
     if (response) {
       const finalUrl = new URL(response.url);
       if (
@@ -314,45 +406,9 @@ async function perform(job) {
         chunks.push(value);
       }
       videoBlob = new Blob(chunks, { type: "video/mp4" });
-    } else if (selectedTab) {
-      // Fallback: fetch inside the Vids tab (inherits docs.google.com Referer & /u/N/ session)
-      const tabUrls = candidates.map((c) => c.href);
-      const tabFetch = await chrome.scripting.executeScript({
-        target: { tabId: selectedTab },
-        world: "MAIN",
-        func: async (hrefs) => {
-          for (const href of hrefs) {
-            for (const cred of ["include", "omit"]) {
-              try {
-                const res = await fetch(href, { credentials: cred });
-                if (!res.ok) continue;
-                const buf = await res.arrayBuffer();
-                if (buf.byteLength > 80 * 1024 * 1024) return { ok: false, code: "VIDEO_TOO_LARGE" };
-                const bytes = new Uint8Array(buf);
-                let binary = "";
-                const chunkSize = 0x8000;
-                for (let i = 0; i < bytes.length; i += chunkSize) {
-                  binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-                }
-                return { ok: true, base64: btoa(binary) };
-              } catch {}
-            }
-          }
-          return { ok: false };
-        },
-        args: [tabUrls],
-      });
-      const res = tabFetch[0]?.result;
-      if (res?.ok && res.base64) {
-        const bin = atob(res.base64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        videoBlob = new Blob([bytes], { type: "video/mp4" });
-      } else {
-        throw new Error(res?.code || `DOWNLOAD_HTTP_${lastStatus || 403}`);
-      }
-    } else {
-      throw new Error(`DOWNLOAD_HTTP_${lastStatus || 403}`);
+    }
+    if (!videoBlob) {
+      throw new Error(`DOWNLOAD_HTTP_${firstErrorStatus || 403}`);
     }
     await api(`/jobs/${job.id}/result`, {
       method: "POST",
