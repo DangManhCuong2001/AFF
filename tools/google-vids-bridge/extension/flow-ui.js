@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 12;
+  const BUILD = 13;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -417,13 +417,51 @@
     }
   }
 
-  async function configurePortraitFast() {
+  async function configurePortraitFast(mode = "ingredients") {
     const settingsBtn = findSettingsButton();
     if (!settingsBtn) return;
-    // Open Settings trigger popover if Video radio isn't already visible
+    // Open Settings trigger popover if Video/Image radios aren't already visible
     if (!controls().some((el) => /^(?:videocam)?Video$/i.test(label(el)))) {
       press(settingsBtn);
       await pause(400);
+    }
+
+    if (mode === "image") {
+      // Switch to Image mode (radio "imageImage")
+      const imgOpt = controls().find((el) =>
+        /^(?:image)?Image$/i.test(label(el)) && el.getAttribute("role") === "radio",
+      );
+      if (
+        imgOpt &&
+        imgOpt.getAttribute("aria-checked") !== "true" &&
+        imgOpt.getAttribute("aria-selected") !== "true"
+      ) {
+        press(imgOpt);
+        await pause(350);
+      }
+      // Aspect ratio 9:16
+      const aspectTrigger = controls().find((el) => /^Aspect ratio:/i.test(label(el)));
+      if (aspectTrigger && !/9:16|Portrait/i.test(label(aspectTrigger))) {
+        press(aspectTrigger);
+        await pause(300);
+        const pOpt = controls().find(
+          (el) => el !== aspectTrigger && /(?:9:16|Portrait)/i.test(elementText(el)),
+        );
+        if (pOpt) {
+          press(pOpt);
+          await pause(250);
+        }
+      }
+      const oneOut = controls().find((el) => /^(?:1|x1)$/i.test(label(el)));
+      if (oneOut && oneOut.getAttribute("aria-checked") !== "true") {
+        press(oneOut);
+        await pause(200);
+      }
+      if (controls().some((el) => /^(?:videocam)?Video$/i.test(label(el)))) {
+        press(settingsBtn);
+        await pause(250);
+      }
+      return;
     }
 
     // 0. Ensure Video mode (radio "videocamVideo")
@@ -440,16 +478,17 @@
       await pause(350);
     }
 
-    // 0.5. Ensure Ingredients mode (radio "chrome_extensionIngredients") instead of Frames!
-    const ingRadio = controls().find((el) =>
-      /Ingredients/i.test(label(el)) && el.getAttribute("role") === "radio",
+    // 0.5. Select Frames (for 1-image Start Frame animation!) or Ingredients (for 2-3 images)
+    const targetSubModeRe = mode === "frames" ? /Frames/i : /Ingredients/i;
+    const subRadio = controls().find(
+      (el) => targetSubModeRe.test(label(el)) && el.getAttribute("role") === "radio",
     );
     if (
-      ingRadio &&
-      ingRadio.getAttribute("aria-checked") !== "true" &&
-      ingRadio.getAttribute("aria-selected") !== "true"
+      subRadio &&
+      subRadio.getAttribute("aria-checked") !== "true" &&
+      subRadio.getAttribute("aria-selected") !== "true"
     ) {
-      press(ingRadio);
+      press(subRadio);
       await pause(250);
     }
 
@@ -797,8 +836,11 @@
         .filter(Boolean);
     const beforeGalleryImgs = new Set(getGalleryImgSrcs());
 
+    // Use Frames mode when animating 1 pre-composed try-on photo (locks face & room 98%!),
+    // or Ingredients mode when combining 2-3 separate images.
+    const flowMode = job?.flowMode === "image" ? "image" : images.length === 1 ? "frames" : "ingredients";
     await ensureIngredientsMode();
-    await configurePortraitFast();
+    await configurePortraitFast(flowMode);
     await uploadImages(images);
     await fillPrompt(prompt);
 

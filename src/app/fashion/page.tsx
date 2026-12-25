@@ -62,6 +62,8 @@ const STYLE_PRESETS: Array<{ id: StylePresetId; label: string; desc: string }> =
 
 const KOL_STORAGE_KEY = "vipee_fashion_kols_v1";
 const SELECTED_KOL_KEY = "vipee_fashion_selected_kol_v1";
+const ROOM_STORAGE_KEY = "vipee_fashion_rooms_v1";
+const SELECTED_ROOM_KEY = "vipee_fashion_selected_room_v1";
 
 async function fileToCompressedDataUrl(file: File, maxDim = 1024): Promise<string> {
   const bitmap = await createImageBitmap(file);
@@ -105,6 +107,14 @@ export default function FashionStudioPage() {
   const [selectedKolId, setSelectedKolId] = useState<string>("");
   const [newKolName, setNewKolName] = useState("Mẫu KOL Chính");
 
+  // Fixed Real Room Background portraits
+  const [rooms, setRooms] = useState<SavedKol[]>([]);
+  const [selectedRoomId, setSelectedRoomId] = useState<string>("");
+  const [useRealRoomBg, setUseRealRoomBg] = useState(true);
+
+  // Optional pre-composed Try-On Start Frame (for 98% locked face via Flow Frames-to-Video!)
+  const [tryOnStartFrame, setTryOnStartFrame] = useState<string | null>(null);
+
   // Product / Outfit selection
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
@@ -138,6 +148,7 @@ export default function FashionStudioPage() {
   const [savedContentId, setSavedContentId] = useState<string | null>(null);
 
   const selectedKol = kols.find((k) => k.id === selectedKolId) || kols[0] || null;
+  const selectedRoom = rooms.find((r) => r.id === selectedRoomId) || rooms[0] || null;
 
   const checkBridge = useCallback(async () => {
     setCheckingBridge(true);
@@ -231,6 +242,46 @@ export default function FashionStudioPage() {
           return next;
         });
         setSelectedKolId((prevSel) => prevSel || defaultKol.id);
+      });
+    }
+
+    // Load saved Real Room Backgrounds and auto-seed user's real bedroom photo
+    let loadedRooms: SavedKol[] = [];
+    try {
+      const rawR = localStorage.getItem(ROOM_STORAGE_KEY);
+      if (rawR) {
+        const parsedR = JSON.parse(rawR) as SavedKol[];
+        if (Array.isArray(parsedR)) loadedRooms = parsedR;
+      }
+    } catch {}
+    const savedRoomSel =
+      typeof localStorage !== "undefined" ? localStorage.getItem(SELECTED_ROOM_KEY) : null;
+    if (loadedRooms.length > 0) {
+      setRooms(loadedRooms);
+      setSelectedRoomId(
+        savedRoomSel && loadedRooms.some((r) => r.id === savedRoomSel)
+          ? savedRoomSel
+          : loadedRooms[0].id,
+      );
+    }
+    if (!loadedRooms.some((r) => r.id === "room-default-vn")) {
+      void urlToDataUrl("/fashion-kols/room-default.jpg").then((dataUrl) => {
+        if (!dataUrl) return;
+        const defRoom: SavedKol = {
+          id: "room-default-vn",
+          name: "Phòng thật mặc định",
+          dataUrl,
+        };
+        setRooms((prev) => {
+          if (prev.some((r) => r.id === defRoom.id)) return prev;
+          const next = [defRoom, ...prev];
+          try {
+            localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(next));
+            localStorage.setItem(SELECTED_ROOM_KEY, defRoom.id);
+          } catch {}
+          return next;
+        });
+        setSelectedRoomId((prev) => prev || defRoom.id);
       });
     }
 
@@ -402,6 +453,43 @@ export default function FashionStudioPage() {
     }
   };
 
+  const handleUploadRoom = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file, 1024);
+      const id = `room-${Date.now()}`;
+      const label = `Phòng thật ${rooms.length + 1}`;
+      const next = [...rooms, { id, name: label, dataUrl }];
+      setRooms(next);
+      setSelectedRoomId(id);
+      try {
+        localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(SELECTED_ROOM_KEY, id);
+      } catch {}
+      showToast({ text: `Đã lưu ảnh nền "${label}"!`, type: "success" });
+    } catch {
+      showToast({ text: "Không đọc được ảnh nền phòng.", type: "error" });
+    }
+  };
+
+  const handleUploadTryOnFrame = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file, 1080);
+      setTryOnStartFrame(dataUrl);
+      showToast({
+        text: "Đã gắn ảnh Lina mặc sẵn đồ — Flow sẽ chạy chế độ Frames to Video (khóa mặt 98%)!",
+        type: "success",
+      });
+    } catch {
+      showToast({ text: "Không đọc được ảnh Start Frame.", type: "error" });
+    }
+  };
+
   const handleUploadOutfit = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []).slice(0, 2);
     e.target.value = "";
@@ -544,13 +632,20 @@ export default function FashionStudioPage() {
         script = planned.voiceScript;
       }
 
-      // Clip 1 (Full-Body Dynamic OOTD): [Lina body-front (full face + 165cm body), Outfit 1]
-      const clip1Images = [
-        selectedKol.fullBodyDataUrl || selectedKol.dataUrl,
-        ...outfitImages,
-      ].slice(0, 2);
-      // Clip 2 (Lively Medium Detail Showcase): [Lina face-front-neutral, Outfit 1]
-      const clip2Images = [selectedKol.dataUrl, ...outfitImages].slice(0, 2);
+      // If user supplied a pre-composed Try-On Start Frame (Lina already wearing the outfit in real room),
+      // send JUST THAT 1 IMAGE so Google Flow runs in Frames-to-Video mode (98% locked face & room!).
+      // Otherwise send [Lina, Outfit, (optional Real Room Background)] to Ingredients mode.
+      const roomImg = useRealRoomBg && selectedRoom ? [selectedRoom.dataUrl] : [];
+      const clip1Images = tryOnStartFrame
+        ? [tryOnStartFrame]
+        : [selectedKol.fullBodyDataUrl || selectedKol.dataUrl, outfitImages[0], ...roomImg]
+            .filter(Boolean)
+            .slice(0, 3);
+      const clip2Images = tryOnStartFrame
+        ? [tryOnStartFrame]
+        : [selectedKol.dataUrl, outfitImages[0], ...roomImg]
+            .filter(Boolean)
+            .slice(0, 3);
 
       const jobIds: string[] = [];
       const j1 = await submitAndPollClip(
@@ -636,7 +731,47 @@ export default function FashionStudioPage() {
 
       setStepText("Hoàn tất! Video Thời trang Full HD đã lưu vào Kho nội dung.");
       showToast({ text: "Đã tạo & lưu xong video Thời trang AI Full HD!", type: "success" });
-      void checkBridge();
+      // Load saved Real Room Backgrounds and auto-seed user's real bedroom photo
+    let loadedRooms: SavedKol[] = [];
+    try {
+      const rawR = localStorage.getItem(ROOM_STORAGE_KEY);
+      if (rawR) {
+        const parsedR = JSON.parse(rawR) as SavedKol[];
+        if (Array.isArray(parsedR)) loadedRooms = parsedR;
+      }
+    } catch {}
+    const savedRoomSel =
+      typeof localStorage !== "undefined" ? localStorage.getItem(SELECTED_ROOM_KEY) : null;
+    if (loadedRooms.length > 0) {
+      setRooms(loadedRooms);
+      setSelectedRoomId(
+        savedRoomSel && loadedRooms.some((r) => r.id === savedRoomSel)
+          ? savedRoomSel
+          : loadedRooms[0].id,
+      );
+    }
+    if (!loadedRooms.some((r) => r.id === "room-default-vn")) {
+      void urlToDataUrl("/fashion-kols/room-default.jpg").then((dataUrl) => {
+        if (!dataUrl) return;
+        const defRoom: SavedKol = {
+          id: "room-default-vn",
+          name: "Phòng thật mặc định",
+          dataUrl,
+        };
+        setRooms((prev) => {
+          if (prev.some((r) => r.id === defRoom.id)) return prev;
+          const next = [defRoom, ...prev];
+          try {
+            localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(next));
+            localStorage.setItem(SELECTED_ROOM_KEY, defRoom.id);
+          } catch {}
+          return next;
+        });
+        setSelectedRoomId((prev) => prev || defRoom.id);
+      });
+    }
+
+    void checkBridge();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Tạo video thất bại";
       setErrorText(msg);
@@ -783,6 +918,91 @@ export default function FashionStudioPage() {
             <p className="mt-2 text-[11px] text-zinc-500">
               Mẹo: Chọn 1 ảnh rõ mặt, ánh sáng tự nhiên (mặc áo trơn đơn giản càng dễ ghép mọi loại trang phục). Ảnh được lưu sẵn trong máy để dùng lại xuyên suốt cả kênh.
             </p>
+
+            {/* Real Room Background (Fixed) + Optional Pre-composed Try-On Start Frame */}
+            <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/10 pt-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-200">
+                    <input
+                      type="checkbox"
+                      checked={useRealRoomBg}
+                      onChange={(e) => setUseRealRoomBg(e.target.checked)}
+                      className="accent-pink-500"
+                    />
+                    Nền phòng thật cố định
+                  </label>
+                  <label className="cursor-pointer text-[11px] font-medium text-pink-400 hover:text-pink-300">
+                    + Thêm phòng
+                    <input type="file" accept="image/*" onChange={handleUploadRoom} className="hidden" />
+                  </label>
+                </div>
+                {rooms.length > 0 && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {rooms.map((rm) => {
+                      const active = selectedRoom?.id === rm.id && useRealRoomBg;
+                      return (
+                        <button
+                          key={rm.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRoomId(rm.id);
+                            setUseRealRoomBg(true);
+                            try {
+                              localStorage.setItem(SELECTED_ROOM_KEY, rm.id);
+                            } catch {}
+                          }}
+                          className={`relative h-16 w-14 shrink-0 overflow-hidden rounded-lg border-2 ${
+                            active ? "border-pink-500" : "border-white/15 opacity-70 hover:opacity-100"
+                          }`}
+                          title={rm.name}
+                        >
+                          <img src={rm.dataUrl} alt={rm.name} className="h-full w-full object-cover" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="mt-1 text-[10px] text-zinc-500">
+                  Dùng nền phòng chụp thật giúp video hết cảm giác AI bóng mượt.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-medium text-emerald-300">
+                    Ảnh ghép sẵn (Frames to Video · Khóa mặt 98%)
+                  </span>
+                  {tryOnStartFrame && (
+                    <button
+                      type="button"
+                      onClick={() => setTryOnStartFrame(null)}
+                      className="text-[11px] text-red-400 hover:text-red-300"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </div>
+                {tryOnStartFrame ? (
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src={tryOnStartFrame}
+                      alt="Try-on Start Frame"
+                      className="h-16 w-12 rounded-lg border border-emerald-500/40 object-cover"
+                    />
+                    <p className="text-[11px] text-emerald-200/90">
+                      Đang dùng làm Start Frame — Google Flow sẽ giữ chuẩn 98% gương mặt Lina &amp; căn phòng này!
+                    </p>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-emerald-500/30 bg-black/30 px-3 py-3 text-[11px] text-emerald-300 hover:border-emerald-400">
+                    <Upload className="h-3.5 w-3.5" />
+                    Tải ảnh Lina đã mặc sẵn đồ (tùy chọn)
+                    <input type="file" accept="image/*" onChange={handleUploadTryOnFrame} className="hidden" />
+                  </label>
+                )}
+              </div>
+            </div>
           </section>
 
           {/* Step 2: Fashion Product & Outfit Photos */}
