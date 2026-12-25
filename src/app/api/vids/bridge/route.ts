@@ -472,13 +472,13 @@ async function buildMotionPrompt(
   const imgPhrase = imgCount > 1 ? `${imgCount} images` : "the provided image";
 
   const isHangingOrDelicateDecor =
-    /treo|tua rua|đèn lồng|lồng đèn|decor|trang trí|chữ xuân|túi may mắn|tết|chuông|tranh|hoa giả|cành hoa|dây đèn/i.test(
+    /treo|tua rua|đèn lồng|lồng đèn|decor|trang trí|chữ xuân|túi may mắn|tết|chuông|tranh|hoa giả|cành hoa|dây đèn|khánh/i.test(
       `${name} ${product?.category || ""} ${desc}`,
     );
 
   const actionRule = isHangingOrDelicateDecor
-    ? `Show ONE simple, natural human action without revealing the person's face: one hand briefly and cleanly hangs the top cord/loop onto a wall hook or gently adjusts it from the top, then withdraws cleanly out of frame — keep fingers strictly away from the lower tassels and never spawn duplicate overlapping items.`
-    : `Show ONE simple, natural human action without revealing the person's face: one hand gently placing, opening, or demonstrating the product cleanly and naturally.`;
+    ? `The decoration is ALREADY fully mounted on the wall from the very first frame — do NOT hang it up, do NOT hold any extra cord/loop, and never spawn duplicate pieces. Optionally show one hand briefly entering from the side to gently straighten the side edge or lightly touch a solid ornament so it softly sways, then cleanly withdrawing out of frame.`
+    : `Show ONE simple, physically logical human interaction without revealing the person's face that fits the exact item in the photo (such as gently lifting a lid, pressing a button, or turning it slightly).`;
 
   const baseTemplatePrefix =
     noHands === true
@@ -528,8 +528,8 @@ async function buildMotionPrompt(
 1) "prompt": A clean, plain-English Google Vids prompt (NO ALL-CAPS headers, NO bullet lists).
    - It MUST START EXACTLY with this proven opening:
      "${baseTemplatePrefix}"
-   - Immediately followed by ONLY 1–3 concise, factual English sentences starting with "The product is ..." that describe ONLY the product's physical appearance, build/materials, parts, and key features (e.g., shape, color, capacity, touch-control panel, LED display, removable stainless-steel basket, lid design, presets).
-   - STRICTLY DO NOT script or tell the video what actions to perform, DO NOT describe hands opening/lifting/tapping, and DO NOT describe camera angles, room settings, or lighting. ONLY describe the product itself!
+   - Immediately followed by 1–3 concise, factual English sentences starting with "The product is ..." describing the product's exact physical appearance, colors, materials, and visible parts from the photo.
+   - CRITICAL PHYSICS RULE: Look at the photo carefully! If the product is ALREADY hung/mounted on a wall in the photo, NEVER ask a hand to hang it up or hold any cord/loop (which causes fake floating pieces). Keep it mounted and only allow a gentle side-edge straighten or soft touch on a solid part, OR smooth camera motion. Do NOT describe complex multi-step choreography or camera angles that hide the front face.
 2) "voiceScript": A natural Vietnamese KOC review voiceover script (${targetWords}) — casual, honest friend-to-friend tone (NO stiff ad clichés), strictly matching the exact product features shown in the photo(s) and product info, with a clear, complete closing sentence so it never sounds cut off at the end of the ${durationSec}-second video.
 
 Product info:
