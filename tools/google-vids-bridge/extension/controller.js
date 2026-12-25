@@ -332,7 +332,7 @@ async function loop() {
       const compatible = status?.protocolVersion === 4;
       if (compatible) status = await syncBlueprint(status);
       let native = await nativePage("status");
-      if (!native || (typeof native.build === "number" && native.build < 26)) {
+      if (!native || (typeof native.build === "number" && native.build < 27)) {
         await chrome.scripting.executeScript({
           target: { tabId: selectedTab },
           world: "MAIN",

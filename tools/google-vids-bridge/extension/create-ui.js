@@ -1,7 +1,7 @@
 /* Native Create automation. Google sends its own requests; auth never leaves this tab. */
 (function () {
   "use strict";
-  const BUILD = 26;
+  const BUILD = 27;
   if (window.__affVidsCreateUIV1?.status().busy) return;
   if (window.__affVidsCreateUIV1?.build === BUILD) return;
   window.__affVidsCreateUIV1?.dispose();
@@ -24,6 +24,7 @@
         el.textContent ||
         "",
     )
+      .normalize("NFC")
       .trim()
       .replace(/\s+/g, " ");
   const elementText = (el) => {
@@ -31,7 +32,7 @@
     const aria = el.getAttribute?.("aria-label") || "";
     const tooltip = el.getAttribute?.("data-tooltip") || "";
     const text = el.textContent || "";
-    return `${aria} ${tooltip} ${text}`.trim().replace(/\s+/g, " ");
+    return `${aria} ${tooltip} ${text}`.normalize("NFC").trim().replace(/\s+/g, " ");
   };
   const isPortrait = (el) => {
     if (!el) return false;
@@ -265,7 +266,10 @@
       if (createTab) press(createTab);
     }
     await until(() => config().mode === "create", "NATIVE_CREATE_NOT_SELECTED");
-    const expand = controls().find((el) => /^(?:Expand|Mở rộng)$/i.test(label(el)));
+    const expand = controls().find(
+      (el) =>
+        el.getAttribute("role") !== "tab" && /^Expand$/i.test(label(el)),
+    );
     if (expand) {
       press(expand);
       await pause(300);
@@ -612,9 +616,32 @@
     return null;
   }
   function findAddButton() {
-    const list = controls();
+    // Prefer controls inside the AI Video panel (near promptField/settings) so we
+    // never accidentally click the right-sidebar "Assets" icon (which is also
+    // labeled "Thành phần" in Vietnamese Google Vids).
+    const all = controls();
+    const anchor = settings() || promptField();
+    const panelControls = [];
+    if (anchor) {
+      let node = anchor.parentElement;
+      for (let depth = 0; depth < 6 && node; depth += 1) {
+        const inside = all.filter((el) => node.contains(el));
+        if (
+          inside.some((el) =>
+            /^(?:Add avatar or ingredients|Ingredients|Add|Add image|\+ Add|\+Add|Add ingredient|Add an ingredient|Thành phần|Thêm thành phần|Thêm hình ảnh)$/i.test(
+              label(el),
+            ),
+          )
+        ) {
+          panelControls.push(...inside);
+          break;
+        }
+        node = node.parentElement;
+      }
+    }
+    const list = panelControls.length ? panelControls : all;
     const exact = list.find((el) =>
-      /^(?:Add avatar or ingredients|Ingredients|Add|Add image|\+ Add|\+Add|Add ingredient|Add an ingredient|Upload|Thành phần|Thêm thành phần|Thêm hình ảnh|Tải lên)$/i.test(
+      /^(?:Add avatar or ingredients|Ingredients|Add|Add image|\+ Add|\+Add|Add ingredient|Add an ingredient|Upload|Thành phần|Thêm thành phần|Thêm hình ảnh)$/i.test(
         label(el),
       ),
     );
@@ -706,10 +733,10 @@
           await pause(350);
           const uploadItem = controls().find(
             (el) =>
-              /^(?:Upload from computer|Upload image|Upload|From computer|Tải lên từ máy tính)$/i.test(
+              /^(?:Upload from computer|Upload image|Upload|From computer|Tải lên từ máy tính|Tải lên|Tải ảnh lên)$/i.test(
                 label(el),
               ) ||
-              /\b(?:Upload from computer|From computer)\b/i.test(
+              /\b(?:Upload from computer|From computer|Tải lên từ máy tính)\b/i.test(
                 elementText(el),
               ),
           );
