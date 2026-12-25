@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 2;
+  const BUILD = 3;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -210,7 +210,7 @@
     ].filter(visible);
     return (
       candidates.find((el) =>
-        /generate|video|prompt|describe|mô tả|tạo|what do you want|create/i.test(
+        /describe your goal|generate|video|prompt|describe|mô tả|tạo|what do you want|create/i.test(
           `${el.getAttribute("placeholder") || ""} ${el.getAttribute("aria-label") || ""}`,
         ),
       ) ||
@@ -266,19 +266,20 @@
   }
 
   function findGenerateButton() {
-    const scope = promptContainer();
-    const scoped = controls().filter(
-      (el) => scope.contains(el) && el.getAttribute("role") !== "tab",
-    );
-    const list = scoped.length ? scoped : controls();
-    const exact = list.find((el) =>
-      /^(?:arrow_forward|Generate|Create|Submit|Send|Tạo|Gửi)$/i.test(
+    const all = controls().filter((el) => el.getAttribute("role") !== "tab");
+    const exactAll = all.find((el) =>
+      /^(?:Start generation|arrow_forward|Generate|Create|Submit|Send|Tạo|Gửi)$/i.test(
         label(el),
       ),
     );
-    if (exact) return exact;
+    if (exactAll) return exactAll;
+    const scope = promptContainer();
+    const scoped = all.filter((el) => scope.contains(el));
+    const list = scoped.length ? scoped : all;
     return list.find((el) =>
-      /\b(?:arrow_forward|generate|submit|create)\b/i.test(elementText(el)),
+      /\b(?:start generation|arrow_forward|generate|submit|create)\b/i.test(
+        elementText(el),
+      ),
     );
   }
 
@@ -298,16 +299,25 @@
   }
 
   function findAddIngredientButton() {
+    const all = controls();
+    const exact = all.find((el) =>
+      /^(?:Add ingredients to the prompt box|Add ingredients|Add avatar or ingredients|Ingredients|Add image|Add ingredient)$/i.test(
+        label(el),
+      ),
+    );
+    if (exact) return exact;
     const scope = promptContainer();
-    const scoped = controls().filter((el) => scope.contains(el));
-    const list = scoped.length ? scoped : controls();
+    const scoped = all.filter((el) => scope.contains(el));
+    const list = scoped.length ? scoped : all;
     return (
       list.find((el) =>
-        /^(?:add|\+|Add|Add image|Add ingredient|Upload|Ingredients|Thêm|Tải lên)$/i.test(
-          label(el),
-        ),
+        /^(?:add|\+|Add|Upload|Thêm|Tải lên)$/i.test(label(el)),
       ) ||
-      list.find((el) => /\b(?:add_photo|add|upload|ingredient)\b/i.test(elementText(el)))
+      list.find((el) =>
+        /\b(?:add ingredients|add_photo|add|upload|ingredient)\b/i.test(
+          elementText(el),
+        ),
+      )
     );
   }
 
@@ -319,6 +329,27 @@
   }
 
   async function ensureIngredientsMode() {
+    // If Flow Agent mode is ON ("Describe your goal"), toggle it OFF to use direct Video generation
+    const field = promptField();
+    const fieldHint = `${field?.getAttribute?.("aria-label") || ""} ${field?.getAttribute?.("placeholder") || ""}`;
+    if (/Describe your goal/i.test(fieldHint)) {
+      const agentToggle = controls().find((el) => /^Flow Agent$/i.test(label(el)));
+      if (agentToggle) {
+        press(agentToggle);
+        await pause(500);
+      }
+    }
+    // If there is a Video vs Image toggle, ensure Video is selected
+    const videoTab = controls().find(
+      (el) =>
+        /^Video$/i.test(label(el)) &&
+        el.getAttribute("aria-selected") !== "true" &&
+        el.getAttribute("aria-pressed") !== "true",
+    );
+    if (videoTab) {
+      press(videoTab);
+      await pause(350);
+    }
     const modeBtn = findModeButton();
     if (!modeBtn) return;
     if (/Ingredients to Video|Thành phần thành video/i.test(label(modeBtn))) {
