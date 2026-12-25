@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 11;
+  const BUILD = 12;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -49,9 +49,28 @@
     } catch {}
   }
 
-  // Passively watch fetch responses for newly generated Flow video URLs (storage.googleapis.com / googleusercontent.com)
+  // Passively watch BOTH fetch AND XMLHttpRequest responses for newly generated Flow video URLs
   const capturedVideoUrls = [];
   const nativeFetch = window.fetch.bind(window);
+  const xhrOpen = XMLHttpRequest.prototype.open;
+  const xhrSend = XMLHttpRequest.prototype.send;
+  const xhrUrls = new WeakMap();
+  function captureFromText(text) {
+    if (!text || text.length > 5_000_000) return;
+    if (!/storage\.googleapis\.com|usercontent\.google\.com|googleusercontent\.com|googlevideo\.com|fifeUrl|video/i.test(text))
+      return;
+    try {
+      const parsed = JSON.parse(text.replace(/^\)\]\}'[^\n]*\n/, ""));
+      const found = [];
+      scanJsonForVideoUrls(parsed, found);
+      for (const u of found) {
+        if (!capturedVideoUrls.includes(u)) {
+          capturedVideoUrls.push(u);
+          if (capturedVideoUrls.length > 40) capturedVideoUrls.shift();
+        }
+      }
+    } catch {}
+  }
   function scanJsonForVideoUrls(value, out) {
     if (!value) return;
     if (typeof value === "string") {
@@ -60,7 +79,7 @@
           value,
         ) &&
         (/\.(?:mp4|webm)(?:\?|$)/i.test(value) ||
-          /video|fifeUrl|media|download/i.test(value))
+          /video|fifeUrl|media|download|ai-sandbox-videofx/i.test(value))
       ) {
         out.push(value);
       }
@@ -76,7 +95,8 @@
         if (
           typeof v === "string" &&
           /^https:\/\//.test(v) &&
-          /video|fifeUrl|servingUrl|mediaUrl|downloadUrl/i.test(key)
+          /video|fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl/i.test(key) &&
+          !/\.(?:png|jpe?g|webp)(?:\?|$)/i.test(v)
         ) {
           out.push(v);
         } else {
@@ -89,34 +109,35 @@
     const response = await nativeFetch(input, init);
     try {
       const url = input instanceof Request ? input.url : String(input);
-      if (/labs\.google|aisandbox-pa\.googleapis\.com/i.test(url) && response.ok) {
+      if (/labs\.google|googleapis\.com|google\.com/i.test(url) && response.ok) {
         const ct = response.headers.get("content-type") || "";
         if (/json|text/i.test(ct)) {
-          void response
-            .clone()
-            .text()
-            .then((text) => {
-              if (!/https:\/\/storage\.googleapis\.com|fifeUrl|video/i.test(text))
-                return;
-              try {
-                const parsed = JSON.parse(
-                  text.replace(/^\)\]\}'[^\n]*\n/, ""),
-                );
-                const found = [];
-                scanJsonForVideoUrls(parsed, found);
-                for (const u of found) {
-                  if (!capturedVideoUrls.includes(u)) {
-                    capturedVideoUrls.push(u);
-                    if (capturedVideoUrls.length > 40) capturedVideoUrls.shift();
-                  }
-                }
-              } catch {}
-            })
-            .catch(() => {});
+          void response.clone().text().then(captureFromText).catch(() => {});
         }
       }
     } catch {}
     return response;
+  };
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    xhrUrls.set(this, String(url || ""));
+    return xhrOpen.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    const url = xhrUrls.get(this) || "";
+    if (/labs\.google|googleapis\.com|google\.com/i.test(url)) {
+      this.addEventListener(
+        "loadend",
+        () => {
+          try {
+            if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string") {
+              captureFromText(this.responseText);
+            }
+          } catch {}
+        },
+        { once: true },
+      );
+    }
+    return xhrSend.call(this, body);
   };
 
   const visible = (el) => {
@@ -855,6 +876,8 @@
     build: BUILD,
     dispose: () => {
       window.fetch = nativeFetch;
+      XMLHttpRequest.prototype.open = xhrOpen;
+      XMLHttpRequest.prototype.send = xhrSend;
       HTMLInputElement.prototype.click = origInputClick;
       if (origShowOpenFilePicker) {
         try {
