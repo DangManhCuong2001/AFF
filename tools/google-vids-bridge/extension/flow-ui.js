@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 3;
+  const BUILD = 4;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -252,9 +252,12 @@
   }
 
   function findSettingsButton() {
+    const all = controls();
+    const exact = all.find((el) => /^Settings trigger$/i.test(label(el)));
+    if (exact) return exact;
     const scope = promptContainer();
-    const scoped = controls().filter((el) => scope.contains(el));
-    const list = scoped.length ? scoped : controls();
+    const scoped = all.filter((el) => scope.contains(el));
+    const list = scoped.length ? scoped : all;
     return list.find((el) => {
       const t = elementText(el);
       return (
@@ -370,7 +373,17 @@
     const settingsBtn = findSettingsButton();
     if (!settingsBtn) return;
     press(settingsBtn);
-    await pause(350);
+    await pause(400);
+
+    // 0. Ensure Video mode (not Image)
+    const videoOpt = controls().find((el) =>
+      /^(?:videocam)?Video$/i.test(label(el)) ||
+      /\bVideo\b/i.test(label(el)) && !/Videos|Image|Audio|Voice/i.test(label(el)),
+    );
+    if (videoOpt && videoOpt.getAttribute("aria-selected") !== "true" && videoOpt.getAttribute("aria-pressed") !== "true") {
+      press(videoOpt);
+      await pause(250);
+    }
 
     // 1. Portrait (9:16)
     const portraitOpt = controls().find((el) =>
@@ -476,7 +489,7 @@
             press(addBtn);
             await pause(400);
             const uploadOpt = controls().find((el) =>
-              /^(?:Upload|Upload image|Upload from computer|Tải lên|Tải ảnh lên)$/i.test(
+              /(?:Upload media|Upload from computer|Upload image|^Upload$|Tải lên|Tải ảnh lên)/i.test(
                 label(el),
               ),
             );
@@ -642,6 +655,14 @@
       try {
         if (action === "select-create") {
           await ensureIngredientsMode();
+          return inspect();
+        }
+        if (action === "open-settings") {
+          const sb = findSettingsButton();
+          if (sb) {
+            press(sb);
+            await pause(400);
+          }
           return inspect();
         }
         if (action === "generate-create") {
