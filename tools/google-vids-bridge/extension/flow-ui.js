@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 16;
+  const BUILD = 17;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -732,7 +732,7 @@
       // (as role="option" containing file.name) and click its "Add to prompt" button!
       const baseName = file.name.replace(/\.[^.]+$/, "");
       let attached = false;
-      let clickedAddToPrompt = false;
+      let selectAttempts = 0;
       const waitEnd = Date.now() + 90000;
       while (Date.now() < waitEnd) {
         const allCtrl = controls();
@@ -742,7 +742,7 @@
           ),
         );
         if (cropSave) {
-          press(cropSave);
+          cropSave.click();
           await pause(600);
           continue;
         }
@@ -750,23 +750,33 @@
           attached = true;
           break;
         }
-        if (!clickedAddToPrompt) {
+        if (selectAttempts < 4) {
           const opt = allCtrl.find(
             (el) =>
               el.getAttribute("role") === "option" &&
               label(el).includes(baseName),
           );
           if (opt) {
-            press(opt);
-            await pause(300);
+            selectAttempts += 1;
+            // Use a single clean .click() on React/Radix role="option" so we never double-toggle!
+            const target = selectAttempts === 1 ? opt : opt.querySelector("img,button") || opt;
+            target.scrollIntoView?.({ block: "nearest" });
+            target.click();
+            await pause(500);
+            if (countAttachedImages() > beforeImgs || countIngredientChips() > beforeChips) {
+              attached = true;
+              break;
+            }
             const addBtn = controls().find((el) => /^Add to prompt$/i.test(label(el)));
             if (addBtn && !addBtn.disabled && addBtn.getAttribute("aria-disabled") !== "true") {
-              press(addBtn);
-              await pause(600);
+              addBtn.click();
+              await pause(700);
             }
-            clickedAddToPrompt = true;
-            attached = true;
-            break;
+            if (countAttachedImages() > beforeImgs || countIngredientChips() > beforeChips) {
+              attached = true;
+              break;
+            }
+            continue;
           } else if (waitEnd - Date.now() < 84000) {
             const uploadsTab = allCtrl.find(
               (el) =>
@@ -775,7 +785,7 @@
                 el.getAttribute("aria-selected") !== "true",
             );
             if (uploadsTab) {
-              press(uploadsTab);
+              uploadsTab.click();
               await pause(500);
             }
           }
