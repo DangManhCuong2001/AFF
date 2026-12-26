@@ -850,7 +850,7 @@ async function handleBridgePost(req: NextRequest) {
         String(body.productName || "").trim() || "Bộ đồ thời trang";
       const stylePreset = String(body.stylePreset || "haul-room").trim();
       const durationSec = Number(body.durationSec) === 8 ? 8 : 16;
-      const framing = fashionBottomMargin(fashionCropPercent(Number(body.cropBottom ?? 12)));
+      const framing = fashionBottomMargin(fashionCropPercent(Number(body.cropBottom ?? 6)));
       const isFramesMode = body.framesMode === true;
       const outfitImages: string[] = Array.isArray(body.outfitImages)
         ? body.outfitImages
@@ -924,8 +924,8 @@ async function handleBridgePost(req: NextRequest) {
       }
 
       const garmentCue = garment ? ` Visible garment: ${garment}.` : "";
-      const prompt = `${shared}${garmentCue} One continuous 8-second full-body shot on a fixed camera. From the first frame the entire outfit is visible, including the head and feet. Use the available space above the bottom margin for the model. Show the front while she shifts her weight, then turn once about 45 degrees and hold the side angle with natural fabric movement. No walk toward the camera, repeated turn, wave, cut or reframing.`;
-      const secondPrompt = `${shared}${garmentCue} One continuous 8-second garment insert. From the first frame through the last, crop tightly around ${detail || "the collar and front of the garment"} so the shoulders, neckline and upper bodice fill the frame. This is a product detail, not a second model pose. Keep the camera and torso stationary; show a single subtle settling of the fabric with a small breath. Preserve pattern and trim. No steps, turn, face close-up, waving, zoom, or wide reveal.`;
+      const prompt = `${shared}${garmentCue} Dynamic 8-second Douyin-style OOTD lookbook shot on a steady handheld smartphone camera with continuous natural motion (never static). 0-2.5s: she takes one relaxed step forward with a warm natural smile, showing the full silhouette from head to toe. 2.5-5.5s: she smoothly turns 3/4 to the side and shifts her posture to showcase the side drape, waist fit, and natural fabric flow. 5.5-8s: she turns back toward the camera and lightly smooths the hem/waist of the outfit with both hands. Keep continuous natural body and fabric motion throughout, no abrupt jump cuts.`;
+      const secondPrompt = `${shared}${garmentCue} Dynamic 8-second close-up product showcase inspired by Douyin hands-on review videos, tightly framed on ${detail || "the neckline, shoulders, and upper bodice"} so the garment details fill the frame. 0-2.5s: she raises one hand naturally to lightly touch and adjust ${detail || "the collar and shoulder edge"} so viewers clearly see the fit and trim. 2.5-5.5s: she gently pinches and strokes the front fabric while turning her shoulders 25 degrees so natural room light reveals the real texture, softness, and drape. 5.5-8s: she relaxes her hand and tilts her head with a natural smile. Keep lively natural hand-on-fabric motion throughout (never frozen or static), do not zoom out to full body.`;
 
       return NextResponse.json({
         prompt,
@@ -950,7 +950,7 @@ async function handleBridgePost(req: NextRequest) {
       const fashionMusicOnly = body.audioMode === "fashion-music-only";
       const fashionSilent = body.audioMode === "fashion-silent";
       const stripSourceAudio = fashionMusicOnly || fashionSilent;
-      const rawCrop = Number(body.cropBottom ?? 12);
+      const rawCrop = Number(body.cropBottom ?? 6);
       const cropBottom = stripSourceAudio
         ? fashionCropPercent(rawCrop)
         : ALLOWED_CROPS.has(rawCrop) ? rawCrop : 12;

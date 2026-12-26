@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -19,6 +19,11 @@ import {
   Wand2,
 } from "lucide-react";
 import { showToast } from "@/components/ToastHost";
+import {
+  DEFAULT_FASHION_CROP,
+  FASHION_CROP_OPTIONS,
+  fashionBottomMargin,
+} from "@/lib/video/fashion-framing";
 
 type SavedKol = {
   id: string;
@@ -35,37 +40,45 @@ type ProductOption = {
   images?: string[];
 };
 
-type StylePresetId = "haul-room" | "cafe-sunlight" | "street-ootd" | "mirror-minimal";
+type StylePresetId =
+  | "haul-room"
+  | "cafe-sunlight"
+  | "street-ootd"
+  | "mirror-minimal";
 
-const STYLE_PRESETS: Array<{ id: StylePresetId; label: string; desc: string }> = [
-  {
-    id: "haul-room",
-    label: "Try-On Haul phòng sáng",
-    desc: "Chuẩn nhịp video mẫu Douyin: cận cổ/vải + toàn thân OOTD",
-  },
-  {
-    id: "cafe-sunlight",
-    label: "Quán cà phê nắng Hàn",
-    desc: "Ánh sáng cửa sổ ấm áp, sang trọng, hợp váy & sơ mi",
-  },
-  {
-    id: "street-ootd",
-    label: "Phố đi bộ OOTD",
-    desc: "Năng động, bước nhẹ khoe dáng & độ rủ vải ngoài trời",
-  },
-  {
-    id: "mirror-minimal",
-    label: "Góc gương tối giản",
-    desc: "Phong cách phối đồ trước gương sáng sạch kiểu Hàn",
-  },
-];
+const STYLE_PRESETS: Array<{ id: StylePresetId; label: string; desc: string }> =
+  [
+    {
+      id: "haul-room",
+      label: "Try-On Haul phòng sáng",
+      desc: "Chuẩn nhịp video mẫu Douyin: cận cổ/vải + toàn thân OOTD",
+    },
+    {
+      id: "cafe-sunlight",
+      label: "Quán cà phê nắng Hàn",
+      desc: "Ánh sáng cửa sổ ấm áp, sang trọng, hợp váy & sơ mi",
+    },
+    {
+      id: "street-ootd",
+      label: "Phố đi bộ OOTD",
+      desc: "Năng động, bước nhẹ khoe dáng & độ rủ vải ngoài trời",
+    },
+    {
+      id: "mirror-minimal",
+      label: "Góc gương tối giản",
+      desc: "Phong cách phối đồ trước gương sáng sạch kiểu Hàn",
+    },
+  ];
 
 const KOL_STORAGE_KEY = "vipee_fashion_kols_v1";
 const SELECTED_KOL_KEY = "vipee_fashion_selected_kol_v1";
 const ROOM_STORAGE_KEY = "vipee_fashion_rooms_v1";
 const SELECTED_ROOM_KEY = "vipee_fashion_selected_room_v1";
 
-async function fileToCompressedDataUrl(file: File, maxDim = 1024): Promise<string> {
+async function fileToCompressedDataUrl(
+  file: File,
+  maxDim = 1024,
+): Promise<string> {
   const bitmap = await createImageBitmap(file);
   try {
     const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
@@ -90,11 +103,11 @@ async function cropUpperBodyCloseUp(dataUrl: string): Promise<string> {
       try {
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
-        // Crop 62% width centered horizontally, starting ~12% from top (upper body + face + outfit details in 9:16)
-        const cropW = Math.round(w * 0.64);
+        // Center the detail shot on the garment rather than the face.
+        const cropW = Math.round(w * 0.56);
         const cropH = Math.min(h, Math.round((cropW * 16) / 9));
         const sx = Math.max(0, Math.round((w - cropW) / 2));
-        const sy = Math.max(0, Math.min(h - cropH, Math.round(h * 0.14)));
+        const sy = Math.max(0, Math.min(h - cropH, Math.round(h * 0.28)));
         const canvas = document.createElement("canvas");
         canvas.width = 720;
         canvas.height = 1280;
@@ -111,16 +124,33 @@ async function cropUpperBodyCloseUp(dataUrl: string): Promise<string> {
   });
 }
 
-async function urlToDataUrl(url: string): Promise<string | null> {
+async function urlToDataUrl(url: string, signal?: AbortSignal): Promise<string | null> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal });
     if (!res.ok) return null;
     const blob = await res.blob();
-    const file = new File([blob], "product.jpg", { type: blob.type || "image/jpeg" });
+    const file = new File([blob], "product.jpg", {
+      type: blob.type || "image/jpeg",
+    });
     return await fileToCompressedDataUrl(file, 1024);
   } catch {
     return null;
   }
+}
+
+async function loadCatalogImage(url: string, signal?: AbortSignal): Promise<string | null> {
+  const direct = await urlToDataUrl(url, signal);
+  if (direct || signal?.aborted) return direct;
+  try {
+    const imageUrl = new URL(url);
+    if (
+      imageUrl.protocol === "https:" &&
+      /(^|\.)(tiktokcdn[\w-]*\.com|tiktokv\.com|susercontent\.com)$/i.test(imageUrl.hostname)
+    ) {
+      return urlToDataUrl(`/api/assets/proxy-image?url=${encodeURIComponent(url)}`, signal);
+    }
+  } catch {}
+  return null;
 }
 
 export default function FashionStudioPage() {
@@ -149,19 +179,19 @@ export default function FashionStudioPage() {
   const [tiktokShopUrl, setTiktokShopUrl] = useState("");
   const [importingUrl, setImportingUrl] = useState(false);
   const [productName, setProductName] = useState("");
-  const [productDescription, setProductDescription] = useState("");
   const [outfitImages, setOutfitImages] = useState<string[]>([]);
   const [selectedOutfitIndex, setSelectedOutfitIndex] = useState<number>(0);
   const [loadingProductImg, setLoadingProductImg] = useState(false);
+  const productImageRequest = useRef<AbortController | null>(null);
 
   // Video settings
   const [stylePreset, setStylePreset] = useState<StylePresetId>("haul-room");
   const [durationSec, setDurationSec] = useState<8 | 16>(16);
-  const [cropBottom, setCropBottom] = useState<number>(12);
+  const [cropBottom, setCropBottom] = useState<number>(DEFAULT_FASHION_CROP);
+  const generatedFrameCrop = useRef<number | null>(null);
   const [bgmTracks, setBgmTracks] = useState<string[]>([]);
-  const [bgmChoice, setBgmChoice] = useState<string>("auto");
-  const [enableVoice, setEnableVoice] = useState(false);
-  const [enableSubtitles, setEnableSubtitles] = useState(false);
+  const [bgmChoice, setBgmChoice] = useState("");
+  const [enableSubtitles, setEnableSubtitles] = useState(true);
 
   // Plan prompts & script
   const [clip1Prompt, setClip1Prompt] = useState("");
@@ -176,8 +206,10 @@ export default function FashionStudioPage() {
   const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
   const [savedContentId, setSavedContentId] = useState<string | null>(null);
 
-  const selectedKol = kols.find((k) => k.id === selectedKolId) || kols[0] || null;
-  const selectedRoom = rooms.find((r) => r.id === selectedRoomId) || rooms[0] || null;
+  const selectedKol =
+    kols.find((k) => k.id === selectedKolId) || kols[0] || null;
+  const selectedRoom =
+    rooms.find((r) => r.id === selectedRoomId) || rooms[0] || null;
 
   const checkBridge = useCallback(async () => {
     setCheckingBridge(true);
@@ -188,12 +220,16 @@ export default function FashionStudioPage() {
         body: JSON.stringify({ action: "status" }),
       });
       const data = await res.json().catch(() => ({}));
-      const ready = Boolean(data.connected && data.worker?.connected && data.worker?.ready);
+      const ready = Boolean(
+        data.connected && data.worker?.connected && data.worker?.ready,
+      );
       setBridgeReady(ready);
       setBridgeVersion(data.worker?.version || null);
       setRemainingJobs(Number(data.remainingJobs ?? 0));
+      return ready;
     } catch {
       setBridgeReady(false);
+      return false;
     } finally {
       setCheckingBridge(false);
     }
@@ -220,12 +256,16 @@ export default function FashionStudioPage() {
     } catch {}
 
     const savedSel =
-      typeof localStorage !== "undefined" ? localStorage.getItem(SELECTED_KOL_KEY) : null;
+      typeof localStorage !== "undefined"
+        ? localStorage.getItem(SELECTED_KOL_KEY)
+        : null;
 
     if (loaded.length > 0) {
       setKols(loaded);
       setSelectedKolId(
-        savedSel && loaded.some((k) => k.id === savedSel) ? savedSel : loaded[0].id,
+        savedSel && loaded.some((k) => k.id === savedSel)
+          ? savedSel
+          : loaded[0].id,
       );
     }
 
@@ -284,7 +324,9 @@ export default function FashionStudioPage() {
       }
     } catch {}
     const savedRoomSel =
-      typeof localStorage !== "undefined" ? localStorage.getItem(SELECTED_ROOM_KEY) : null;
+      typeof localStorage !== "undefined"
+        ? localStorage.getItem(SELECTED_ROOM_KEY)
+        : null;
     if (loadedRooms.length > 0) {
       setRooms(loadedRooms);
       setSelectedRoomId(
@@ -318,12 +360,11 @@ export default function FashionStudioPage() {
     void loadProducts();
 
     // Load BGM tracks
-    fetch("/api/video/bgm")
+    fetch("/api/video/bgm?library=fashion")
       .then((r) => r.json())
       .then((d) => {
         const list = Array.isArray(d.tracks) ? d.tracks : [];
         setBgmTracks(list);
-        if (list.length === 0) setBgmChoice("none");
       })
       .catch(() => {});
   }, [checkBridge, loadProducts]);
@@ -331,7 +372,10 @@ export default function FashionStudioPage() {
   const handleImportTikTokLink = async () => {
     const raw = tiktokShopUrl.trim();
     if (!raw) {
-      showToast({ text: "Hãy dán link sản phẩm TikTok Shop trước nhé!", type: "error" });
+      showToast({
+        text: "Hãy dán link sản phẩm TikTok Shop trước nhé!",
+        type: "error",
+      });
       return;
     }
     setImportingUrl(true);
@@ -342,17 +386,22 @@ export default function FashionStudioPage() {
         body: JSON.stringify({ url: raw }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Không đọc được link TikTok Shop.");
+      if (!res.ok)
+        throw new Error(data.error || "Không đọc được link TikTok Shop.");
 
       const prod = data.product || {};
       if (prod.name) setProductName(String(prod.name));
-      if (prod.description) setProductDescription(String(prod.description));
 
       const rawImgUrls: string[] = [];
-      if (typeof prod.imageUrl === "string" && prod.imageUrl) rawImgUrls.push(prod.imageUrl);
+      if (typeof prod.imageUrl === "string" && prod.imageUrl)
+        rawImgUrls.push(prod.imageUrl);
       if (Array.isArray(prod.assets)) {
         for (const a of prod.assets) {
-          if (a?.url && typeof a.url === "string" && !rawImgUrls.includes(a.url)) {
+          if (
+            a?.url &&
+            typeof a.url === "string" &&
+            !rawImgUrls.includes(a.url)
+          ) {
             rawImgUrls.push(a.url);
           }
         }
@@ -362,7 +411,7 @@ export default function FashionStudioPage() {
         setLoadingProductImg(true);
         try {
           const results = await Promise.all(
-            rawImgUrls.slice(0, 12).map((u) => urlToDataUrl(u)),
+            rawImgUrls.slice(0, 12).map((u) => loadCatalogImage(u)),
           );
           const converted = results.filter((d): d is string => Boolean(d));
           if (converted.length > 0) {
@@ -385,8 +434,10 @@ export default function FashionStudioPage() {
               name: prod.name,
               description: prod.description || prod.name,
               price: prod.price || 0,
-              affiliateLink: prod.affiliateLink || raw,
-              imageUrl: rawImgUrls[0] || "",
+              affiliateUrl: prod.affiliateLink || raw,
+              productUrl: raw,
+              source: "tiktokshop",
+              images: rawImgUrls,
               category: "Thời trang",
             }),
           });
@@ -415,7 +466,10 @@ export default function FashionStudioPage() {
       }
     } catch (err) {
       showToast({
-        text: err instanceof Error ? err.message : "Lỗi lấy sản phẩm từ link TikTok Shop",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Lỗi lấy sản phẩm từ link TikTok Shop",
         type: "error",
       });
     } finally {
@@ -430,7 +484,10 @@ export default function FashionStudioPage() {
       localStorage.setItem(KOL_STORAGE_KEY, JSON.stringify(next));
       localStorage.setItem(SELECTED_KOL_KEY, nextSelectedId);
     } catch {
-      showToast({ text: "Bộ nhớ trình duyệt gần đầy, hãy xóa bớt ảnh KOL cũ.", type: "error" });
+      showToast({
+        text: "Bộ nhớ trình duyệt gần đầy, hãy xóa bớt ảnh KOL cũ.",
+        type: "error",
+      });
     }
   };
 
@@ -445,7 +502,10 @@ export default function FashionStudioPage() {
       const next = [...kols, { id, name: label, dataUrl }];
       persistKols(next, id);
       setNewKolName(`Mẫu KOL ${next.length + 1}`);
-      showToast({ text: `Đã lưu cố định "${label}" cho các video thời trang!`, type: "success" });
+      showToast({
+        text: `Đã lưu cố định "${label}" cho các video thời trang!`,
+        type: "success",
+      });
     } catch {
       showToast({ text: "Không đọc được ảnh mẫu KOL.", type: "error" });
     }
@@ -459,13 +519,21 @@ export default function FashionStudioPage() {
   };
 
   const handleSelectProduct = async (pid: string) => {
+    productImageRequest.current?.abort();
+    const request = new AbortController();
+    productImageRequest.current = request;
     setSelectedProductId(pid);
-    if (!pid) return;
     const prod = products.find((p) => p.id === pid);
-    if (!prod) return;
-    setProductName(prod.name || "");
-    setProductDescription(prod.description || "");
+    setProductName(prod?.name || "");
+    setOutfitImages([]);
+    setSelectedOutfitIndex(0);
     setTryOnStartFrame(null);
+    setClip1Prompt("");
+    setClip2Prompt("");
+    setVoiceScript("");
+    setErrorText("");
+    setLoadingProductImg(false);
+    if (!prod) return;
     const urls = [
       ...(prod.imageUrl ? [prod.imageUrl] : []),
       ...(Array.isArray(prod.images) ? prod.images : []),
@@ -476,14 +544,12 @@ export default function FashionStudioPage() {
     if (urls.length > 0) {
       setLoadingProductImg(true);
       try {
-        const results = await Promise.all(urls.map((u) => urlToDataUrl(u)));
+        const results = await Promise.all(urls.map((u) => loadCatalogImage(u, request.signal)));
+        if (request.signal.aborted) return;
         const converted = results.filter((d): d is string => Boolean(d));
-        if (converted.length > 0) {
-          setOutfitImages(converted);
-          setSelectedOutfitIndex(0);
-        }
+        setOutfitImages(converted);
       } finally {
-        setLoadingProductImg(false);
+        if (!request.signal.aborted) setLoadingProductImg(false);
       }
     }
   };
@@ -509,12 +575,15 @@ export default function FashionStudioPage() {
     }
   };
 
-  const handleUploadTryOnFrame = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadTryOnFrame = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     try {
       const dataUrl = await fileToCompressedDataUrl(file, 1080);
+      generatedFrameCrop.current = null;
       setTryOnStartFrame(dataUrl);
       showToast({
         text: "Đã gắn ảnh Lina mặc sẵn đồ — Flow sẽ chạy chế độ Frames to Video (khóa mặt 98%)!",
@@ -550,11 +619,17 @@ export default function FashionStudioPage() {
     voiceScript: string;
   } | null> => {
     if (!tryOnStartFrame && !selectedKol) {
-      showToast({ text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước nhé!", type: "error" });
+      showToast({
+        text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước nhé!",
+        type: "error",
+      });
       return null;
     }
     if (!tryOnStartFrame && !outfitImages.length) {
-      showToast({ text: "Hãy chọn sản phẩm hoặc tải ít nhất 1 ảnh trang phục.", type: "error" });
+      showToast({
+        text: "Hãy chọn sản phẩm hoặc tải ít nhất 1 ảnh trang phục.",
+        type: "error",
+      });
       return null;
     }
     setPlanning(true);
@@ -566,12 +641,11 @@ export default function FashionStudioPage() {
         body: JSON.stringify({
           action: "fashion-plan",
           productName: productName.trim() || "Bộ trang phục thời trang",
-          productDescription: productDescription.trim(),
           stylePreset,
           durationSec,
           framesMode: Boolean(tryOnStartFrame),
-          kolImage: tryOnStartFrame || selectedKol?.dataUrl || "",
-          outfitImages,
+          cropBottom,
+          outfitImages: outfitImages[selectedOutfitIndex] ? [outfitImages[selectedOutfitIndex]] : [],
         }),
       });
       const data = await res.json();
@@ -579,7 +653,10 @@ export default function FashionStudioPage() {
       setClip1Prompt(data.prompt || "");
       setClip2Prompt(data.secondPrompt || "");
       setVoiceScript(data.voiceScript || "");
-      showToast({ text: "Đã soạn xong kịch bản + Prompt thời trang!", type: "success" });
+      showToast({
+        text: "Đã soạn xong kịch bản + Prompt thời trang!",
+        type: "success",
+      });
       return {
         prompt: data.prompt || "",
         secondPrompt: data.secondPrompt || "",
@@ -599,7 +676,7 @@ export default function FashionStudioPage() {
     prompt: string,
     images: string[],
     label: string,
-    flowMode?: "image",
+    flowMode: "image" | "frames",
   ): Promise<string> => {
     setStepText(`${label}: Đang gửi sang Google Flow / Vids...`);
     let genData: { job?: { id?: string }; error?: string } = {};
@@ -614,7 +691,7 @@ export default function FashionStudioPage() {
           images,
           image: images[0],
           durationSec: 8,
-          ...(flowMode ? { flowMode } : {}),
+          flowMode,
         }),
       });
       genData = await genRes.json().catch(() => ({}));
@@ -660,43 +737,60 @@ export default function FashionStudioPage() {
   };
 
   const handleCreateVideo = async () => {
+    if (running || planning || loadingProductImg || importingUrl) return;
+    if (bgmChoice && !bgmTracks.includes(bgmChoice)) {
+      showToast({ text: "Hãy chọn lại bản nhạc nền.", type: "error" });
+      return;
+    }
     if (!tryOnStartFrame && !selectedKol) {
-      showToast({ text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước!", type: "error" });
+      showToast({
+        text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước!",
+        type: "error",
+      });
       return;
     }
     if (!tryOnStartFrame && !outfitImages.length) {
-      showToast({ text: "Hãy chọn sản phẩm hoặc tải ảnh trang phục!", type: "error" });
+      showToast({
+        text: selectedProductId
+          ? "Không tải được ảnh của sản phẩm này. Hãy chọn sản phẩm có ảnh trong Kho sản phẩm."
+          : "Hãy chọn sản phẩm hoặc tải ảnh trang phục.",
+        type: "error",
+      });
       return;
     }
-    if (!bridgeReady) {
-      showToast({ text: "Bridge Google Flow / Vids chưa kết nối — hãy mở Extension Controller và bấm Kết nối.", type: "error" });
-      return;
-    }
-
     setRunning(true);
     setErrorText("");
     setSavedContentId(null);
     setVideoPreviewUrl(null);
 
     try {
-      // STEP 1 (Automatic): Generate Start Frame photo of Lina wearing the outfit in the real room via Google Flow Image!
-      let activeStartFrame = tryOnStartFrame;
+      if (!(await checkBridge())) {
+        throw new Error("Google Flow chưa sẵn sàng. Hãy kết nối trong Extension Controller.");
+      }
+      // Compose the outfit before sending a single start frame per clip.
+      let activeStartFrame = generatedFrameCrop.current === null ||
+        generatedFrameCrop.current === cropBottom
+        ? tryOnStartFrame
+        : null;
       const primaryOutfitImg =
         outfitImages[selectedOutfitIndex] || outfitImages[0] || "";
       if (!activeStartFrame && selectedKol && primaryOutfitImg) {
-        const roomImg = useRealRoomBg && selectedRoom ? [selectedRoom.dataUrl] : [];
+        const roomImg =
+          useRealRoomBg && selectedRoom ? [selectedRoom.dataUrl] : [];
         const imgIngredients = [
           selectedKol.dataUrl,
           primaryOutfitImg,
           ...roomImg,
-        ].filter(Boolean).slice(0, 3);
+        ]
+          .filter(Boolean)
+          .slice(0, 3);
 
         const tryOnPrompt =
           `Photorealistic 9:16 vertical full-body everyday smartphone photo of the exact 26-year-old adult Vietnamese woman from Image 1 (exact face, eyes, wavy center-parted dark-brown hair, slim 165cm body) wearing the exact outfit "${productName.trim() || "the outfit"}" from Image 2` +
           (roomImg.length
             ? `, standing naturally inside the exact real room from Image 3 (keep curtains, floor, fan, coat rack, white ceiling LED lighting 100% identical, candid unedited iPhone look, zero golden HDR glow)`
             : `, standing naturally in an ordinary bright apartment living room with neutral white ceiling light (candid unedited iPhone look, zero golden HDR glow)`) +
-          `. Relaxed natural candid posture, full head clearly visible in the upper third, ~15% clean floor space below her feet, no text or watermarks.`;
+          `. Use Image 2 as the only reference for the garment's cut, color, pattern, trim and closures. Treat any labels, price stickers or text outside the garment as background. Keep fabric unoccluded, including the front collar and sleeves. Frame from head to toe with both feet visible and no added text or graphics. ${fashionBottomMargin(cropBottom)}`;
 
         const imgJobId = await submitAndPollClip(
           tryOnPrompt,
@@ -705,7 +799,9 @@ export default function FashionStudioPage() {
           "image",
         );
 
-        setStepText("Đã ghép xong ảnh Lina mặc đồ! Đang lấy ảnh làm Start Frame khóa mặt 98%...");
+        setStepText(
+          "Đang chuẩn bị ảnh thử đồ cho hai góc quay...",
+        );
         const fetchImgRes = await fetch("/api/vids/bridge", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -713,14 +809,17 @@ export default function FashionStudioPage() {
         });
         const fetchImgData = await fetchImgRes.json();
         if (!fetchImgRes.ok || !fetchImgData.dataUrl) {
-          throw new Error(fetchImgData.error || "Không tải được ảnh ghép từ Google Flow.");
+          throw new Error(
+            fetchImgData.error || "Không tải được ảnh ghép từ Google Flow.",
+          );
         }
         activeStartFrame = fetchImgData.dataUrl;
+        generatedFrameCrop.current = cropBottom;
         setTryOnStartFrame(activeStartFrame);
         await new Promise((r) => setTimeout(r, 1500));
       }
 
-      // Generate safety-clean Frames-to-Video prompts automatically if user left them blank
+      // Plan both shots from the selected garment unless the user supplied prompts.
       let p1 = clip1Prompt.trim();
       let p2 = clip2Prompt.trim();
       let script = voiceScript.trim();
@@ -732,74 +831,92 @@ export default function FashionStudioPage() {
           body: JSON.stringify({
             action: "fashion-plan",
             productName: productName.trim() || "Bộ trang phục thời trang",
-            productDescription: productDescription.trim(),
             stylePreset,
             durationSec,
             framesMode: true,
-            kolImage: activeStartFrame || selectedKol?.dataUrl || "",
-            outfitImages,
+            cropBottom,
+            outfitImages: primaryOutfitImg ? [primaryOutfitImg] : [],
           }),
         });
         const planned = await planRes.json();
         if (planRes.ok) {
           if (!p1) {
             p1 = planned.prompt || "";
-            setClip1Prompt(p1);
           }
           if (!p2) {
             p2 = planned.secondPrompt || "";
-            setClip2Prompt(p2);
           }
           if (!script) {
             script = planned.voiceScript || "";
-            setVoiceScript(script);
           }
+        } else {
+          throw new Error(planned.error || "Không soạn được cảnh giới thiệu trang phục.");
         }
       }
 
-      // STEP 2 & 3 (Automatic): Animate that exact Start Frame in Google Flow Frames mode (98% locked face & room!)
-      const frameImages = activeStartFrame
-        ? [activeStartFrame]
-        : [selectedKol!.dataUrl, outfitImages[0]].filter(Boolean);
+      // Use the composed outfit as the single reference for both video shots.
+      if (!activeStartFrame) throw new Error("Chưa có ảnh thử đồ để tạo video.");
+      const frameImages = [activeStartFrame];
 
       const jobIds: string[] = [];
       const j1 = await submitAndPollClip(
         p1,
         frameImages,
-        durationSec === 16 ? "Bước 2/4 (Clip 1 — Toàn thân bước tới & xoay 3/4)" : "Bước 2/3 (Clip OOTD 8s)",
+        durationSec === 16
+          ? "Bước 2/4 (Clip 1 — Dáng trang phục toàn thân)"
+          : "Bước 2/3 (Clip OOTD 8s)",
+        "frames",
       );
       jobIds.push(j1);
 
+      let detailFrame: string | null = null;
       if (durationSec === 16) {
-        setStepText("Đã xong Clip 1! Đang cắt góc cận nửa người trên cho Clip 2 (khác hẳn góc Clip 1)...");
-        const closeUpFrame = activeStartFrame
-          ? await cropUpperBodyCloseUp(activeStartFrame)
-          : null;
-        const clip2Images = closeUpFrame ? [closeUpFrame] : frameImages;
+        setStepText(
+          "Đã xong Clip 1! Đang cắt góc cận nửa người trên cho Clip 2 (khác hẳn góc Clip 1)...",
+        );
+        detailFrame = await cropUpperBodyCloseUp(activeStartFrame);
+        if (detailFrame === activeStartFrame) {
+          throw new Error("Không chuẩn bị được ảnh cận trang phục từ ảnh thử đồ.");
+        }
         await new Promise((r) => setTimeout(r, 1500));
         const j2 = await submitAndPollClip(
           p2,
-          clip2Images,
-          "Bước 3/4 (Clip 2 — Góc cận nửa người trên khoe cổ áo & chất vải)",
+          [detailFrame],
+          "Bước 3/4 (Clip 2 — Cận chi tiết trang phục)",
+          "frames",
         );
         jobIds.push(j2);
       }
 
-      setStepText("Bước cuối: Đang xuất Full HD 1080×1920 + giọng CapCut + nhạc nền + phụ đề...");
-      const finRes = await fetch("/api/vids/bridge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "finalize-clip",
-          jobIds,
-          cropBottom,
-          voiceScript: script,
-          enableVoice,
-          voiceProvider: "capcut",
-          enableSubtitles,
-          bgm: bgmChoice,
-        }),
-      });
+      const finalize = () => {
+        setStepText("Đang kiểm tra hai cảnh và xuất video Full HD...");
+        return fetch("/api/vids/bridge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "finalize-clip",
+            jobIds,
+            cropBottom,
+            voiceScript: script || productName.trim(),
+            audioMode: bgmChoice ? "fashion-music-only" : "fashion-silent",
+            enableSubtitles,
+            bgm: bgmChoice,
+          }),
+        });
+      };
+      let finRes = await finalize();
+      if (finRes.status === 422 && detailFrame) {
+        const quality = await finRes.clone().json().catch(() => ({}));
+        if (quality.code === "FASHION_REPEAT_SCENE") {
+          jobIds[1] = await submitAndPollClip(
+            `${p2} The input is already the desired close-up. Keep the camera tightly framed on the upper garment while she actively uses her hands to touch, adjust, and showcase the collar and fabric softness. Do not widen the shot.`,
+            [detailFrame],
+            "Hai cảnh bị lặp. Đang tạo lại riêng cảnh cận một lần",
+            "frames",
+          );
+          finRes = await finalize();
+        }
+      }
       if (!finRes.ok) {
         const errD = await finRes.json().catch(() => ({}));
         throw new Error(errD.error || "Lỗi ghép video Full HD.");
@@ -829,9 +946,11 @@ export default function FashionStudioPage() {
         });
         if (upRes.ok) publicVideoUrl = signData.publicUrl;
       }
+      if (!publicVideoUrl) {
+        throw new Error("Video đã tạo xong và có thể tải MP4. Không tải được file lên Kho nội dung.");
+      }
 
-      const cleanProductTitle =
-        productName.trim() || "Lên đồ xinh mỗi ngày 🎀";
+      const cleanProductTitle = productName.trim() || "Lên đồ xinh mỗi ngày 🎀";
       const naturalCaption = script || cleanProductTitle;
       const saveRes = await fetch("/api/content", {
         method: "POST",
@@ -847,12 +966,18 @@ export default function FashionStudioPage() {
         }),
       });
       const saveData = await saveRes.json().catch(() => ({}));
-      if (saveData.content?.id) {
-        setSavedContentId(saveData.content.id);
+      if (!saveRes.ok || !saveData.content?.id) {
+        throw new Error("Video đã tạo xong và có thể tải MP4. Không lưu được bài vào Kho nội dung.");
       }
+      setSavedContentId(saveData.content.id);
 
-      setStepText("Hoàn tất! Video Thời trang Full HD đã lưu vào Kho nội dung.");
-      showToast({ text: "Đã tạo & lưu xong video Thời trang AI Full HD!", type: "success" });
+      setStepText(
+        "Hoàn tất! Video Thời trang Full HD đã lưu vào Kho nội dung.",
+      );
+      showToast({
+        text: "Đã tạo & lưu xong video Thời trang AI Full HD!",
+        type: "success",
+      });
       void checkBridge();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Tạo video thất bại";
@@ -877,7 +1002,8 @@ export default function FashionStudioPage() {
                 Thời trang AI · KOL Cố Định
               </h1>
               <p className="text-sm text-zinc-400">
-                Giữ cố định 1 gương mặt mẫu cho cả kênh · Tự lên đồ &amp; quay OOTD Full HD 1080p qua Google Flow / Vids
+                Giữ cố định 1 gương mặt mẫu cho cả kênh · Tự lên đồ &amp; quay
+                OOTD Full HD 1080p qua Google Flow / Vids
               </p>
             </div>
           </div>
@@ -906,7 +1032,9 @@ export default function FashionStudioPage() {
             disabled={checkingBridge}
             className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${checkingBridge ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${checkingBridge ? "animate-spin" : ""}`}
+            />
             Kiểm tra
           </button>
         </div>
@@ -954,7 +1082,9 @@ export default function FashionStudioPage() {
                         className="aspect-[3/4] w-full object-cover"
                       />
                       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2">
-                        <p className="truncate text-xs font-medium text-white">{kol.name}</p>
+                        <p className="truncate text-xs font-medium text-white">
+                          {kol.name}
+                        </p>
                       </div>
                       {active && (
                         <div className="absolute left-1.5 top-1.5 rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -998,7 +1128,9 @@ export default function FashionStudioPage() {
               </label>
             </div>
             <p className="mt-2 text-[11px] text-zinc-500">
-              Mẹo: Chọn 1 ảnh rõ mặt, ánh sáng tự nhiên (mặc áo trơn đơn giản càng dễ ghép mọi loại trang phục). Ảnh được lưu sẵn trong máy để dùng lại xuyên suốt cả kênh.
+              Mẹo: Chọn 1 ảnh rõ mặt, ánh sáng tự nhiên (mặc áo trơn đơn giản
+              càng dễ ghép mọi loại trang phục). Ảnh được lưu sẵn trong máy để
+              dùng lại xuyên suốt cả kênh.
             </p>
 
             {/* Real Room Background (Fixed) + Optional Pre-composed Try-On Start Frame */}
@@ -1016,13 +1148,19 @@ export default function FashionStudioPage() {
                   </label>
                   <label className="cursor-pointer text-[11px] font-medium text-pink-400 hover:text-pink-300">
                     + Thêm phòng
-                    <input type="file" accept="image/*" onChange={handleUploadRoom} className="hidden" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadRoom}
+                      className="hidden"
+                    />
                   </label>
                 </div>
                 {rooms.length > 0 && (
                   <div className="flex items-center gap-2 overflow-x-auto pb-1">
                     {rooms.map((rm) => {
-                      const active = selectedRoom?.id === rm.id && useRealRoomBg;
+                      const active =
+                        selectedRoom?.id === rm.id && useRealRoomBg;
                       return (
                         <button
                           key={rm.id}
@@ -1035,11 +1173,17 @@ export default function FashionStudioPage() {
                             } catch {}
                           }}
                           className={`relative h-16 w-14 shrink-0 overflow-hidden rounded-lg border-2 ${
-                            active ? "border-pink-500" : "border-white/15 opacity-70 hover:opacity-100"
+                            active
+                              ? "border-pink-500"
+                              : "border-white/15 opacity-70 hover:opacity-100"
                           }`}
                           title={rm.name}
                         >
-                          <img src={rm.dataUrl} alt={rm.name} className="h-full w-full object-cover" />
+                          <img
+                            src={rm.dataUrl}
+                            alt={rm.name}
+                            className="h-full w-full object-cover"
+                          />
                         </button>
                       );
                     })}
@@ -1073,18 +1217,27 @@ export default function FashionStudioPage() {
                       className="h-16 w-12 rounded-lg border border-emerald-500/40 object-cover"
                     />
                     <p className="text-[11px] text-emerald-200/90">
-                      Đã có ảnh Lina mặc đồ trong phòng thật — Google Flow sẽ khóa mặt 98% cho cả Clip 1 &amp; Clip 2!
+                      Đã có ảnh Lina mặc đồ trong phòng thật — Google Flow sẽ
+                      khóa mặt 98% cho cả Clip 1 &amp; Clip 2!
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-1.5">
                     <p className="text-[11px] text-emerald-200/80">
-                      Để trống = khi bấm <strong>Tạo Video</strong>, hệ thống tự động gọi Google Flow Image ghép <em>[Lina + Đồ + Phòng thật]</em> rồi tự chuyển thành video 16s!
+                      Để trống = khi bấm <strong>Tạo Video</strong>, hệ thống tự
+                      động gọi Google Flow Image ghép{" "}
+                      <em>[Lina + Đồ + Phòng thật]</em> rồi tự chuyển thành
+                      video 16s!
                     </p>
                     <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-zinc-400 hover:text-emerald-300">
                       <Upload className="h-3 w-3" />
                       Hoặc tải sẵn ảnh đã ghép (tùy chọn)
-                      <input type="file" accept="image/*" onChange={handleUploadTryOnFrame} className="hidden" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadTryOnFrame}
+                        className="hidden"
+                      />
                     </label>
                   </div>
                 )}
@@ -1142,7 +1295,7 @@ export default function FashionStudioPage() {
                 <div>
                   <div className="mb-1 flex items-center justify-between">
                     <label className="text-xs text-zinc-400">
-                      Hoặc chọn từ Kho sản phẩm
+                      Chọn từ Kho sản phẩm
                     </label>
                     <button
                       type="button"
@@ -1154,6 +1307,7 @@ export default function FashionStudioPage() {
                   </div>
                   <select
                     value={selectedProductId}
+                    disabled={running || planning || importingUrl}
                     onChange={(e) => void handleSelectProduct(e.target.value)}
                     className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
                   >
@@ -1182,11 +1336,13 @@ export default function FashionStudioPage() {
               <div>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span className="text-xs text-zinc-400">
-                    Ảnh trang phục ({outfitImages.length} ảnh — bấm chọn đúng màu/góc muốn mẫu mặc)
+                    Ảnh trang phục ({outfitImages.length} ảnh — bấm chọn đúng
+                    màu/góc muốn mẫu mặc)
                   </span>
                   {loadingProductImg && (
                     <span className="flex items-center gap-1 text-[11px] text-violet-300">
-                      <Loader2 className="h-3 w-3 animate-spin" /> Đang tải ảnh SP...
+                      <Loader2 className="h-3 w-3 animate-spin" /> Đang tải ảnh
+                      SP...
                     </span>
                   )}
                 </div>
@@ -1207,7 +1363,11 @@ export default function FashionStudioPage() {
                         }`}
                         title="Bấm để chọn ảnh này cho mẫu mặc"
                       >
-                        <img src={src} alt={`Outfit ${idx + 1}`} className="h-full w-full object-cover" />
+                        <img
+                          src={src}
+                          alt={`Outfit ${idx + 1}`}
+                          className="h-full w-full object-cover"
+                        />
                         {isPicked && (
                           <span className="absolute bottom-1 left-1 rounded bg-violet-600/95 px-1.5 py-0.5 text-[9px] font-semibold text-white shadow">
                             Đang chọn
@@ -1220,7 +1380,9 @@ export default function FashionStudioPage() {
                             setOutfitImages((prev) => {
                               const next = prev.filter((_, i) => i !== idx);
                               if (selectedOutfitIndex >= next.length) {
-                                setSelectedOutfitIndex(Math.max(0, next.length - 1));
+                                setSelectedOutfitIndex(
+                                  Math.max(0, next.length - 1),
+                                );
                               }
                               return next;
                             });
@@ -1277,7 +1439,9 @@ export default function FashionStudioPage() {
                       }`}
                     >
                       <p className="text-xs font-semibold">{preset.label}</p>
-                      <p className="mt-0.5 text-[11px] text-zinc-400">{preset.desc}</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">
+                        {preset.desc}
+                      </p>
                     </button>
                   );
                 })}
@@ -1286,10 +1450,14 @@ export default function FashionStudioPage() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">Độ dài video</label>
+                <label className="mb-1 block text-xs text-zinc-400">
+                  Độ dài video
+                </label>
                 <select
                   value={durationSec}
-                  onChange={(e) => setDurationSec(Number(e.target.value) === 8 ? 8 : 16)}
+                  onChange={(e) =>
+                    setDurationSec(Number(e.target.value) === 8 ? 8 : 16)
+                  }
                   className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
                 >
                   <option value={16}>16s (2×8s · Toàn thân + Cận)</option>
@@ -1297,46 +1465,46 @@ export default function FashionStudioPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">Cắt logo/watermark đáy</label>
+                <label className="mb-1 block text-xs text-zinc-400">
+                  Cắt khung hình ở mép dưới
+                </label>
                 <select
                   value={cropBottom}
                   onChange={(e) => setCropBottom(Number(e.target.value))}
+                  disabled={running || planning}
                   className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
                 >
-                  <option value={12}>Cắt 12% đáy (Khuyên dùng)</option>
-                  <option value={15}>Cắt 15% đáy (Sạch tuyệt đối)</option>
-                  <option value={8}>Cắt 8% đáy (Nhẹ)</option>
-                  <option value={0}>Không cắt</option>
+                  {FASHION_CROP_OPTIONS.map((crop) => (
+                    <option key={crop} value={crop}>
+                      {crop ? `Cắt ${crop}%` : "Không cắt"}
+                    </option>
+                  ))}
                 </select>
+                <p className="mt-1 text-[11px] text-zinc-400">
+                  Chọn mức cắt nhỏ nhất đủ dùng để giữ chi tiết.
+                </p>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">Nhạc nền</label>
+                <label className="mb-1 block text-xs text-zinc-400">
+                  Nhạc nền thương mại
+                </label>
                 <select
                   value={bgmChoice}
                   onChange={(e) => setBgmChoice(e.target.value)}
                   className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
                 >
-                  {bgmTracks.length > 0 && (
-                    <option value="auto">Tự động ngẫu nhiên ({bgmTracks.length} bài)</option>
-                  )}
+                  <option value="">Chọn nhạc TikTok lúc đăng</option>
                   {bgmTracks.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>
                   ))}
-                  <option value="none">Không ghép nhạc nền</option>
                 </select>
+                <p className="mt-1 text-[11px] text-zinc-400">
+                  Chọn bài khi đăng từ Kho nội dung, hoặc ghép file nhạc bạn có quyền sử dụng.
+                </p>
               </div>
               <div className="flex flex-col justify-end gap-1.5 pb-1">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={enableVoice}
-                    onChange={(e) => setEnableVoice(e.target.checked)}
-                    className="accent-violet-500"
-                  />
-                  Giọng review CapCut
-                </label>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
                   <input
                     type="checkbox"
@@ -1344,16 +1512,16 @@ export default function FashionStudioPage() {
                     onChange={(e) => setEnableSubtitles(e.target.checked)}
                     className="accent-violet-500"
                   />
-                  Phụ đề Douyin
+                  Chữ giới thiệu sản phẩm
                 </label>
               </div>
             </div>
 
-            {/* Prompts & Voice script preview/edit */}
+            {/* Prompts and on-screen product copy */}
             <div className="space-y-2.5 border-t border-white/10 pt-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-zinc-300">
-                  Kịch bản giọng đọc &amp; Prompt quay AI (tự soạn hoặc chỉnh tay)
+                  Chữ trên video và prompt quay AI
                 </span>
                 <button
                   type="button"
@@ -1374,7 +1542,7 @@ export default function FashionStudioPage() {
                 rows={2}
                 value={voiceScript}
                 onChange={(e) => setVoiceScript(e.target.value)}
-                placeholder="Lời đọc tiếng Việt review form dáng, chất vải, CTA giỏ hàng... (để trống = tự viết khi bấm Tạo video)"
+                placeholder="Ví dụ: Cổ ren viền trắng · Nơ buộc phía trước"
                 className="w-full rounded-xl border border-white/10 bg-black/40 p-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
               />
 
@@ -1382,7 +1550,7 @@ export default function FashionStudioPage() {
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
                     <span className="mb-1 block text-[11px] text-zinc-400">
-                      Prompt Clip 1 (Cận chất vải &amp; thử đồ)
+                      Prompt Clip 1 (Toàn thân)
                     </span>
                     <textarea
                       rows={3}
@@ -1394,7 +1562,7 @@ export default function FashionStudioPage() {
                   {durationSec === 16 && (
                     <div>
                       <span className="mb-1 block text-[11px] text-zinc-400">
-                        Prompt Clip 2 (Toàn thân OOTD)
+                        Prompt Clip 2 (Cận chi tiết)
                       </span>
                       <textarea
                         rows={3}
@@ -1411,13 +1579,13 @@ export default function FashionStudioPage() {
             <button
               type="button"
               onClick={() => void handleCreateVideo()}
-              disabled={running || planning}
+              disabled={running || planning || loadingProductImg || importingUrl}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pink-600 to-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-pink-600/20 transition hover:from-pink-500 hover:to-violet-500 disabled:opacity-50"
             >
-              {running ? (
+              {running || loadingProductImg ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Đang tạo video Thời trang AI...
+                  {running ? "Đang tạo video..." : "Đang tải ảnh sản phẩm..."}
                 </>
               ) : (
                 <>
@@ -1479,7 +1647,9 @@ export default function FashionStudioPage() {
                 {running ? (
                   <div className="space-y-3">
                     <Loader2 className="mx-auto h-9 w-9 animate-spin text-pink-400" />
-                    <p className="text-sm font-medium text-white">Đang xử lý video...</p>
+                    <p className="text-sm font-medium text-white">
+                      Đang xử lý video...
+                    </p>
                     <p className="text-xs text-zinc-400">{stepText}</p>
                   </div>
                 ) : (
@@ -1491,7 +1661,7 @@ export default function FashionStudioPage() {
                       Chưa có video xem trước
                     </p>
                     <p className="max-w-[240px] text-xs text-zinc-500">
-                      Tải 1 ảnh gương mặt KOL cố định + chọn ảnh trang phục rồi bấm Tạo Video để Google Flow tự mặc đồ và quay 16s Full HD.
+                      Chọn sản phẩm rồi bấm Tạo video để xem bản dựng tại đây.
                     </p>
                   </div>
                 )}
