@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 29;
+  const BUILD = 30;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1490,6 +1490,46 @@
             await pause(400);
           }
           return inspect();
+        }
+        if (action === "harvest-videos") {
+          // Harvest up to 2 already-rendered video URLs from the leftmost gallery cards (0 credits!)
+          const found = [];
+          const seen = new Set();
+          const getCards = () =>
+            [...document.querySelectorAll("img")]
+              .filter((img) => {
+                if (!visible(img) || !img.complete) return false;
+                if (img.naturalWidth < 180 || img.naturalHeight < 220) return false;
+                if (promptContainer().contains(img)) return false;
+                return true;
+              })
+              .map((img) => img.closest('button,[role="button"],a,div') || img);
+
+          const cards = getCards();
+          for (let i = 0; i < Math.min(cards.length, 4) && found.length < 2; i++) {
+            const c = getCards()[i];
+            if (!c) break;
+            c.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+            c.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            await pause(500);
+            press(c);
+            await pause(1600);
+            for (const u of allVideoUrls()) {
+              if (!seen.has(u)) {
+                seen.add(u);
+                found.push(u);
+                break;
+              }
+            }
+            document.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+            );
+            await pause(700);
+          }
+          return {
+            ok: found.length > 0,
+            videoUrl: found.join("\n"),
+          };
         }
         if (action === "prepare-generate") {
           return await prepareGenerate(job);

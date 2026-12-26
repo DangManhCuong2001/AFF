@@ -360,6 +360,7 @@ export function createBridge({
             "prepare-create",
             "reload-tab",
             "reload-extension",
+            "harvest-videos",
           ].includes(value.action)
         )
           throw fail(400, "UI_ACTION_UNSUPPORTED");
