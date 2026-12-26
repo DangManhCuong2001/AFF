@@ -258,15 +258,14 @@ async function processFinalVideo(params: {
       bottomPercent > 0
         ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
         : "";
-    // High-clarity 1080p Reels upscale: Lanczos + Contrast Adaptive Sharpening (cas) + crisp unsharp + subtle micro-contrast
-    const normExpr = `${cropExpr}scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int:force_original_aspect_ratio=increase,crop=1080:1920,cas=0.35,unsharp=5:5:0.75:3:3:0.0,eq=contrast=1.03:saturation=1.04,fps=30,format=yuv420p,setsar=1`;
+    const normExpr = `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
       filterParts.push(`[0:v]${normExpr}[vbase]`);
     } else if (clipPaths.length === 2) {
-      // Douyin-pace 5-cut interleave (~3.0-3.5s per cut) with gentler detail crop (1140x2026) so 720p source stays sharp
-      const zoomDetailExpr = `${cropExpr}scale=1140:2026:flags=lanczos+accurate_rnd+full_chroma_int:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,cas=0.38,unsharp=5:5:0.8:3:3:0.0,eq=contrast=1.03:saturation=1.04,fps=30,format=yuv420p,setsar=1`;
+      // Douyin-pace 5-cut interleave (~3.0-3.5s per cut) so 16s feels snappy & dynamic instead of 2 long 8s static shots!
+      const zoomDetailExpr = `${cropExpr}scale=1240:2204:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,unsharp=5:5:0.5:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
       filterParts.push(
         `[0:v]split=3[c0a][c0b][c0c]`,
         `[1:v]split=2[c1a][c1b]`,
@@ -337,19 +336,9 @@ async function processFinalVideo(params: {
       "-level",
       "4.2",
       "-crf",
-      "16",
-      "-maxrate",
-      "12M",
-      "-bufsize",
-      "24M",
+      "18",
       "-preset",
-      "medium",
-      "-g",
-      "60",
-      "-keyint_min",
-      "60",
-      "-sc_threshold",
-      "0",
+      "fast",
       "-pix_fmt",
       "yuv420p",
       "-colorspace",

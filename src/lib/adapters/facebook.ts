@@ -243,10 +243,11 @@ export class FacebookAdapter implements ChannelAdapter {
     }
 
     try {
-      let publishedVideoId: string | undefined;
-      let publishModeLabel = "Reels HD";
+      let publishedVideoId: string | null = null;
+      let usedReelsApi = false;
+      let reelsFallbackReason = "";
 
-      // 1. Prefer official Facebook Reels Publishing API (/{pageId}/video_reels) for best 1080p Reels quality
+      // 1. Prefer official Meta Page Reels API (/{pageId}/video_reels) for crisp 9:16 HD Reels encoding & reach
       try {
         const startRes = await fetch(
           `https://graph.facebook.com/${GRAPH_VERSION}/${pageId}/video_reels`,
@@ -259,44 +260,76 @@ export class FacebookAdapter implements ChannelAdapter {
             }),
           },
         );
-        const startData = await startRes.json();
+        const startData = await startRes.json().catch(() => ({}));
         if (startRes.ok && startData.video_id && startData.upload_url) {
-          const uploadRes = await fetch(String(startData.upload_url), {
+          const videoId = String(startData.video_id);
+          const uploadUrl = String(startData.upload_url);
+
+          // Upload directly via rupload hosted file_url first (preserves original MP4 bitrate without serverless timeout)
+          let upRes = await fetch(uploadUrl, {
             method: "POST",
             headers: {
               Authorization: `OAuth ${accessToken}`,
               file_url: item.videoUrl,
             },
           });
-          const uploadData = await uploadRes.json().catch(() => ({}));
-          if (uploadRes.ok && uploadData.success !== false) {
-            const finishRes = await fetch(
-              `https://graph.facebook.com/${GRAPH_VERSION}/${pageId}/video_reels`,
-              {
+          let upData = await upRes.json().catch(() => ({}));
+
+          // Fallback to direct binary buffer upload if hosted file_url fails
+          if (!upRes.ok || upData.error) {
+            const mediaRes = await fetch(item.videoUrl);
+            if (mediaRes.ok) {
+              const videoBuf = Buffer.from(await mediaRes.arrayBuffer());
+              upRes = await fetch(uploadUrl, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  upload_phase: "finish",
-                  video_id: startData.video_id,
-                  video_state: "PUBLISHED",
-                  description: caption,
-                  access_token: accessToken,
-                }),
-              },
-            );
-            const finishData = await finishRes.json().catch(() => ({}));
-            if (finishRes.ok && !finishData.error) {
-              publishedVideoId = String(startData.video_id);
+                headers: {
+                  Authorization: `OAuth ${accessToken}`,
+                  offset: "0",
+                  file_size: String(videoBuf.byteLength),
+                  "Content-Type": "application/octet-stream",
+                },
+                body: videoBuf,
+              });
+              upData = await upRes.json().catch(() => ({}));
             }
           }
+
+          if (upRes.ok && !upData.error) {
+            const finishUrl = new URL(
+              `https://graph.facebook.com/${GRAPH_VERSION}/${pageId}/video_reels`,
+            );
+            finishUrl.searchParams.set("upload_phase", "finish");
+            finishUrl.searchParams.set("video_id", videoId);
+            finishUrl.searchParams.set("video_state", "PUBLISHED");
+            finishUrl.searchParams.set("description", caption);
+            finishUrl.searchParams.set("access_token", accessToken);
+
+            const finishRes = await fetch(finishUrl.toString(), {
+              method: "POST",
+            });
+            const finishData = await finishRes.json().catch(() => ({}));
+            if (finishRes.ok && finishData.success && !finishData.error) {
+              publishedVideoId = videoId;
+              usedReelsApi = true;
+            } else {
+              reelsFallbackReason =
+                finishData.error?.message || `Reels finish HTTP ${finishRes.status}`;
+            }
+          } else {
+            reelsFallbackReason =
+              upData.error?.message || `Reels upload HTTP ${upRes.status}`;
+          }
+        } else {
+          reelsFallbackReason =
+            startData.error?.message || `Reels start HTTP ${startRes.status}`;
         }
-      } catch {
-        // Fall through to legacy /videos endpoint below
+      } catch (reelsErr) {
+        reelsFallbackReason =
+          reelsErr instanceof Error ? reelsErr.message : String(reelsErr);
       }
 
-      // 2. Fallback to standard Page /{pageId}/videos API if Reels API was rejected
+      // 2. Fallback to standard /{pageId}/videos if Reels API is unavailable for this token/page
       if (!publishedVideoId) {
-        publishModeLabel = "Video";
         const res = await fetch(
           `https://graph.facebook.com/${GRAPH_VERSION}/${pageId}/videos`,
           {
@@ -313,7 +346,7 @@ export class FacebookAdapter implements ChannelAdapter {
         if (!res.ok || data.error) {
           return {
             ok: false,
-            log: `[LIVE ERROR] Meta Video API: ${data.error?.message || res.statusText}`,
+            log: `[LIVE ERROR] Meta Video API: ${data.error?.message || res.statusText}${reelsFallbackReason ? ` (Reels: ${reelsFallbackReason})` : ""}`,
           };
         }
         publishedVideoId = String(data.id);
@@ -322,8 +355,8 @@ export class FacebookAdapter implements ChannelAdapter {
       let commentNote = "";
       if (commentLinks.length > 0 && publishedVideoId) {
         try {
-          // Brief pause so Facebook finishes indexing the newly created Reel before commenting
-          await new Promise((r) => setTimeout(r, 3500));
+          // Brief pause so Facebook finishes indexing the newly created Reel/Video before commenting
+          await new Promise((r) => setTimeout(r, usedReelsApi ? 4000 : 2500));
           const lines = commentLinks.map((l) =>
             l.label ? `👉 ${l.label}: ${l.url.trim()}` : `👉 ${l.url.trim()}`,
           );
@@ -353,7 +386,7 @@ export class FacebookAdapter implements ChannelAdapter {
       return {
         ok: true,
         externalPostId: publishedVideoId,
-        log: `[LIVE] Đã đăng ${publishModeLabel} lên Facebook Page ${pageId} (Video ID: ${publishedVideoId})${commentNote}`,
+        log: `[LIVE] Đã đăng ${usedReelsApi ? "Reels HD" : "Video"} lên Facebook Page ${pageId} (ID: ${publishedVideoId})${commentNote}`,
       };
     } catch (err) {
       return {
