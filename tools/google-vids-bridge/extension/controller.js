@@ -117,6 +117,24 @@ async function syncBlueprint(status) {
   return inPage("status");
 }
 async function performUiCheck(check) {
+  if (check.action === "reload-tab") {
+    if (selectedTab) await chrome.tabs.reload(selectedTab).catch(() => {});
+    await api(`/ui/${check.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ok: true }),
+    });
+    return;
+  }
+  if (check.action === "reload-extension") {
+    await api(`/ui/${check.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ok: true }),
+    });
+    setTimeout(() => chrome.runtime.reload(), 150);
+    return;
+  }
   const flow = await isCurrentTabFlow();
   if (flow) {
     await chrome.scripting.executeScript({

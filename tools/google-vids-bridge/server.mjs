@@ -358,6 +358,8 @@ export function createBridge({
             "select-create",
             "open-settings",
             "prepare-create",
+            "reload-tab",
+            "reload-extension",
           ].includes(value.action)
         )
           throw fail(400, "UI_ACTION_UNSUPPORTED");
