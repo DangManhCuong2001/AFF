@@ -1201,35 +1201,39 @@ export default function FashionStudioPage() {
             </div>
           </section>
 
-          {/* Step 3: Style & Output Settings */}
+          {/* Step 3: Output Settings (only show AI background presets when Real Room is disabled) */}
           <section className="rounded-2xl border border-white/10 bg-zinc-900/60 p-5 space-y-4">
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-amber-400" />
               <h2 className="text-sm font-semibold text-white">
-                3. Bối cảnh quay &amp; Hậu kỳ Full HD
+                {useRealRoomBg && selectedRoom
+                  ? "3. Hậu kỳ Full HD & Nhạc nền"
+                  : "3. Bối cảnh quay AI & Hậu kỳ Full HD"}
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {STYLE_PRESETS.map((preset) => {
-                const active = stylePreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setStylePreset(preset.id)}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      active
-                        ? "border-violet-500 bg-violet-500/15 text-white"
-                        : "border-white/10 bg-black/30 text-zinc-300 hover:border-white/25"
-                    }`}
-                  >
-                    <p className="text-xs font-semibold">{preset.label}</p>
-                    <p className="mt-0.5 text-[11px] text-zinc-400">{preset.desc}</p>
-                  </button>
-                );
-              })}
-            </div>
+            {!(useRealRoomBg && selectedRoom) && (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {STYLE_PRESETS.map((preset) => {
+                  const active = stylePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setStylePreset(preset.id)}
+                      className={`rounded-xl border p-3 text-left transition ${
+                        active
+                          ? "border-violet-500 bg-violet-500/15 text-white"
+                          : "border-white/10 bg-black/30 text-zinc-300 hover:border-white/25"
+                      }`}
+                    >
+                      <p className="text-xs font-semibold">{preset.label}</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">{preset.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
