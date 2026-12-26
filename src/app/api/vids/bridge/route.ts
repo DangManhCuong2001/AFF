@@ -13,7 +13,6 @@ import {
   type MarketallVoiceProvider,
 } from "@/lib/audio/vibi";
 import { store } from "@/lib/db/store";
-import { resolveFashionTrack } from "@/lib/audio/fashion-bgm";
 import { fashionBottomMargin, fashionCropPercent } from "@/lib/video/fashion-framing";
 
 const execFileAsync = promisify(execFile);
@@ -964,9 +963,7 @@ async function handleBridgePost(req: NextRequest) {
 
       const bgmResolved = fashionSilent
         ? { path: null, name: "" }
-        : fashionMusicOnly
-          ? { path: await resolveFashionTrack(bgmChoice), name: bgmChoice }
-          : await resolveBgmTrackPath(bgmChoice);
+        : await resolveBgmTrackPath(bgmChoice);
       if (fashionMusicOnly && !bgmResolved.path) {
         return NextResponse.json(
           { error: "Bản nhạc đã chọn không có trong kho nhạc Thời trang AI." },
