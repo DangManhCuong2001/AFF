@@ -248,10 +248,12 @@ async function perform(job) {
     show(
       job.kind === "upload"
         ? "Đang kiểm tra upload ảnh. Không gọi Generate."
-        : "Đang tải ảnh và tạo một clip trong Google Vids…",
+        : job.engine === "flow-image"
+          ? "Đang ghép ảnh KOL mặc đồ trong phòng thật trên Google Flow…"
+          : "Đang tải ảnh và tạo một clip trong Google Flow / Vids…",
     );
     submitted = true;
-    if (["create-ui", "fashion-ingredients"].includes(job.engine))
+    if (["create-ui", "fashion-ingredients", "flow-image"].includes(job.engine))
       heartbeat = setInterval(() => {
         void api("/worker/status", {
           method: "POST",
@@ -277,7 +279,8 @@ async function perform(job) {
           id: job.id,
           prompt: job.prompt,
           ...(job.durationSec ? { durationSec: job.durationSec } : {}),
-          ...(job.engine === "fashion-ingredients"
+          ...(job.engine === "flow-image" ? { flowMode: "image" } : {}),
+          ...(job.engine === "fashion-ingredients" || job.engine === "flow-image"
             ? { images: job.images }
             : { image: job.image }),
           confirmGeneration: true,
@@ -317,6 +320,69 @@ async function perform(job) {
         body: "{}",
       });
       show("Upload ảnh thành công. Chưa gọi Generate và chưa tạo clip.");
+      return;
+    }
+    if (job.engine === "flow-image" || result.kind === "image") {
+      show("Đã nhận ảnh ghép từ Google Flow. Đang tải về máy…");
+      let imgBlob = null;
+      const rawUrl = String(result.url || "");
+      if (rawUrl.startsWith("data:image/")) {
+        const res = await fetch(rawUrl);
+        imgBlob = await res.blob();
+      } else if (rawUrl.startsWith("https://")) {
+        for (const cred of ["include", "omit"]) {
+          try {
+            const r = await fetch(rawUrl, {
+              credentials: cred,
+              signal: AbortSignal.timeout(60_000),
+            });
+            if (r.ok) {
+              imgBlob = await r.blob();
+              break;
+            }
+          } catch {}
+        }
+      }
+      if (!imgBlob && selectedTab) {
+        const tabImg = await chrome.scripting.executeScript({
+          target: { tabId: selectedTab },
+          world: "MAIN",
+          func: async (src) => {
+            try {
+              const r = await fetch(src, { credentials: "include" });
+              if (r.ok) {
+                const buf = await r.arrayBuffer();
+                const bytes = new Uint8Array(buf);
+                let bin = "";
+                for (let i = 0; i < bytes.length; i += 0x8000) {
+                  bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                }
+                return { ok: true, mime: r.headers.get("content-type") || "image/jpeg", base64: btoa(bin) };
+              }
+            } catch {}
+            return { ok: false };
+          },
+          args: [rawUrl],
+        });
+        const ti = tabImg[0]?.result;
+        if (ti?.ok && ti.base64) {
+          const bin = atob(ti.base64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          imgBlob = new Blob([bytes], { type: ti.mime || "image/jpeg" });
+        }
+      }
+      if (!imgBlob) throw new Error("FLOW_IMAGE_DOWNLOAD_FAILED");
+      const contentType = /^image\/(jpeg|png|webp)/i.test(imgBlob.type)
+        ? imgBlob.type
+        : "image/jpeg";
+      await api(`/jobs/${job.id}/result`, {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body: imgBlob,
+        signal: AbortSignal.timeout(60_000),
+      });
+      show("Đã ghép xong ảnh KOL mặc đồ trong phòng thật! Đang chuyển sang tạo video…");
       return;
     }
     const isBlobResult = typeof result.url === "string" && result.url.startsWith("blob:");
@@ -531,7 +597,7 @@ async function loop() {
       const isFlow = await isCurrentTabFlow();
       if (isFlow) {
         let flow = await flowPage("status");
-        if (!flow || (typeof flow.build === "number" && flow.build < 19)) {
+        if (!flow || (typeof flow.build === "number" && flow.build < 20)) {
           await chrome.scripting.executeScript({
             target: { tabId: selectedTab },
             world: "MAIN",

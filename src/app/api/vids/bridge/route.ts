@@ -966,13 +966,20 @@ Return ONLY valid JSON with 3 keys:
       const multiImages = Array.isArray(body.images)
         ? body.images.filter((x: unknown) => typeof x === "string" && x.startsWith("data:image/"))
         : [];
+      const isFlowImage = body.flowMode === "image";
       const useMulti = multiImages.length >= 2 && multiImages.length <= 3;
 
       const res = await callBridge(token, "/jobs", {
         kind: "generate",
-        engine: useMulti ? "fashion-ingredients" : "create-ui",
-        ...(useMulti ? { images: multiImages } : { image: multiImages[0] || body.image }),
-        prompt: bridgePrompt,
+        engine: isFlowImage
+          ? "flow-image"
+          : useMulti
+            ? "fashion-ingredients"
+            : "create-ui",
+        ...(isFlowImage || useMulti
+          ? { images: multiImages }
+          : { image: multiImages[0] || body.image }),
+        prompt: isFlowImage ? String(body.prompt || "").trim() : bridgePrompt,
         durationSec,
         confirmGeneration: true,
       });
@@ -986,6 +993,28 @@ Return ONLY valid JSON with 3 keys:
       }
 
       return NextResponse.json({ job });
+    }
+
+    if (body.action === "fetch-image") {
+      const jobId = String(body.jobId || "").trim();
+      if (!jobId) {
+        return NextResponse.json({ error: "MISSING_JOB_ID" }, { status: 400 });
+      }
+      const imgRes = await callBridge(
+        token,
+        `/clips/${encodeURIComponent(jobId)}.jpg`,
+      );
+      if (!imgRes.ok) {
+        return NextResponse.json(
+          { error: `IMAGE_DOWNLOAD_FAILED (${jobId})` },
+          { status: 502 },
+        );
+      }
+      const ct = (imgRes.headers.get("content-type") || "image/jpeg").split(";")[0];
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      return NextResponse.json({
+        dataUrl: `data:${ct};base64,${buf.toString("base64")}`,
+      });
     }
 
     if (body.action === "poll") {

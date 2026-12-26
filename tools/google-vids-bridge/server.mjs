@@ -163,7 +163,7 @@ export function createBridge({
       kind: job.kind,
       status: "complete",
       createdAt: job.createdAt,
-      engine: ["create-ui", "fashion-ingredients"].includes(job.engine)
+      engine: ["create-ui", "fashion-ingredients", "flow-image"].includes(job.engine)
         ? job.engine
         : "legacy",
     });
@@ -464,18 +464,18 @@ export function createBridge({
         const kind = value.kind === "upload" ? "upload" : "generate";
         const engine =
           kind === "generate" &&
-          ["create-ui", "fashion-ingredients"].includes(value.engine)
+          ["create-ui", "fashion-ingredients", "flow-image"].includes(value.engine)
             ? value.engine
             : "legacy";
         if (
           value.engine &&
-          !["create-ui", "fashion-ingredients", "legacy"].includes(value.engine)
+          !["create-ui", "fashion-ingredients", "flow-image", "legacy"].includes(value.engine)
         )
           throw fail(400, "INVALID_ENGINE");
         if (engine === "create-ui" && worker.nativeProtocol !== 1)
           throw fail(409, "NATIVE_EXTENSION_UPDATE_REQUIRED");
         if (
-          engine === "fashion-ingredients" &&
+          (engine === "fashion-ingredients" || engine === "flow-image") &&
           worker.fashionIngredientsProtocol !== 1
         )
           throw fail(409, "FASHION_INGREDIENTS_EXTENSION_UPDATE_REQUIRED");
@@ -487,7 +487,7 @@ export function createBridge({
             ? worker.uploadReady
             : engine === "create-ui"
               ? worker.nativeReady
-              : engine === "fashion-ingredients"
+              : engine === "fashion-ingredients" || engine === "flow-image"
                 ? worker.fashionIngredientsReady
                 : (worker.legacyReady ?? worker.ready))
         )
@@ -518,7 +518,7 @@ export function createBridge({
         )
           throw fail(400, "INVALID_PROMPT");
         const images =
-          engine === "fashion-ingredients"
+          engine === "fashion-ingredients" || engine === "flow-image"
             ? fashionImageInputs(value.images)
             : null;
         const image = images ? null : imageInput(value.image);
@@ -558,7 +558,7 @@ export function createBridge({
             job.status === "pending" &&
             (job.engine !== "create-ui" ||
               url.searchParams.get("nativeProtocol") === "1") &&
-            (job.engine !== "fashion-ingredients" ||
+            (job.engine !== "fashion-ingredients" && job.engine !== "flow-image" ||
               url.searchParams.get("fashionIngredientsProtocol") === "1") &&
             (url.searchParams.get("allowGenerate") !== "0" ||
               job.kind === "upload"),
@@ -610,38 +610,77 @@ export function createBridge({
           delete job.code;
         } else {
           if (job.kind !== "generate") throw fail(409, "NOT_A_VIDEO_JOB");
-          if (req.headers["content-type"] !== "video/mp4")
-            throw fail(415, "MP4_REQUIRED");
-          const width = Number(req.headers["x-vids-width"]),
-            height = Number(req.headers["x-vids-height"]);
-          if (
-            !Number.isInteger(width) ||
-            !Number.isInteger(height) ||
-            height <= width ||
-            Math.abs(width / height - 9 / 16) > 0.08
-          )
-            throw fail(400, "PORTRAIT_VIDEO_REQUIRED");
-          const data = await body(req, VIDEO_MAX);
-          if (data.length < 24 || data.toString("ascii", 4, 8) !== "ftyp")
-            throw fail(400, "INVALID_MP4");
-          await mkdir(outputDir, { recursive: true });
-          const destination = path.join(outputDir, `${job.id}.mp4`);
-          const temporary = `${destination}.part`;
-          try {
-            await writeFile(temporary, data, { mode: 0o600 });
-            await rename(temporary, destination);
-          } catch (error) {
-            await unlink(temporary).catch(() => {});
-            throw error;
+          if (job.engine === "flow-image") {
+            const ct = String(req.headers["content-type"] || "");
+            if (!/^image\/(jpeg|png|webp)/i.test(ct))
+              throw fail(415, "IMAGE_REQUIRED");
+            const data = await body(req, 20 * 1024 * 1024);
+            if (data.length < 1000) throw fail(400, "INVALID_IMAGE");
+            await mkdir(outputDir, { recursive: true });
+            const destination = path.join(outputDir, `${job.id}.jpg`);
+            const temporary = `${destination}.part`;
+            try {
+              await writeFile(temporary, data, { mode: 0o600 });
+              await rename(temporary, destination);
+            } catch (error) {
+              await unlink(temporary).catch(() => {});
+              throw error;
+            }
+            job.resultContentType = ct.split(";")[0];
+            job.status = "complete";
+            job.uncertain = false;
+            delete job.code;
+          } else {
+            if (req.headers["content-type"] !== "video/mp4")
+              throw fail(415, "MP4_REQUIRED");
+            const width = Number(req.headers["x-vids-width"]),
+              height = Number(req.headers["x-vids-height"]);
+            if (
+              !Number.isInteger(width) ||
+              !Number.isInteger(height) ||
+              height <= width ||
+              Math.abs(width / height - 9 / 16) > 0.08
+            )
+              throw fail(400, "PORTRAIT_VIDEO_REQUIRED");
+            const data = await body(req, VIDEO_MAX);
+            if (data.length < 24 || data.toString("ascii", 4, 8) !== "ftyp")
+              throw fail(400, "INVALID_MP4");
+            await mkdir(outputDir, { recursive: true });
+            const destination = path.join(outputDir, `${job.id}.mp4`);
+            const temporary = `${destination}.part`;
+            try {
+              await writeFile(temporary, data, { mode: 0o600 });
+              await rename(temporary, destination);
+            } catch (error) {
+              await unlink(temporary).catch(() => {});
+              throw error;
+            }
+            job.status = "complete";
+            job.uncertain = false;
+            delete job.code;
           }
-          job.status = "complete";
-          job.uncertain = false;
-          delete job.code;
         }
         delete job.image;
         delete job.images;
         delete job.prompt;
         send(200, safeJob(job));
+        return;
+      }
+      const clipImg = /^\/clips\/([a-f0-9-]{36})\.jpg$/.exec(url.pathname);
+      if (
+        req.method === "GET" &&
+        clipImg &&
+        jobs.get(clipImg[1])?.status === "complete" &&
+        jobs.get(clipImg[1])?.engine === "flow-image"
+      ) {
+        const job = jobs.get(clipImg[1]);
+        const data = await readFile(path.join(outputDir, `${clipImg[1]}.jpg`));
+        res.writeHead(200, {
+          "Content-Type": job.resultContentType || "image/jpeg",
+          "Content-Length": data.length,
+          "Content-Disposition": `inline; filename="${clipImg[1]}.jpg"`,
+        });
+        res.end(data);
         return;
       }
       const clip = /^\/clips\/([a-f0-9-]{36})\.mp4$/.exec(url.pathname);

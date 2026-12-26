@@ -560,6 +560,7 @@ export default function FashionStudioPage() {
     prompt: string,
     images: string[],
     label: string,
+    flowMode?: "image",
   ): Promise<string> => {
     setStepText(`${label}: Đang gửi sang Google Flow / Vids...`);
     const genRes = await fetch("/api/vids/bridge", {
@@ -571,6 +572,7 @@ export default function FashionStudioPage() {
         images,
         image: images[0],
         durationSec: 8,
+        ...(flowMode ? { flowMode } : {}),
       }),
     });
     const genData = await genRes.json();
@@ -580,8 +582,12 @@ export default function FashionStudioPage() {
     const jobId = genData.job.id as string;
     const deadline = Date.now() + 9 * 60 * 1000;
     while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 3500));
-      setStepText(`${label}: Google Flow / Vids đang render AI...`);
+      await new Promise((r) => setTimeout(r, 3000));
+      setStepText(
+        flowMode === "image"
+          ? `${label}: Google Flow đang ghép ảnh Lina mặc đồ trong phòng thật (~15s)...`
+          : `${label}: Google Flow / Vids đang render AI...`,
+      );
       const pollRes = await fetch("/api/vids/bridge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -617,52 +623,102 @@ export default function FashionStudioPage() {
     setVideoPreviewUrl(null);
 
     try {
+      // STEP 1 (Automatic): Generate Start Frame photo of Lina wearing the outfit in the real room via Google Flow Image!
+      let activeStartFrame = tryOnStartFrame;
+      if (!activeStartFrame && selectedKol && outfitImages.length > 0) {
+        const roomImg = useRealRoomBg && selectedRoom ? [selectedRoom.dataUrl] : [];
+        const imgIngredients = [
+          selectedKol.dataUrl,
+          outfitImages[0],
+          ...roomImg,
+        ].filter(Boolean).slice(0, 3);
+
+        const tryOnPrompt =
+          `Photorealistic 9:16 vertical full-body everyday smartphone photo of the exact 26-year-old adult Vietnamese woman from Image 1 (exact face, eyes, wavy center-parted dark-brown hair, slim 165cm body) wearing the exact outfit "${productName.trim() || "the outfit"}" from Image 2` +
+          (roomImg.length
+            ? `, standing naturally inside the exact real room from Image 3 (keep curtains, floor, fan, coat rack, white ceiling LED lighting 100% identical, candid unedited iPhone look, zero golden HDR glow)`
+            : `, standing naturally in an ordinary bright apartment living room with neutral white ceiling light (candid unedited iPhone look, zero golden HDR glow)`) +
+          `. Relaxed natural candid posture, full head clearly visible in the upper third, ~15% clean floor space below her feet, no text or watermarks.`;
+
+        const imgJobId = await submitAndPollClip(
+          tryOnPrompt,
+          imgIngredients,
+          "Bước 1/4 (Tự ghép ảnh Lina mặc đồ trong phòng thật)",
+          "image",
+        );
+
+        setStepText("Đã ghép xong ảnh Lina mặc đồ! Đang lấy ảnh làm Start Frame khóa mặt 98%...");
+        const fetchImgRes = await fetch("/api/vids/bridge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "fetch-image", jobId: imgJobId }),
+        });
+        const fetchImgData = await fetchImgRes.json();
+        if (!fetchImgRes.ok || !fetchImgData.dataUrl) {
+          throw new Error(fetchImgData.error || "Không tải được ảnh ghép từ Google Flow.");
+        }
+        activeStartFrame = fetchImgData.dataUrl;
+        setTryOnStartFrame(activeStartFrame);
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+
+      // Generate safety-clean Frames-to-Video prompts automatically if user left them blank
       let p1 = clip1Prompt.trim();
       let p2 = clip2Prompt.trim();
       let script = voiceScript.trim();
 
       if (!p1 || (durationSec === 16 && !p2)) {
-        setStepText("Bước 1/4: Gemini đang phân tích gương mặt KOL + trang phục & viết kịch bản...");
-        const planned = await generatePlan();
-        if (!planned) {
-          setRunning(false);
-          return;
+        const planRes = await fetch("/api/vids/bridge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "fashion-plan",
+            productName: productName.trim() || "Bộ trang phục thời trang",
+            productDescription: productDescription.trim(),
+            stylePreset,
+            durationSec,
+            framesMode: true,
+            kolImage: activeStartFrame || selectedKol?.dataUrl || "",
+            outfitImages,
+          }),
+        });
+        const planned = await planRes.json();
+        if (planRes.ok) {
+          if (!p1) {
+            p1 = planned.prompt || "";
+            setClip1Prompt(p1);
+          }
+          if (!p2) {
+            p2 = planned.secondPrompt || "";
+            setClip2Prompt(p2);
+          }
+          if (!script) {
+            script = planned.voiceScript || "";
+            setVoiceScript(script);
+          }
         }
-        p1 = planned.prompt;
-        p2 = planned.secondPrompt;
-        script = planned.voiceScript;
       }
 
-      // If user supplied a pre-composed Try-On Start Frame (Lina already wearing the outfit in real room),
-      // send JUST THAT 1 IMAGE so Google Flow runs in Frames-to-Video mode (98% locked face & room!).
-      // Otherwise send [Lina, Outfit, (optional Real Room Background)] to Ingredients mode.
-      const roomImg = useRealRoomBg && selectedRoom ? [selectedRoom.dataUrl] : [];
-      const clip1Images = tryOnStartFrame
-        ? [tryOnStartFrame]
-        : [selectedKol.fullBodyDataUrl || selectedKol.dataUrl, outfitImages[0], ...roomImg]
-            .filter(Boolean)
-            .slice(0, 3);
-      const clip2Images = tryOnStartFrame
-        ? [tryOnStartFrame]
-        : [selectedKol.dataUrl, outfitImages[0], ...roomImg]
-            .filter(Boolean)
-            .slice(0, 3);
+      // STEP 2 & 3 (Automatic): Animate that exact Start Frame in Google Flow Frames mode (98% locked face & room!)
+      const frameImages = activeStartFrame
+        ? [activeStartFrame]
+        : [selectedKol!.dataUrl, outfitImages[0]].filter(Boolean);
 
       const jobIds: string[] = [];
       const j1 = await submitAndPollClip(
         p1,
-        clip1Images,
-        durationSec === 16 ? "Bước 2/4 (Clip 1 — Toàn thân OOTD năng động)" : "Bước 2/3 (Clip OOTD 8s)",
+        frameImages,
+        durationSec === 16 ? "Bước 2/4 (Clip 1 — Toàn thân bước tới & xoay 3/4)" : "Bước 2/3 (Clip OOTD 8s)",
       );
       jobIds.push(j1);
 
       if (durationSec === 16) {
-        setStepText("Đã xong Clip 1! Nghỉ 2s trước khi quay Clip 2 (Cận chất vải & tương tác)...");
+        setStepText("Đã xong Clip 1! Nghỉ 2s trước khi quay Clip 2 (Bước lại gần khoe chất vải)...");
         await new Promise((r) => setTimeout(r, 2000));
         const j2 = await submitAndPollClip(
           p2,
-          clip2Images,
-          "Bước 3/4 (Clip 2 — Cận chất vải & tương tác)",
+          frameImages,
+          "Bước 3/4 (Clip 2 — Bước lại gần khoe cổ áo & chất vải)",
         );
         jobIds.push(j2);
       }
@@ -732,47 +788,7 @@ export default function FashionStudioPage() {
 
       setStepText("Hoàn tất! Video Thời trang Full HD đã lưu vào Kho nội dung.");
       showToast({ text: "Đã tạo & lưu xong video Thời trang AI Full HD!", type: "success" });
-      // Load saved Real Room Backgrounds and auto-seed user's real bedroom photo
-    let loadedRooms: SavedKol[] = [];
-    try {
-      const rawR = localStorage.getItem(ROOM_STORAGE_KEY);
-      if (rawR) {
-        const parsedR = JSON.parse(rawR) as SavedKol[];
-        if (Array.isArray(parsedR)) loadedRooms = parsedR;
-      }
-    } catch {}
-    const savedRoomSel =
-      typeof localStorage !== "undefined" ? localStorage.getItem(SELECTED_ROOM_KEY) : null;
-    if (loadedRooms.length > 0) {
-      setRooms(loadedRooms);
-      setSelectedRoomId(
-        savedRoomSel && loadedRooms.some((r) => r.id === savedRoomSel)
-          ? savedRoomSel
-          : loadedRooms[0].id,
-      );
-    }
-    if (!loadedRooms.some((r) => r.id === "room-default-vn")) {
-      void urlToDataUrl("/fashion-kols/room-default.jpg").then((dataUrl) => {
-        if (!dataUrl) return;
-        const defRoom: SavedKol = {
-          id: "room-default-vn",
-          name: "Phòng thật mặc định",
-          dataUrl,
-        };
-        setRooms((prev) => {
-          if (prev.some((r) => r.id === defRoom.id)) return prev;
-          const next = [defRoom, ...prev];
-          try {
-            localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(next));
-            localStorage.setItem(SELECTED_ROOM_KEY, defRoom.id);
-          } catch {}
-          return next;
-        });
-        setSelectedRoomId((prev) => prev || defRoom.id);
-      });
-    }
-
-    void checkBridge();
+      void checkBridge();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Tạo video thất bại";
       setErrorText(msg);
@@ -972,33 +988,17 @@ export default function FashionStudioPage() {
               <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-emerald-300">
-                    Ảnh ghép sẵn (Frames to Video · Khóa mặt 98%)
+                    Start Frame khóa mặt 98% (Tự động 1-Click)
                   </span>
-                  <div className="flex items-center gap-2">
+                  {tryOnStartFrame && (
                     <button
                       type="button"
-                      onClick={() => {
-                        const p = `Photorealistic 9:16 vertical full-body everyday smartphone photo of the exact 26-year-old adult Vietnamese woman from Image 1 (exact face, wavy center-parted dark-brown hair, slim 165cm body) wearing the exact outfit "${productName.trim() || "the outfit"}" from Image 2, standing inside the exact real room from Image 3 (keep curtains, floor, fan, coat rack, white ceiling LED lighting 100% identical, candid natural smartphone look, zero golden HDR glow). Natural relaxed pose, full head clearly visible, ~15% floor below feet, no text or watermarks.`;
-                        void navigator.clipboard.writeText(p);
-                        showToast({
-                          text: "Đã copy Prompt ghép ảnh chuẩn công thức! Dán vào Flow Image (9:16, x1) cùng [Lina + Đồ + Phòng thật].",
-                          type: "success",
-                        });
-                      }}
-                      className="text-[11px] font-medium text-violet-300 hover:text-violet-200"
+                      onClick={() => setTryOnStartFrame(null)}
+                      className="text-[11px] text-red-400 hover:text-red-300"
                     >
-                      Copy Prompt ghép ảnh
+                      Xóa
                     </button>
-                    {tryOnStartFrame && (
-                      <button
-                        type="button"
-                        onClick={() => setTryOnStartFrame(null)}
-                        className="text-[11px] text-red-400 hover:text-red-300"
-                      >
-                        Xóa
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
                 {tryOnStartFrame ? (
                   <div className="flex items-center gap-2.5">
@@ -1008,15 +1008,20 @@ export default function FashionStudioPage() {
                       className="h-16 w-12 rounded-lg border border-emerald-500/40 object-cover"
                     />
                     <p className="text-[11px] text-emerald-200/90">
-                      Đang dùng làm Start Frame — Google Flow sẽ giữ chuẩn 98% gương mặt Lina &amp; căn phòng này!
+                      Đã có ảnh Lina mặc đồ trong phòng thật — Google Flow sẽ khóa mặt 98% cho cả Clip 1 &amp; Clip 2!
                     </p>
                   </div>
                 ) : (
-                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-emerald-500/30 bg-black/30 px-3 py-3 text-[11px] text-emerald-300 hover:border-emerald-400">
-                    <Upload className="h-3.5 w-3.5" />
-                    Tải ảnh Lina đã mặc sẵn đồ (tùy chọn)
-                    <input type="file" accept="image/*" onChange={handleUploadTryOnFrame} className="hidden" />
-                  </label>
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-emerald-200/80">
+                      Để trống = khi bấm <strong>Tạo Video</strong>, hệ thống tự động gọi Google Flow Image ghép <em>[Lina + Đồ + Phòng thật]</em> rồi tự chuyển thành video 16s!
+                    </p>
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-zinc-400 hover:text-emerald-300">
+                      <Upload className="h-3 w-3" />
+                      Hoặc tải sẵn ảnh đã ghép (tùy chọn)
+                      <input type="file" accept="image/*" onChange={handleUploadTryOnFrame} className="hidden" />
+                    </label>
+                  </div>
                 )}
               </div>
             </div>

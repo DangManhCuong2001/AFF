@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 19;
+  const BUILD = 20;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -977,6 +977,54 @@
 
     press(genBtn);
 
+    const beforeBlockedCount = (
+      document.body.innerText.match(
+        /This result was blocked|You will be refunded/gi,
+      ) || []
+    ).length;
+
+    if (flowMode === "image") {
+      // Flow Image mode (Imagen / Nano Banana): wait 5s warmup then watch for the new high-res gallery <img>
+      const imgWarmupEnd = Date.now() + 5000;
+      while (Date.now() < imgWarmupEnd) {
+        for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
+        await pause(800);
+      }
+      const imgEnd = Date.now() + 3 * 60 * 1000;
+      while (Date.now() < imgEnd) {
+        const nowBlocked = (
+          document.body.innerText.match(
+            /This result was blocked|You will be refunded/gi,
+          ) || []
+        ).length;
+        if (nowBlocked > beforeBlockedCount) {
+          throw error("FLOW_SAFETY_BLOCKED_REFUNDED", false);
+        }
+        const foundImg = [...document.querySelectorAll("img")].find((img) => {
+          if (!visible(img) || !img.complete || img.naturalWidth < 250) return false;
+          if (promptContainer().contains(img)) return false;
+          const src = img.currentSrc || img.src || "";
+          if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src)) return false;
+          return true;
+        });
+        if (foundImg) {
+          const src = foundImg.currentSrc || foundImg.src;
+          returnedUrls.add(src);
+          await pause(1200);
+          return {
+            ok: true,
+            kind: "image",
+            url: src,
+            width: foundImg.naturalWidth || 1080,
+            height: foundImg.naturalHeight || 1920,
+            engine: "flow-image",
+          };
+        }
+        await pause(1200);
+      }
+      throw error("FLOW_IMAGE_GENERATE_TIMEOUT", true);
+    }
+
     // Veo 3.1 takes at least ~25s to render a new 8s clip; any gallery/API video URLs
     // observed in the first 20s are pre-existing project clips and must be ignored!
     const warmupEnd = Date.now() + 20000;
@@ -990,11 +1038,6 @@
     // Wait up to 8 minutes for a NEW video URL (DOM <video>, captured API URL, or new gallery card)
     const end = Date.now() + 8 * 60 * 1000;
     let openedNewCard = false;
-    const beforeBlockedCount = (
-      document.body.innerText.match(
-        /This result was blocked|You will be refunded/gi,
-      ) || []
-    ).length;
     while (Date.now() < end) {
       const nowBlockedCount = (
         document.body.innerText.match(
