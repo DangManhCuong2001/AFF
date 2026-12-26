@@ -273,6 +273,15 @@ async function perform(job) {
           }),
         }).catch(() => {});
       }, 3000);
+    // Keep the Google Flow / Vids tab active so Chrome never throttles timers to 60s/tick!
+    if (selectedTab) {
+      try {
+        const t = await chrome.tabs.update(selectedTab, { active: true });
+        if (t?.windowId) {
+          await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+        }
+      } catch {}
+    }
     const isFlow = await isCurrentTabFlow();
     const result = isFlow
       ? await flowPage("generate-create", {
