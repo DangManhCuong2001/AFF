@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 15;
+  const BUILD = 16;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -858,6 +858,15 @@
     await configurePortraitFast(flowMode);
     await uploadImages(images);
     await fillPrompt(prompt);
+
+    // Ironclad safety guard: NEVER click Start generation unless at least 1 image/Start Frame
+    // is actually attached in the prompt bar (prevents accidental Text-to-Video with random person!).
+    const hasAttachedMedia =
+      controls().some((el) => /^Image ingredient$/i.test(label(el))) ||
+      countAttachedImages() > 0;
+    if (!hasAttachedMedia) {
+      throw error("FLOW_START_FRAME_MISSING");
+    }
 
     const genBtn = await until(
       () => {
