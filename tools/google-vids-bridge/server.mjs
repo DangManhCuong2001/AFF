@@ -433,6 +433,14 @@ export function createBridge({
         });
         return;
       }
+      const harvestMatch = /^\/harvest\/([1-4])$/.exec(url.pathname);
+      if (req.method === "POST" && harvestMatch) {
+        const raw = await body(req, VIDEO_MAX);
+        const dest = `/tmp/aff-harvest-clip-${harvestMatch[1]}.mp4`;
+        await writeFile(dest, raw);
+        send(200, { ok: true, path: dest, bytes: raw.byteLength });
+        return;
+      }
       const uiCheck = /^\/ui\/([a-f0-9-]{36})$/.exec(url.pathname);
       if (uiCheck) {
         const check = uiChecks.get(uiCheck[1]);

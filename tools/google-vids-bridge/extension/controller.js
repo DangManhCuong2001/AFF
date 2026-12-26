@@ -148,12 +148,33 @@ async function performUiCheck(check) {
       func: (action, input) => window.__affFlowUIV1.run(action, input),
       args: [check.action, check.input || null],
     });
+    const out = responses[0]?.result || { ok: false, code: "UI_CHECK_FAILED" };
+    // When harvesting existing Flow clips, download them with Chrome session cookies & upload to local bridge
+    if (check.action === "harvest-videos" && out?.ok && typeof out.videoUrl === "string") {
+      const urls = out.videoUrl.split("\n").map((s) => s.trim()).filter(Boolean);
+      const saved = [];
+      for (let idx = 0; idx < urls.length; idx++) {
+        try {
+          const r = await fetch(urls[idx], { credentials: "include", signal: AbortSignal.timeout(60_000) });
+          if (r.ok) {
+            const blob = await r.blob();
+            if (blob.size > 50_000) {
+              const up = await api(`/harvest/${idx + 1}`, {
+                method: "POST",
+                headers: { "Content-Type": "video/mp4" },
+                body: blob,
+              });
+              if (up.ok) saved.push(`clip-${idx + 1}:${blob.size}`);
+            }
+          }
+        } catch {}
+      }
+      out.videoUrl = saved.join(",");
+    }
     await api(`/ui/${check.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        responses[0]?.result || { ok: false, code: "UI_CHECK_FAILED" },
-      ),
+      body: JSON.stringify(out),
     });
     return;
   }
@@ -671,7 +692,7 @@ async function loop() {
       const isFlow = await isCurrentTabFlow();
       if (isFlow) {
         let flow = await flowPage("status");
-        if (!flow || (typeof flow.build === "number" && flow.build < 30)) {
+        if (!flow || (typeof flow.build === "number" && flow.build < 31)) {
           await chrome.scripting.executeScript({
             target: { tabId: selectedTab },
             world: "MAIN",

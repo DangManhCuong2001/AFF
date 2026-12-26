@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 30;
+  const BUILD = 31;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1492,7 +1492,7 @@
           return inspect();
         }
         if (action === "harvest-videos") {
-          // Harvest up to 2 already-rendered video URLs from the leftmost gallery cards (0 credits!)
+          // Harvest 2 already-rendered LENOGI video URLs (skip index 0 if it's the accidental computer clip, collect from index 1..4)
           const found = [];
           const seen = new Set();
           const getCards = () =>
@@ -1505,15 +1505,17 @@
               })
               .map((img) => img.closest('button,[role="button"],a,div') || img);
 
-          const cards = getCards();
-          for (let i = 0; i < Math.min(cards.length, 4) && found.length < 2; i++) {
+          const total = getCards().length;
+          // Start at index 1 to skip the leftmost computer video, take 2 distinct LENOGI clips
+          const startIdx = total >= 5 ? 1 : 0;
+          for (let i = startIdx; i < Math.min(total, startIdx + 4) && found.length < 2; i++) {
             const c = getCards()[i];
             if (!c) break;
             c.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
             c.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            await pause(500);
+            await pause(450);
             press(c);
-            await pause(1600);
+            await pause(1800);
             for (const u of allVideoUrls()) {
               if (!seen.has(u)) {
                 seen.add(u);
@@ -1524,7 +1526,7 @@
             document.dispatchEvent(
               new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
             );
-            await pause(700);
+            await pause(800);
           }
           return {
             ok: found.length > 0,
