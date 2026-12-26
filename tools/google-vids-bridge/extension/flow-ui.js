@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 17;
+  const BUILD = 19;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -59,7 +59,11 @@
   const xhrUrls = new WeakMap();
   function captureFromText(text) {
     if (!text || text.length > 5_000_000) return;
-    if (!/storage\.googleapis\.com|usercontent\.google\.com|googleusercontent\.com|googlevideo\.com|fifeUrl|video/i.test(text))
+    if (
+      !/storage\.googleapis\.com|usercontent\.google\.com|googleusercontent\.com|googlevideo\.com|fifeUrl|video/i.test(
+        text,
+      )
+    )
       return;
     try {
       const parsed = JSON.parse(text.replace(/^\)\]\}'[^\n]*\n/, ""));
@@ -97,7 +101,9 @@
         if (
           typeof v === "string" &&
           /^https:\/\//.test(v) &&
-          /video|fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl/i.test(key) &&
+          /video|fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl/i.test(
+            key,
+          ) &&
           !/\.(?:png|jpe?g|webp)(?:\?|$)/i.test(v)
         ) {
           out.push(v);
@@ -111,10 +117,17 @@
     const response = await nativeFetch(input, init);
     try {
       const url = input instanceof Request ? input.url : String(input);
-      if (/labs\.google|googleapis\.com|google\.com/i.test(url) && response.ok) {
+      if (
+        /labs\.google|googleapis\.com|google\.com/i.test(url) &&
+        response.ok
+      ) {
         const ct = response.headers.get("content-type") || "";
         if (/json|text/i.test(ct)) {
-          void response.clone().text().then(captureFromText).catch(() => {});
+          void response
+            .clone()
+            .text()
+            .then(captureFromText)
+            .catch(() => {});
         }
       }
     } catch {}
@@ -131,7 +144,11 @@
         "loadend",
         () => {
           try {
-            if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string") {
+            if (
+              this.status >= 200 &&
+              this.status < 300 &&
+              typeof this.responseText === "string"
+            ) {
               captureFromText(this.responseText);
             }
           } catch {}
@@ -386,7 +403,9 @@
     const field = promptField();
     const fieldHint = `${field?.getAttribute?.("aria-label") || ""} ${field?.getAttribute?.("placeholder") || ""}`;
     if (/Describe your goal/i.test(fieldHint)) {
-      const agentToggle = controls().find((el) => /^Flow Agent$/i.test(label(el)));
+      const agentToggle = controls().find((el) =>
+        /^Flow Agent$/i.test(label(el)),
+      );
       if (agentToggle) {
         press(agentToggle);
         await pause(500);
@@ -430,8 +449,10 @@
 
     if (mode === "image") {
       // Switch to Image mode (radio "imageImage")
-      const imgOpt = controls().find((el) =>
-        /^(?:image)?Image$/i.test(label(el)) && el.getAttribute("role") === "radio",
+      const imgOpt = controls().find(
+        (el) =>
+          /^(?:image)?Image$/i.test(label(el)) &&
+          el.getAttribute("role") === "radio",
       );
       if (
         imgOpt &&
@@ -442,12 +463,15 @@
         await pause(350);
       }
       // Aspect ratio 9:16
-      const aspectTrigger = controls().find((el) => /^Aspect ratio:/i.test(label(el)));
+      const aspectTrigger = controls().find((el) =>
+        /^Aspect ratio:/i.test(label(el)),
+      );
       if (aspectTrigger && !/9:16|Portrait/i.test(label(aspectTrigger))) {
         press(aspectTrigger);
         await pause(300);
         const pOpt = controls().find(
-          (el) => el !== aspectTrigger && /(?:9:16|Portrait)/i.test(elementText(el)),
+          (el) =>
+            el !== aspectTrigger && /(?:9:16|Portrait)/i.test(elementText(el)),
         );
         if (pOpt) {
           press(pOpt);
@@ -483,7 +507,8 @@
     // 0.5. Select Frames (for 1-image Start Frame animation!) or Ingredients (for 2-3 images)
     const targetSubModeRe = mode === "frames" ? /Frames/i : /Ingredients/i;
     const subRadio = controls().find(
-      (el) => targetSubModeRe.test(label(el)) && el.getAttribute("role") === "radio",
+      (el) =>
+        targetSubModeRe.test(label(el)) && el.getAttribute("role") === "radio",
     );
     if (
       subRadio &&
@@ -596,7 +621,9 @@
       sel.removeAllRanges();
       sel.addRange(range);
       document.execCommand("insertText", false, text);
-      field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text }));
+      field.dispatchEvent(
+        new InputEvent("input", { bubbles: true, data: text }),
+      );
     }
     await pause(200);
   }
@@ -632,7 +659,9 @@
       const mime = dataUrl.slice(5, dataUrl.indexOf(";"));
       const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
       const fileName = `ing-${stamp}-${i + 1}.jpg`;
-      let file = new File([bytes], fileName, { type: mime === "image/png" ? "image/png" : "image/jpeg" });
+      let file = new File([bytes], fileName, {
+        type: mime === "image/png" ? "image/png" : "image/jpeg",
+      });
       if (mime === "image/webp" || mime === "image/png") {
         try {
           const rawBlob = new Blob([bytes], { type: mime });
@@ -642,7 +671,9 @@
             canvas.width = bmp.width;
             canvas.height = bmp.height;
             canvas.getContext("2d").drawImage(bmp, 0, 0);
-            const jpg = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+            const jpg = await new Promise((r) =>
+              canvas.toBlob(r, "image/jpeg", 0.9),
+            );
             if (jpg) file = new File([jpg], fileName, { type: "image/jpeg" });
           } finally {
             bmp.close();
@@ -746,7 +777,10 @@
           await pause(600);
           continue;
         }
-        if (countAttachedImages() > beforeImgs || countIngredientChips() > beforeChips) {
+        if (
+          countAttachedImages() > beforeImgs ||
+          countIngredientChips() > beforeChips
+        ) {
           attached = true;
           break;
         }
@@ -758,21 +792,63 @@
           );
           if (opt) {
             selectAttempts += 1;
-            // Use a single clean .click() on React/Radix role="option" so we never double-toggle!
-            const target = selectAttempts === 1 ? opt : opt.querySelector("img,button") || opt;
-            target.scrollIntoView?.({ block: "nearest" });
-            target.click();
+            opt.scrollIntoView?.({ block: "nearest" });
+            if (selectAttempts === 1) {
+              opt.click();
+            } else if (selectAttempts === 2) {
+              press(opt);
+            } else if (selectAttempts === 3) {
+              opt.focus?.();
+              opt.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "Enter",
+                  code: "Enter",
+                  keyCode: 13,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+              opt.dispatchEvent(
+                new KeyboardEvent("keyup", {
+                  key: "Enter",
+                  code: "Enter",
+                  keyCode: 13,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            } else {
+              opt.dispatchEvent(
+                new MouseEvent("dblclick", {
+                  bubbles: true,
+                  cancelable: true,
+                  view: window,
+                }),
+              );
+            }
             await pause(500);
-            if (countAttachedImages() > beforeImgs || countIngredientChips() > beforeChips) {
+            if (
+              countAttachedImages() > beforeImgs ||
+              countIngredientChips() > beforeChips
+            ) {
               attached = true;
               break;
             }
-            const addBtn = controls().find((el) => /^Add to prompt$/i.test(label(el)));
-            if (addBtn && !addBtn.disabled && addBtn.getAttribute("aria-disabled") !== "true") {
-              addBtn.click();
+            const addBtn = controls().find((el) =>
+              /^Add to prompt$/i.test(label(el)),
+            );
+            if (
+              addBtn &&
+              !addBtn.disabled &&
+              addBtn.getAttribute("aria-disabled") !== "true"
+            ) {
+              press(addBtn);
               await pause(700);
             }
-            if (countAttachedImages() > beforeImgs || countIngredientChips() > beforeChips) {
+            if (
+              countAttachedImages() > beforeImgs ||
+              countIngredientChips() > beforeChips
+            ) {
               attached = true;
               break;
             }
@@ -856,14 +932,24 @@
     const beforeNetVideos = new Set(capturedVideoUrls);
     const getGalleryImgSrcs = () =>
       [...document.querySelectorAll("img")]
-        .filter((img) => visible(img) && img.naturalWidth >= 150 && !promptContainer().contains(img))
+        .filter(
+          (img) =>
+            visible(img) &&
+            img.naturalWidth >= 150 &&
+            !promptContainer().contains(img),
+        )
         .map((img) => img.currentSrc || img.src || "")
         .filter(Boolean);
     const beforeGalleryImgs = new Set(getGalleryImgSrcs());
 
     // Use Frames mode when animating 1 pre-composed try-on photo (locks face & room 98%!),
     // or Ingredients mode when combining 2-3 separate images.
-    const flowMode = job?.flowMode === "image" ? "image" : images.length === 1 ? "frames" : "ingredients";
+    const flowMode =
+      job?.flowMode === "image"
+        ? "image"
+        : images.length === 1
+          ? "frames"
+          : "ingredients";
     await ensureIngredientsMode();
     await configurePortraitFast(flowMode);
     await uploadImages(images);
@@ -904,7 +990,20 @@
     // Wait up to 8 minutes for a NEW video URL (DOM <video>, captured API URL, or new gallery card)
     const end = Date.now() + 8 * 60 * 1000;
     let openedNewCard = false;
+    const beforeBlockedCount = (
+      document.body.innerText.match(
+        /This result was blocked|You will be refunded/gi,
+      ) || []
+    ).length;
     while (Date.now() < end) {
+      const nowBlockedCount = (
+        document.body.innerText.match(
+          /This result was blocked|You will be refunded/gi,
+        ) || []
+      ).length;
+      if (nowBlockedCount > beforeBlockedCount) {
+        throw error("FLOW_SAFETY_BLOCKED_REFUNDED", false);
+      }
       const domNew = allVideoUrls().find(
         (u) => !beforeDomVideos.has(u) && !returnedUrls.has(u),
       );
@@ -912,7 +1011,9 @@
         returnedUrls.add(domNew);
         await pause(1200);
         if (openedNewCard) {
-          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
         }
         return {
           ok: true,
@@ -1015,7 +1116,9 @@
         return {
           ...inspect(),
           ok: false,
-          code: /^[A-Z0-9_]{1,70}$/.test(cleanCode) ? cleanCode : "FLOW_UI_FAILED",
+          code: /^[A-Z0-9_]{1,70}$/.test(cleanCode)
+            ? cleanCode
+            : "FLOW_UI_FAILED",
           detail: rawCode.slice(0, 180),
           uncertain: cause?.uncertain === true,
         };
