@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 25;
+  const BUILD = 26;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1030,11 +1030,56 @@
       20000,
     );
 
+    // Close any open asset/settings popover before clicking Start generation so first click isn't swallowed
+    if (controls().some((el) => /^Add to prompt$/i.test(label(el)))) {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+      );
+      await pause(300);
+    }
+
     // Snapshot existing gallery images RIGHT BEFORE clicking Start generation
     // (never overwrite beforeGalleryImgs AFTER clicking, because fast Flow Image generations finish in 3-5s!)
     for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
+    const beforeCardCount = document.querySelectorAll("img, video").length;
 
-    press(genBtn);
+    // Click Start generation and verify submission actually started (retry up to 3x if swallowed by focus/popover)
+    for (let submitTry = 0; submitTry < 3; submitTry++) {
+      const btn = findGenerateButton();
+      if (!btn || btn.disabled || btn.getAttribute("aria-disabled") === "true") {
+        break;
+      }
+      if (submitTry === 0) {
+        btn.click();
+      } else if (submitTry === 1) {
+        press(btn);
+      } else {
+        const pf = promptField();
+        if (pf) {
+          pf.focus();
+          pf.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Enter",
+              code: "Enter",
+              keyCode: 13,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+        btn.click();
+      }
+      await pause(2200);
+      const afterCards = document.querySelectorAll("img, video").length;
+      const btnAfter = findGenerateButton();
+      const started =
+        afterCards > beforeCardCount ||
+        !btnAfter ||
+        btnAfter.disabled ||
+        btnAfter.getAttribute("aria-disabled") === "true" ||
+        /\b\d{1,2}%\b/.test(document.body.innerText);
+      if (started) break;
+    }
 
     const beforeBlockedCount = (
       document.body.innerText.match(
