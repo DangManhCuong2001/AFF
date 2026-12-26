@@ -671,7 +671,7 @@ async function loop() {
       const isFlow = await isCurrentTabFlow();
       if (isFlow) {
         let flow = await flowPage("status");
-        if (!flow || (typeof flow.build === "number" && flow.build < 28)) {
+        if (!flow || (typeof flow.build === "number" && flow.build < 29)) {
           await chrome.scripting.executeScript({
             target: { tabId: selectedTab },
             world: "MAIN",

@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 28;
+  const BUILD = 29;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1275,6 +1275,7 @@
     }
 
     for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
+    const beforeGalleryCount = getGalleryImgSrcs().length;
     const beforeBlockedCount = (
       document.body.innerText.match(
         /This result was blocked|You will be refunded/gi,
@@ -1289,6 +1290,7 @@
       beforeDomVideos,
       beforeNetVideos,
       beforeGalleryImgs,
+      beforeGalleryCount,
       beforeBlockedCount,
     };
     return {
@@ -1307,6 +1309,7 @@
       beforeDomVideos,
       beforeNetVideos,
       beforeGalleryImgs,
+      beforeGalleryCount = 0,
       beforeBlockedCount,
     } = ctx;
     const getGalleryImgSrcs = () =>
@@ -1415,8 +1418,8 @@
           engine: "flow-ui",
         };
       }
-      if (Date.now() - lastCardClickAt >= 12000) {
-        const newImg = [...document.querySelectorAll("img")].find((img) => {
+      if (Date.now() - lastCardClickAt >= 10000) {
+        const galleryCandidates = [...document.querySelectorAll("img")].filter((img) => {
           if (!visible(img) || !img.complete) return false;
           const w = img.naturalWidth;
           const h = img.naturalHeight;
@@ -1424,17 +1427,20 @@
           if (w < 400 && Math.abs(w - h) <= 24) return false;
           if (promptContainer().contains(img)) return false;
           const src = img.currentSrc || img.src || "";
-          if (!src || beforeGalleryImgs.has(src)) return false;
-          if (/spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
+          if (!src || /spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
           return true;
         });
+        // Pick first unseen thumbnail, OR if gallery grew (Flow puts newest video at index 0!), pick the leftmost card
+        const newImg =
+          galleryCandidates.find((img) => !beforeGalleryImgs.has(img.currentSrc || img.src || "")) ||
+          (galleryCandidates.length > beforeGalleryCount ? galleryCandidates[0] : null);
         if (newImg) {
           lastCardClickAt = Date.now();
           const card = newImg.closest('button,[role="button"],a,div') || newImg;
           card.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
           card.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
           await pause(800);
-          if (!allVideoUrls().some((u) => !beforeDomVideos.has(u))) {
+          if (!allVideoUrls().some((u) => !beforeDomVideos.has(u) && !returnedUrls.has(u))) {
             press(card);
             openedNewCard = true;
             await pause(1500);
