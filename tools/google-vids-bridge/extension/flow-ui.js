@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 27;
+  const BUILD = 28;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1371,6 +1371,7 @@
     }
 
     const end = Date.now() + 8 * 60 * 1000;
+    let lastCardClickAt = 0;
     let openedNewCard = false;
     while (Date.now() < end) {
       const nowBlockedCount = (
@@ -1414,16 +1415,21 @@
           engine: "flow-ui",
         };
       }
-      if (!openedNewCard) {
-        const newImg = [...document.querySelectorAll("img")].find(
-          (img) =>
-            visible(img) &&
-            img.naturalWidth >= 150 &&
-            !promptContainer().contains(img) &&
-            (img.currentSrc || img.src) &&
-            !beforeGalleryImgs.has(img.currentSrc || img.src),
-        );
+      if (Date.now() - lastCardClickAt >= 12000) {
+        const newImg = [...document.querySelectorAll("img")].find((img) => {
+          if (!visible(img) || !img.complete) return false;
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          if (w < 180 || h < 220) return false;
+          if (w < 400 && Math.abs(w - h) <= 24) return false;
+          if (promptContainer().contains(img)) return false;
+          const src = img.currentSrc || img.src || "";
+          if (!src || beforeGalleryImgs.has(src)) return false;
+          if (/spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
+          return true;
+        });
         if (newImg) {
+          lastCardClickAt = Date.now();
           const card = newImg.closest('button,[role="button"],a,div') || newImg;
           card.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
           card.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
