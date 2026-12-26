@@ -131,8 +131,8 @@ export default function FashionStudioPage() {
   const [cropBottom, setCropBottom] = useState<number>(12);
   const [bgmTracks, setBgmTracks] = useState<string[]>([]);
   const [bgmChoice, setBgmChoice] = useState<string>("auto");
-  const [enableVoice, setEnableVoice] = useState(true);
-  const [enableSubtitles, setEnableSubtitles] = useState(true);
+  const [enableVoice, setEnableVoice] = useState(false);
+  const [enableSubtitles, setEnableSubtitles] = useState(false);
 
   // Plan prompts & script
   const [clip1Prompt, setClip1Prompt] = useState("");
@@ -510,11 +510,11 @@ export default function FashionStudioPage() {
     secondPrompt: string;
     voiceScript: string;
   } | null> => {
-    if (!selectedKol) {
+    if (!tryOnStartFrame && !selectedKol) {
       showToast({ text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước nhé!", type: "error" });
       return null;
     }
-    if (!outfitImages.length) {
+    if (!tryOnStartFrame && !outfitImages.length) {
       showToast({ text: "Hãy chọn sản phẩm hoặc tải ít nhất 1 ảnh trang phục.", type: "error" });
       return null;
     }
@@ -530,7 +530,8 @@ export default function FashionStudioPage() {
           productDescription: productDescription.trim(),
           stylePreset,
           durationSec,
-          kolImage: selectedKol.dataUrl,
+          framesMode: Boolean(tryOnStartFrame),
+          kolImage: tryOnStartFrame || selectedKol?.dataUrl || "",
           outfitImages,
         }),
       });
@@ -597,11 +598,11 @@ export default function FashionStudioPage() {
   };
 
   const handleCreateVideo = async () => {
-    if (!selectedKol) {
+    if (!tryOnStartFrame && !selectedKol) {
       showToast({ text: "Hãy tải lên 1 ảnh gương mặt KOL cố định trước!", type: "error" });
       return;
     }
-    if (!outfitImages.length) {
+    if (!tryOnStartFrame && !outfitImages.length) {
       showToast({ text: "Hãy chọn sản phẩm hoặc tải ảnh trang phục!", type: "error" });
       return;
     }
@@ -711,7 +712,7 @@ export default function FashionStudioPage() {
         if (upRes.ok) publicVideoUrl = signData.publicUrl;
       }
 
-      const title = productName.trim() || `Thời trang AI · ${selectedKol.name}`;
+      const title = productName.trim() || `Thời trang AI · ${selectedKol?.name || "Lina"}`;
       const saveRes = await fetch("/api/content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -969,19 +970,35 @@ export default function FashionStudioPage() {
               </div>
 
               <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-emerald-300">
                     Ảnh ghép sẵn (Frames to Video · Khóa mặt 98%)
                   </span>
-                  {tryOnStartFrame && (
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setTryOnStartFrame(null)}
-                      className="text-[11px] text-red-400 hover:text-red-300"
+                      onClick={() => {
+                        const p = `Photorealistic 9:16 vertical full-body everyday smartphone photo of the exact 26-year-old adult Vietnamese woman from Image 1 (exact face, wavy center-parted dark-brown hair, slim 165cm body) wearing the exact outfit "${productName.trim() || "the outfit"}" from Image 2, standing inside the exact real room from Image 3 (keep curtains, floor, fan, coat rack, white ceiling LED lighting 100% identical, candid natural smartphone look, zero golden HDR glow). Natural relaxed pose, full head clearly visible, ~15% floor below feet, no text or watermarks.`;
+                        void navigator.clipboard.writeText(p);
+                        showToast({
+                          text: "Đã copy Prompt ghép ảnh chuẩn công thức! Dán vào Flow Image (9:16, x1) cùng [Lina + Đồ + Phòng thật].",
+                          type: "success",
+                        });
+                      }}
+                      className="text-[11px] font-medium text-violet-300 hover:text-violet-200"
                     >
-                      Xóa
+                      Copy Prompt ghép ảnh
                     </button>
-                  )}
+                    {tryOnStartFrame && (
+                      <button
+                        type="button"
+                        onClick={() => setTryOnStartFrame(null)}
+                        className="text-[11px] text-red-400 hover:text-red-300"
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {tryOnStartFrame ? (
                   <div className="flex items-center gap-2.5">
