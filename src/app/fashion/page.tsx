@@ -123,6 +123,7 @@ export default function FashionStudioPage() {
   const [productName, setProductName] = useState("");
   const [productDescription, setProductDescription] = useState("");
   const [outfitImages, setOutfitImages] = useState<string[]>([]);
+  const [selectedOutfitIndex, setSelectedOutfitIndex] = useState<number>(0);
   const [loadingProductImg, setLoadingProductImg] = useState(false);
 
   // Video settings
@@ -332,12 +333,15 @@ export default function FashionStudioPage() {
       if (rawImgUrls.length > 0) {
         setLoadingProductImg(true);
         try {
-          const converted: string[] = [];
-          for (const u of rawImgUrls.slice(0, 2)) {
-            const dUrl = await urlToDataUrl(u);
-            if (dUrl) converted.push(dUrl);
+          const results = await Promise.all(
+            rawImgUrls.slice(0, 12).map((u) => urlToDataUrl(u)),
+          );
+          const converted = results.filter((d): d is string => Boolean(d));
+          if (converted.length > 0) {
+            setOutfitImages(converted);
+            setSelectedOutfitIndex(0);
+            setTryOnStartFrame(null);
           }
-          if (converted.length > 0) setOutfitImages(converted);
         } finally {
           setLoadingProductImg(false);
         }
@@ -433,20 +437,23 @@ export default function FashionStudioPage() {
     if (!prod) return;
     setProductName(prod.name || "");
     setProductDescription(prod.description || "");
+    setTryOnStartFrame(null);
     const urls = [
       ...(prod.imageUrl ? [prod.imageUrl] : []),
       ...(Array.isArray(prod.images) ? prod.images : []),
-    ].filter((u, i, a) => Boolean(u) && a.indexOf(u) === i).slice(0, 2);
+    ]
+      .filter((u, i, a) => Boolean(u) && a.indexOf(u) === i)
+      .slice(0, 12);
 
     if (urls.length > 0) {
       setLoadingProductImg(true);
       try {
-        const converted: string[] = [];
-        for (const u of urls) {
-          const d = await urlToDataUrl(u);
-          if (d) converted.push(d);
+        const results = await Promise.all(urls.map((u) => urlToDataUrl(u)));
+        const converted = results.filter((d): d is string => Boolean(d));
+        if (converted.length > 0) {
+          setOutfitImages(converted);
+          setSelectedOutfitIndex(0);
         }
-        if (converted.length > 0) setOutfitImages(converted);
       } finally {
         setLoadingProductImg(false);
       }
@@ -491,7 +498,7 @@ export default function FashionStudioPage() {
   };
 
   const handleUploadOutfit = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []).slice(0, 2);
+    const files = Array.from(e.target.files || []).slice(0, 8);
     e.target.value = "";
     if (!files.length) return;
     try {
@@ -499,7 +506,11 @@ export default function FashionStudioPage() {
       for (const f of files) {
         next.push(await fileToCompressedDataUrl(f, 1024));
       }
-      setOutfitImages((prev) => [...prev, ...next].slice(0, 2));
+      setOutfitImages((prev) => {
+        const merged = [...prev, ...next].slice(0, 12);
+        setSelectedOutfitIndex(prev.length < merged.length ? prev.length : 0);
+        return merged;
+      });
     } catch {
       showToast({ text: "Không đọc được ảnh trang phục.", type: "error" });
     }
@@ -625,11 +636,13 @@ export default function FashionStudioPage() {
     try {
       // STEP 1 (Automatic): Generate Start Frame photo of Lina wearing the outfit in the real room via Google Flow Image!
       let activeStartFrame = tryOnStartFrame;
-      if (!activeStartFrame && selectedKol && outfitImages.length > 0) {
+      const primaryOutfitImg =
+        outfitImages[selectedOutfitIndex] || outfitImages[0] || "";
+      if (!activeStartFrame && selectedKol && primaryOutfitImg) {
         const roomImg = useRealRoomBg && selectedRoom ? [selectedRoom.dataUrl] : [];
         const imgIngredients = [
           selectedKol.dataUrl,
-          outfitImages[0],
+          primaryOutfitImg,
           ...roomImg,
         ].filter(Boolean).slice(0, 3);
 
@@ -1118,9 +1131,9 @@ export default function FashionStudioPage() {
               </div>
 
               <div>
-                <div className="mb-1.5 flex items-center justify-between">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span className="text-xs text-zinc-400">
-                    Ảnh trang phục (1–2 ảnh: toàn bộ đồ + cận chất vải)
+                    Ảnh trang phục ({outfitImages.length} ảnh — bấm chọn đúng màu/góc muốn mẫu mặc)
                   </span>
                   {loadingProductImg && (
                     <span className="flex items-center gap-1 text-[11px] text-violet-300">
@@ -1128,26 +1141,50 @@ export default function FashionStudioPage() {
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {outfitImages.map((src, idx) => (
-                    <div
-                      key={idx}
-                      className="group relative h-24 w-20 overflow-hidden rounded-xl border border-white/15"
-                    >
-                      <img src={src} alt={`Outfit ${idx + 1}`} className="h-full w-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOutfitImages((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="absolute right-1 top-1 rounded-full bg-black/75 p-1 text-white opacity-0 transition hover:bg-red-600 group-hover:opacity-100"
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {outfitImages.map((src, idx) => {
+                    const isPicked = idx === selectedOutfitIndex;
+                    return (
+                      <div
+                        key={idx}
+                        onClick={() => {
+                          setSelectedOutfitIndex(idx);
+                          setTryOnStartFrame(null);
+                        }}
+                        className={`group relative h-24 w-20 cursor-pointer overflow-hidden rounded-xl border-2 transition ${
+                          isPicked
+                            ? "border-violet-400 ring-2 ring-violet-500/40"
+                            : "border-white/15 opacity-75 hover:opacity-100"
+                        }`}
+                        title="Bấm để chọn ảnh này cho mẫu mặc"
                       >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                  {outfitImages.length < 2 && (
-                    <label className="flex h-24 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-white/20 bg-white/[0.03] text-xs text-zinc-400 transition hover:border-violet-400 hover:text-violet-300">
+                        <img src={src} alt={`Outfit ${idx + 1}`} className="h-full w-full object-cover" />
+                        {isPicked && (
+                          <span className="absolute bottom-1 left-1 rounded bg-violet-600/95 px-1.5 py-0.5 text-[9px] font-semibold text-white shadow">
+                            Đang chọn
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOutfitImages((prev) => {
+                              const next = prev.filter((_, i) => i !== idx);
+                              if (selectedOutfitIndex >= next.length) {
+                                setSelectedOutfitIndex(Math.max(0, next.length - 1));
+                              }
+                              return next;
+                            });
+                          }}
+                          className="absolute right-1 top-1 rounded-full bg-black/75 p-1 text-white opacity-0 transition hover:bg-red-600 group-hover:opacity-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {outfitImages.length < 12 && (
+                    <label className="flex h-24 w-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-white/20 bg-white/[0.03] text-[11px] text-zinc-400 transition hover:border-violet-400 hover:text-violet-300">
                       <ImagePlus className="h-5 w-5" />
                       <span>Thêm ảnh</span>
                       <input
