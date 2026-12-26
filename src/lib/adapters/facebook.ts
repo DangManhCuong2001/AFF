@@ -174,11 +174,33 @@ export class FacebookAdapter implements ChannelAdapter {
     item: ContentItem,
     connection: ChannelConnection,
   ): Promise<PublishResult> {
+    const allAffLinks = Array.isArray(item.affiliateLinks)
+      ? item.affiliateLinks.filter((l) => l && typeof l.url === "string" && l.url.trim())
+      : [];
+    const shopeeLinks = allAffLinks.filter(
+      (l) =>
+        l.platform === "shopee" ||
+        /shopee\.|shp\.ee|s\.shopee/i.test(l.url),
+    );
+    const commentLinks =
+      shopeeLinks.length > 0
+        ? shopeeLinks
+        : allAffLinks.filter((l) => l.platform !== "tiktokshop");
+
+    // Strip any raw URLs from caption so Facebook never throttles Reels/Video reach
+    const cleanBody = String(item.body || "")
+      .replace(/https?:\/\/\S+/gi, "")
+      .trim();
+
     const caption = [
       item.title,
       "",
-      item.body,
-      item.cta ? `\n👉 ${item.cta}` : "",
+      cleanBody,
+      commentLinks.length > 0
+        ? "\n🎀 Link săn sale mình để ngay dưới bình luận nhé 👇"
+        : item.cta
+          ? `\n👉 ${item.cta}`
+          : "",
       item.hashtags.length ? `\n${item.hashtags.join(" ")}` : "",
     ]
       .join("\n")
@@ -223,10 +245,42 @@ export class FacebookAdapter implements ChannelAdapter {
           log: `[LIVE ERROR] Meta Video API: ${data.error?.message || res.statusText}`,
         };
       }
+
+      let commentNote = "";
+      if (commentLinks.length > 0 && data.id) {
+        try {
+          // Brief pause so Facebook finishes indexing the newly created video before commenting
+          await new Promise((r) => setTimeout(r, 2500));
+          const lines = commentLinks.map((l) =>
+            l.label ? `👉 ${l.label}: ${l.url.trim()}` : `👉 ${l.url.trim()}`,
+          );
+          const commentMessage = `🛒 Link săn sale Shopee cho mấy bà nè:\n${lines.join("\n")}`;
+          const cRes = await fetch(
+            `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(data.id)}/comments`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                message: commentMessage,
+                access_token: accessToken,
+              }),
+            },
+          );
+          const cData = await cRes.json().catch(() => ({}));
+          if (cRes.ok && cData.id) {
+            commentNote = ` · Đã tự động bình luận ${commentLinks.length} link Shopee!`;
+          } else {
+            commentNote = ` · Lưu ý: chưa tự bình luận được (${cData.error?.message || cRes.status}), bạn bình luận tay link Shopee nhé.`;
+          }
+        } catch {
+          commentNote = " · Lưu ý: chưa tự bình luận được link Shopee, bạn dán tay dưới video nhé.";
+        }
+      }
+
       return {
         ok: true,
         externalPostId: data.id,
-        log: `[LIVE] Đã đăng Video lên Facebook Page ${pageId} (Video ID: ${data.id}).`,
+        log: `[LIVE] Đã đăng Video lên Facebook Page ${pageId} (Video ID: ${data.id})${commentNote}`,
       };
     } catch (err) {
       return {
