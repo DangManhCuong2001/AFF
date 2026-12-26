@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 21;
+  const BUILD = 22;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -648,7 +648,7 @@
     }
 
     const countIngredientChips = () =>
-      controls().filter((el) => /^Image ingredient$/i.test(label(el))).length;
+      controls().filter((el) => /^(?:Image\s+)?Ingredient$/i.test(label(el))).length;
 
     const stamp = Date.now().toString(36).slice(-5);
     for (let i = 0; i < images.length; i++) {
@@ -990,7 +990,7 @@
     // Ironclad safety guard: NEVER click Start generation unless at least 1 image/Start Frame
     // is actually attached in the prompt bar (prevents accidental Text-to-Video with random person!).
     const hasAttachedMedia =
-      controls().some((el) => /^Image ingredient$/i.test(label(el))) ||
+      controls().some((el) => /^(?:Image\s+)?Ingredient$/i.test(label(el))) ||
       countAttachedImages() > 0;
     if (!hasAttachedMedia) {
       throw error("FLOW_START_FRAME_MISSING");
