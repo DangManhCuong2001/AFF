@@ -240,6 +240,35 @@ async function reportFailure(id, code, uncertain, detail) {
     body: JSON.stringify({ code, uncertain, ...(detail ? { detail } : {}) }),
   });
 }
+async function trustedClick(tabId, x, y) {
+  const target = { tabId };
+  await chrome.debugger.attach(target, "1.3");
+  try {
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x,
+      y,
+      button: "none",
+    });
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x,
+      y,
+      button: "left",
+      clickCount: 1,
+    });
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x,
+      y,
+      button: "left",
+      clickCount: 1,
+    });
+  } finally {
+    await chrome.debugger.detach(target).catch(() => {});
+  }
+}
+
 async function perform(job) {
   activeJob = true;
   let submitted = false;
@@ -283,18 +312,35 @@ async function perform(job) {
       } catch {}
     }
     const isFlow = await isCurrentTabFlow();
-    const result = isFlow
-      ? await flowPage("generate-create", {
-          id: job.id,
-          prompt: job.prompt,
-          ...(job.durationSec ? { durationSec: job.durationSec } : {}),
-          ...(job.engine === "flow-image" ? { flowMode: "image" } : {}),
-          ...(job.engine === "fashion-ingredients" || job.engine === "flow-image"
-            ? { images: job.images }
-            : { image: job.image }),
-          confirmGeneration: true,
-        })
-      : ["create-ui", "fashion-ingredients"].includes(job.engine)
+    let result;
+    if (isFlow) {
+      const flowPayload = {
+        id: job.id,
+        prompt: job.prompt,
+        ...(job.durationSec ? { durationSec: job.durationSec } : {}),
+        ...(job.engine === "flow-image" ? { flowMode: "image" } : {}),
+        ...(job.engine === "fashion-ingredients" || job.engine === "flow-image"
+          ? { images: job.images }
+          : { image: job.image }),
+        confirmGeneration: true,
+      };
+      const prep = await flowPage("prepare-generate", flowPayload);
+      if (!prep?.ok) {
+        result = prep;
+      } else {
+        // Dispatch a real hardware-trusted mouse click (isTrusted=true) on the Start generation arrow!
+        try {
+          await trustedClick(selectedTab, prep.clickX, prep.clickY);
+        } catch {
+          // Fallback to regular generate-create if debugger permission is unavailable
+          result = await flowPage("generate-create", flowPayload);
+        }
+        if (!result) {
+          result = await flowPage("wait-generate", { flowMode: prep.flowMode });
+        }
+      }
+    } else {
+      result = ["create-ui", "fashion-ingredients"].includes(job.engine)
         ? await nativePage("generate-create", {
             id: job.id,
             prompt: job.prompt,
@@ -309,6 +355,7 @@ async function perform(job) {
             image: job.image,
             uploadOnly: job.kind === "upload",
           });
+    }
     if (!result?.ok) {
       await reportFailure(
         job.id,

@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 26;
+  const BUILD = 27;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1214,6 +1214,232 @@
     throw error("FLOW_GENERATE_TIMEOUT", true);
   }
 
+  async function prepareGenerate(job) {
+    const prompt = String(job?.prompt || "").trim();
+    const images = Array.isArray(job?.images)
+      ? job.images.filter((s) => typeof s === "string" && s.startsWith("data:"))
+      : job?.image
+        ? [job.image]
+        : [];
+    if (!prompt) throw error("FLOW_PROMPT_MISSING");
+    if (!images.length) throw error("FLOW_IMAGE_MISSING");
+
+    const beforeDomVideos = new Set(allVideoUrls());
+    const beforeNetVideos = new Set(capturedVideoUrls);
+    const getGalleryImgSrcs = () =>
+      [...document.querySelectorAll("img")]
+        .filter(
+          (img) =>
+            visible(img) &&
+            img.naturalWidth >= 150 &&
+            !promptContainer().contains(img),
+        )
+        .map((img) => img.currentSrc || img.src || "")
+        .filter(Boolean);
+    const beforeGalleryImgs = new Set(getGalleryImgSrcs());
+
+    const flowMode =
+      job?.flowMode === "image"
+        ? "image"
+        : images.length === 1
+          ? "frames"
+          : "ingredients";
+    await ensureIngredientsMode();
+    await configurePortraitFast(flowMode);
+    await uploadImages(images);
+    await fillPrompt(prompt);
+
+    const hasAttachedMedia =
+      controls().some((el) => /^(?:Image\s+)?Ingredient$/i.test(label(el))) ||
+      countAttachedImages() > 0;
+    if (!hasAttachedMedia) {
+      throw error("FLOW_START_FRAME_MISSING");
+    }
+
+    const genBtn = await until(
+      () => {
+        const b = findGenerateButton();
+        return b && !b.disabled && b.getAttribute("aria-disabled") !== "true"
+          ? b
+          : null;
+      },
+      "FLOW_GENERATE_NOT_READY",
+      20000,
+    );
+
+    if (controls().some((el) => /^Add to prompt$/i.test(label(el)))) {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+      );
+      await pause(300);
+    }
+
+    for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
+    const beforeBlockedCount = (
+      document.body.innerText.match(
+        /This result was blocked|You will be refunded/gi,
+      ) || []
+    ).length;
+
+    genBtn.scrollIntoView?.({ block: "center" });
+    await pause(150);
+    const rect = genBtn.getBoundingClientRect();
+    window.__affFlowPendingRun = {
+      flowMode,
+      beforeDomVideos,
+      beforeNetVideos,
+      beforeGalleryImgs,
+      beforeBlockedCount,
+    };
+    return {
+      ok: true,
+      flowMode,
+      clickX: Math.round(rect.left + rect.width / 2),
+      clickY: Math.round(rect.top + rect.height / 2),
+    };
+  }
+
+  async function waitGenerate() {
+    const ctx = window.__affFlowPendingRun;
+    if (!ctx) throw error("FLOW_PENDING_RUN_MISSING");
+    const {
+      flowMode,
+      beforeDomVideos,
+      beforeNetVideos,
+      beforeGalleryImgs,
+      beforeBlockedCount,
+    } = ctx;
+    const getGalleryImgSrcs = () =>
+      [...document.querySelectorAll("img")]
+        .filter(
+          (img) =>
+            visible(img) &&
+            img.naturalWidth >= 150 &&
+            !promptContainer().contains(img),
+        )
+        .map((img) => img.currentSrc || img.src || "")
+        .filter(Boolean);
+
+    if (flowMode === "image") {
+      await pause(1500);
+      const imgEnd = Date.now() + 2 * 60 * 1000;
+      while (Date.now() < imgEnd) {
+        const nowBlocked = (
+          document.body.innerText.match(
+            /This result was blocked|You will be refunded/gi,
+          ) || []
+        ).length;
+        if (nowBlocked > beforeBlockedCount) {
+          throw error("FLOW_SAFETY_BLOCKED_REFUNDED", false);
+        }
+        const foundImg = [...document.querySelectorAll("img")].find((img) => {
+          if (!visible(img) || !img.complete) return false;
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          const isSmallSquare = w < 400 && Math.abs(w - h) <= 24;
+          if (isSmallSquare || w < 180 || h < 220) return false;
+          if (promptContainer().contains(img)) return false;
+          const src = img.currentSrc || img.src || "";
+          if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src)) return false;
+          if (/spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
+          return true;
+        });
+        if (foundImg) {
+          const src = foundImg.currentSrc || foundImg.src;
+          returnedUrls.add(src);
+          await pause(1200);
+          return {
+            ok: true,
+            kind: "image",
+            url: src,
+            width: foundImg.naturalWidth || 1080,
+            height: foundImg.naturalHeight || 1920,
+            engine: "flow-image",
+          };
+        }
+        await pause(1000);
+      }
+      throw error("FLOW_IMAGE_GENERATE_TIMEOUT", true);
+    }
+
+    const warmupEnd = Date.now() + 20000;
+    while (Date.now() < warmupEnd) {
+      for (const u of allVideoUrls()) beforeDomVideos.add(u);
+      for (const u of capturedVideoUrls) beforeNetVideos.add(u);
+      for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
+      await pause(1000);
+    }
+
+    const end = Date.now() + 8 * 60 * 1000;
+    let openedNewCard = false;
+    while (Date.now() < end) {
+      const nowBlockedCount = (
+        document.body.innerText.match(
+          /This result was blocked|You will be refunded/gi,
+        ) || []
+      ).length;
+      if (nowBlockedCount > beforeBlockedCount) {
+        throw error("FLOW_SAFETY_BLOCKED_REFUNDED", false);
+      }
+      const domNew = allVideoUrls().find(
+        (u) => !beforeDomVideos.has(u) && !returnedUrls.has(u),
+      );
+      if (domNew) {
+        returnedUrls.add(domNew);
+        await pause(1200);
+        if (openedNewCard) {
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
+        }
+        return {
+          ok: true,
+          url: domNew,
+          width: 720,
+          height: 1280,
+          engine: "flow-ui",
+        };
+      }
+      const netNew = capturedVideoUrls.find(
+        (u) => !beforeNetVideos.has(u) && !returnedUrls.has(u),
+      );
+      if (netNew) {
+        returnedUrls.add(netNew);
+        await pause(1200);
+        return {
+          ok: true,
+          url: netNew,
+          width: 720,
+          height: 1280,
+          engine: "flow-ui",
+        };
+      }
+      if (!openedNewCard) {
+        const newImg = [...document.querySelectorAll("img")].find(
+          (img) =>
+            visible(img) &&
+            img.naturalWidth >= 150 &&
+            !promptContainer().contains(img) &&
+            (img.currentSrc || img.src) &&
+            !beforeGalleryImgs.has(img.currentSrc || img.src),
+        );
+        if (newImg) {
+          const card = newImg.closest('button,[role="button"],a,div') || newImg;
+          card.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+          card.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+          await pause(800);
+          if (!allVideoUrls().some((u) => !beforeDomVideos.has(u))) {
+            press(card);
+            openedNewCard = true;
+            await pause(1500);
+          }
+        }
+      }
+      await pause(1500);
+    }
+    throw error("FLOW_GENERATE_TIMEOUT", true);
+  }
+
   const api = Object.freeze({
     build: BUILD,
     dispose: () => {
@@ -1252,6 +1478,12 @@
             await pause(400);
           }
           return inspect();
+        }
+        if (action === "prepare-generate") {
+          return await prepareGenerate(job);
+        }
+        if (action === "wait-generate") {
+          return await waitGenerate();
         }
         if (action === "generate-create") {
           return await generate(job);
