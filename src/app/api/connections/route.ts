@@ -203,8 +203,9 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // Otherwise treat as a Page Access Token directly (query safe fields id,name)
-      const target = pageId || "me";
+      // Otherwise treat as a Page Access Token directly — ALWAYS query "me" first so pasting a new Page Token
+      // never gets stuck showing the old Page ID that was still sitting in the form input!
+      const target = "me";
       const res = await fetch(
         `https://graph.facebook.com/v21.0/${encodeURIComponent(target)}?fields=id,name&access_token=${encodeURIComponent(accessToken)}`,
         { signal: AbortSignal.timeout(10_000) }
