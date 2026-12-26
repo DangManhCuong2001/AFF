@@ -187,36 +187,37 @@ export class FacebookAdapter implements ChannelAdapter {
         ? shopeeLinks
         : allAffLinks.filter((l) => l.platform !== "tiktokshop");
 
-    // Clean title & body: strip raw URLs and internal technical tags like "(Lina ...)" or "Full HD 1080p"
+    // Keep Facebook Reels caption ultra-short (2-3 lines max, no "...Xem thêm" cut-off)
     const cleanTitle = String(item.title || "")
       .replace(/\s*\((?:Lina|Test|Vids|Flow)[^)]*\)/gi, "")
       .replace(/\s*·\s*\d+s\b[^)]*/gi, "")
+      .replace(/https?:\/\/\S+/gi, "")
       .trim();
     const rawBody = String(item.body || "")
       .replace(/https?:\/\/\S+/gi, "")
       .trim();
     const isInternalTechBody = /^(?:Lina\s*v\d|Full HD|OOTD\s*\d+s)/i.test(rawBody);
-    const cleanBody = isInternalTechBody
-      ? `Mặc lên vừa xinh vừa thoải mái luôn mấy bà ơi ✨`
-      : rawBody;
+    const headline =
+      cleanTitle || (!isInternalTechBody ? rawBody.split(/\r?\n/)[0].trim() : "Lên đồ xinh mỗi ngày 🎀");
 
-    // Never post #tiktokshop or #tiktok hashtags on Facebook Reels!
+    // Never post #tiktokshop or #tiktok hashtags on Facebook Reels; keep max 3 short hashtags
     const fbHashtags = (Array.isArray(item.hashtags) ? item.hashtags : [])
-      .filter((h) => !/^#?tiktok/i.test(String(h || "").trim()));
+      .map((h) => String(h || "").trim())
+      .filter((h) => h && !/^#?tiktok/i.test(h))
+      .slice(0, 3);
     const finalHashtags =
       fbHashtags.length > 0
         ? fbHashtags
-        : ["#ChiMacGi", "#thoitrangnu", "#OOTD", "#macdep", "#xuhuong"];
+        : ["#ChiMacGi", "#OOTD", "#thoitrangnu"];
 
     const caption = [
-      cleanTitle,
-      cleanBody ? `\n${cleanBody}` : "",
+      headline,
       commentLinks.length > 0
-        ? "\n🎀 Link săn sale mình để ngay dưới bình luận nhé 👇"
+        ? "Link đồ ở bình luận nhé 👇"
         : item.cta
-          ? `\n👉 ${item.cta}`
+          ? item.cta
           : "",
-      `\n${finalHashtags.join(" ")}`,
+      finalHashtags.join(" "),
     ]
       .filter(Boolean)
       .join("\n")

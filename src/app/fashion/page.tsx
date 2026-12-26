@@ -769,10 +769,8 @@ export default function FashionStudioPage() {
       }
 
       const cleanProductTitle =
-        productName.trim() || "Bộ đồ xinh mặc mỗi ngày";
-      const naturalCaption =
-        script ||
-        `Mấy bà ơi mẫu ${cleanProductTitle} này mặc lên xinh xỉu luôn á, chất vải mềm mát mặc siêu thích 🎀`;
+        productName.trim() || "Lên đồ xinh mỗi ngày 🎀";
+      const naturalCaption = script || cleanProductTitle;
       const saveRes = await fetch("/api/content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -781,7 +779,7 @@ export default function FashionStudioPage() {
           productId: selectedProductId || null,
           title: cleanProductTitle,
           body: naturalCaption,
-          hashtags: ["#ChiMacGi", "#thoitrangnu", "#OOTD", "#macdep", "#xuhuong"],
+          hashtags: ["#ChiMacGi", "#OOTD", "#thoitrangnu"],
           videoUrl: publicVideoUrl,
           durationSec,
         }),
