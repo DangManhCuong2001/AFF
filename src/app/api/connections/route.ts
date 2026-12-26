@@ -2,9 +2,133 @@ import { NextRequest, NextResponse } from "next/server";
 import { store } from "@/lib/db/store";
 import { tikTokTokenStore } from "@/lib/tiktok/token-store";
 import { getTikTokConfig } from "@/lib/tiktok/auth";
-import type { PlatformId } from "@/types/domain";
+import type {
+  ChannelConnection,
+  FacebookPageAccount,
+  PlatformId,
+} from "@/types/domain";
 
 const ALL_PLATFORMS: PlatformId[] = ["facebook", "tiktok", "threads", "shopee"];
+
+function getExistingFbPages(
+  channel: ChannelConnection | null
+): FacebookPageAccount[] {
+  const pages = Array.isArray(channel?.credentials?.pages)
+    ? channel.credentials.pages.filter((p) => p?.pageId && p?.accessToken)
+    : [];
+  const legacyId = channel?.credentials?.pageId?.trim();
+  const legacyToken = channel?.credentials?.accessToken?.trim();
+  if (
+    legacyId &&
+    legacyToken &&
+    !pages.some((p) => p.pageId === legacyId)
+  ) {
+    return [
+      {
+        pageId: legacyId,
+        name: channel?.accountName || `Page ${legacyId}`,
+        accessToken: legacyToken,
+        addedAt: channel?.updatedAt || new Date().toISOString(),
+      },
+      ...pages,
+    ];
+  }
+  return pages;
+}
+
+function mergeFbPages(
+  existing: FacebookPageAccount[],
+  incoming: FacebookPageAccount[]
+): FacebookPageAccount[] {
+  const map = new Map<string, FacebookPageAccount>();
+  for (const p of existing) {
+    if (p.pageId && p.accessToken) map.set(p.pageId, p);
+  }
+  for (const p of incoming) {
+    if (p.pageId && p.accessToken) {
+      map.set(p.pageId, {
+        ...map.get(p.pageId),
+        ...p,
+        addedAt: p.addedAt || map.get(p.pageId)?.addedAt || new Date().toISOString(),
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+async function resolveFacebookPagesFromToken(
+  rawToken: string
+): Promise<{ ok: true; pages: FacebookPageAccount[]; isNeverExpiring: boolean } | { ok: false; error: string }> {
+  let workingToken = rawToken.trim();
+  let isNeverExpiring = false;
+  const appId = process.env.FACEBOOK_APP_ID?.trim();
+  const appSecret = process.env.FACEBOOK_APP_SECRET?.trim();
+  if (appId && appSecret) {
+    try {
+      const exRes = await fetch(
+        `https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${encodeURIComponent(appId)}&client_secret=${encodeURIComponent(appSecret)}&fb_exchange_token=${encodeURIComponent(workingToken)}`,
+        { signal: AbortSignal.timeout(10_000) }
+      );
+      const exData = await exRes.json().catch(() => ({}));
+      if (exRes.ok && typeof exData.access_token === "string") {
+        workingToken = exData.access_token;
+        isNeverExpiring = true;
+      }
+    } catch {
+      // fall back to original token
+    }
+  }
+
+  // Try /me/accounts first (if User Access Token -> returns ALL Fanpages the user manages!)
+  const accountsRes = await fetch(
+    `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token&limit=50&access_token=${encodeURIComponent(workingToken)}`,
+    { signal: AbortSignal.timeout(10_000) }
+  );
+  const accountsData = await accountsRes.json().catch(() => ({}));
+  if (
+    accountsRes.ok &&
+    Array.isArray(accountsData.data) &&
+    accountsData.data.length > 0
+  ) {
+    const now = new Date().toISOString();
+    const pages: FacebookPageAccount[] = accountsData.data
+      .filter((p: { id?: string; name?: string }) => p?.id)
+      .map((p: { id: string; name?: string; access_token?: string }) => ({
+        pageId: String(p.id),
+        name: String(p.name || `Page ${p.id}`),
+        accessToken: String(p.access_token || workingToken),
+        addedAt: now,
+      }));
+    if (pages.length > 0) {
+      return { ok: true, pages, isNeverExpiring };
+    }
+  }
+
+  // Otherwise treat as a Page Access Token directly via /me
+  const meRes = await fetch(
+    `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(rawToken.trim())}`,
+    { signal: AbortSignal.timeout(10_000) }
+  );
+  const meData = await meRes.json().catch(() => ({}));
+  if (!meRes.ok || meData.error || !meData.id) {
+    return {
+      ok: false,
+      error: meData.error?.message || `Meta Graph API lỗi (HTTP ${meRes.status}).`,
+    };
+  }
+  return {
+    ok: true,
+    pages: [
+      {
+        pageId: String(meData.id),
+        name: String(meData.name || `Page ${meData.id}`),
+        accessToken: rawToken.trim(),
+        addedAt: new Date().toISOString(),
+      },
+    ],
+    isNeverExpiring: false,
+  };
+}
 
 export async function GET() {
   try {
@@ -55,6 +179,112 @@ export async function GET() {
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
+
+    // Add one or more Facebook Fanpages via Page Token or User Token (keeps existing pages!)
+    if (body.action === "add_fb_page") {
+      const token = String(body.accessToken || "").trim();
+      if (!token) {
+        return NextResponse.json(
+          { error: "Vui lòng dán Page Access Token hoặc User Access Token." },
+          { status: 400 }
+        );
+      }
+      const resolved = await resolveFacebookPagesFromToken(token);
+      if (!resolved.ok) {
+        return NextResponse.json({ error: resolved.error }, { status: 400 });
+      }
+      const existing = await store.getChannel("facebook");
+      const currentPages = getExistingFbPages(existing);
+      const nextPages = mergeFbPages(currentPages, resolved.pages);
+      const activePageId =
+        existing?.credentials?.pageId || resolved.pages[0].pageId;
+      const activePage =
+        nextPages.find((p) => p.pageId === activePageId) || nextPages[0];
+
+      const updated = await store.upsertChannel("facebook", {
+        mode: "live",
+        accountName: activePage.name,
+        credentials: {
+          ...(existing?.credentials || {}),
+          pageId: activePage.pageId,
+          accessToken: activePage.accessToken,
+          pages: nextPages,
+        },
+        isActive: true,
+      });
+
+      const names = resolved.pages.map((p) => `"${p.name}"`).join(", ");
+      return NextResponse.json({
+        ok: true,
+        channel: updated,
+        pages: nextPages,
+        addedPages: resolved.pages,
+        message:
+          resolved.pages.length > 1
+            ? `Đã thêm ${resolved.pages.length} Fanpage: ${names}!`
+            : `Đã thêm Fanpage ${names} (ID: ${resolved.pages[0].pageId})!`,
+      });
+    }
+
+    if (body.action === "set_default_fb_page") {
+      const targetPageId = String(body.pageId || "").trim();
+      const existing = await store.getChannel("facebook");
+      const currentPages = getExistingFbPages(existing);
+      const target = currentPages.find((p) => p.pageId === targetPageId);
+      if (!target) {
+        return NextResponse.json(
+          { error: "Không tìm thấy Fanpage cần đặt mặc định." },
+          { status: 404 }
+        );
+      }
+      const updated = await store.upsertChannel("facebook", {
+        mode: "live",
+        accountName: target.name,
+        credentials: {
+          ...(existing?.credentials || {}),
+          pageId: target.pageId,
+          accessToken: target.accessToken,
+          pages: currentPages,
+        },
+        isActive: true,
+      });
+      return NextResponse.json({
+        ok: true,
+        channel: updated,
+        pages: currentPages,
+        message: `Đã đặt "${target.name}" làm Fanpage mặc định!`,
+      });
+    }
+
+    if (body.action === "delete_fb_page") {
+      const targetPageId = String(body.pageId || "").trim();
+      const existing = await store.getChannel("facebook");
+      const currentPages = getExistingFbPages(existing);
+      const nextPages = currentPages.filter((p) => p.pageId !== targetPageId);
+      const nextDefault =
+        existing?.credentials?.pageId === targetPageId
+          ? nextPages[0] || null
+          : nextPages.find((p) => p.pageId === existing?.credentials?.pageId) ||
+            nextPages[0] ||
+            null;
+
+      const updated = await store.upsertChannel("facebook", {
+        mode: nextDefault ? "live" : "sandbox",
+        accountName: nextDefault?.name || "",
+        credentials: {
+          ...(existing?.credentials || {}),
+          pageId: nextDefault?.pageId || "",
+          accessToken: nextDefault?.accessToken || "",
+          pages: nextPages,
+        },
+        isActive: true,
+      });
+      return NextResponse.json({
+        ok: true,
+        channel: updated,
+        pages: nextPages,
+      });
+    }
 
     // Save Facebook target Groups list without overwriting FB credentials
     if (body.action === "save_fb_groups") {
@@ -135,98 +365,30 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // If FACEBOOK_APP_ID & FACEBOOK_APP_SECRET are set in .env, automatically exchange
-      // short-lived User Token -> Long-Lived User Token -> Never-Expiring Page Access Token!
-      let workingToken = accessToken;
-      let isNeverExpiring = false;
-      const appId = process.env.FACEBOOK_APP_ID?.trim();
-      const appSecret = process.env.FACEBOOK_APP_SECRET?.trim();
-      if (appId && appSecret) {
-        try {
-          const exRes = await fetch(
-            `https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${encodeURIComponent(appId)}&client_secret=${encodeURIComponent(appSecret)}&fb_exchange_token=${encodeURIComponent(accessToken)}`,
-            { signal: AbortSignal.timeout(10_000) }
-          );
-          const exData = await exRes.json().catch(() => ({}));
-          if (exRes.ok && typeof exData.access_token === "string") {
-            workingToken = exData.access_token;
-            isNeverExpiring = true;
-          }
-        } catch {
-          // fall back to original token
-        }
-      }
-
-      // Check /me/accounts first: if user pasted a User Access Token, auto-extract their Fanpage & real Page Access Token!
-      const accountsRes = await fetch(
-        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,fan_count&access_token=${encodeURIComponent(workingToken)}`,
-        { signal: AbortSignal.timeout(10_000) }
-      );
-      const accountsData = await accountsRes.json().catch(() => ({}));
-
-      if (
-        accountsRes.ok &&
-        Array.isArray(accountsData.data) &&
-        accountsData.data.length > 0
-      ) {
-        const picked =
-          (pageId
-            ? accountsData.data.find(
-                (p: { id: string }) => p.id === pageId
-              )
-            : null) || accountsData.data[0];
-
-        const resolvedToken = picked.access_token || workingToken;
-        await store.upsertChannel("facebook", {
-          mode: "live",
-          accountName: picked.name,
-          credentials: {
-            ...(channel?.credentials || {}),
-            pageId: picked.id,
-            accessToken: resolvedToken,
-            adAccountId: body.adAccountId ?? channel?.credentials?.adAccountId ?? "",
-            verifyToken:
-              body.verifyToken ||
-              channel?.credentials?.verifyToken ||
-              "automkt_verify_token",
-          },
-          isActive: true,
-        });
-
-        return NextResponse.json({
-          ok: true,
-          platform,
-          accountId: picked.id,
-          accountName: picked.name,
-          resolvedPageToken: resolvedToken,
-          message: `Kết nối & đã tự động lưu Fanpage "${picked.name}" (ID: ${picked.id})${isNeverExpiring ? " với Page Token VĨNH VIỄN (không hết hạn)" : ""}! Bạn có thể qua Kho nội dung đăng bài thật ngay.`,
-        });
-      }
-
-      // Otherwise treat as a Page Access Token directly — ALWAYS query "me" first so pasting a new Page Token
-      // never gets stuck showing the old Page ID that was still sitting in the form input!
-      const target = "me";
-      const res = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(target)}?fields=id,name&access_token=${encodeURIComponent(accessToken)}`,
-        { signal: AbortSignal.timeout(10_000) }
-      );
-      const data = await res.json();
-      if (!res.ok || data.error) {
+      const resolved = await resolveFacebookPagesFromToken(accessToken);
+      if (!resolved.ok) {
         return NextResponse.json({
           ok: false,
           platform,
-          message:
-            data.error?.message || `Meta Graph API lỗi (HTTP ${res.status}).`,
+          message: resolved.error,
         });
       }
 
+      const currentPages = getExistingFbPages(channel);
+      const nextPages = mergeFbPages(currentPages, resolved.pages);
+      const picked =
+        (pageId
+          ? resolved.pages.find((p) => p.pageId === pageId)
+          : null) || resolved.pages[0];
+
       await store.upsertChannel("facebook", {
         mode: "live",
-        accountName: data.name,
+        accountName: picked.name,
         credentials: {
           ...(channel?.credentials || {}),
-          pageId: data.id,
-          accessToken,
+          pageId: picked.pageId,
+          accessToken: picked.accessToken,
+          pages: nextPages,
           adAccountId: body.adAccountId ?? channel?.credentials?.adAccountId ?? "",
           verifyToken:
             body.verifyToken ||
@@ -239,9 +401,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         platform,
-        accountId: data.id,
-        accountName: data.name,
-        message: `Kết nối & đã tự động lưu Facebook Page "${data.name}" (ID: ${data.id}) ở chế độ LIVE!`,
+        accountId: picked.pageId,
+        accountName: picked.name,
+        resolvedPageToken: picked.accessToken,
+        pages: nextPages,
+        message:
+          resolved.pages.length > 1
+            ? `Kết nối & đã tự động lưu ${resolved.pages.length} Fanpage (mặc định: "${picked.name}")${resolved.isNeverExpiring ? " với Page Token VĨNH VIỄN" : ""}!`
+            : `Kết nối & đã tự động lưu Facebook Page "${picked.name}" (ID: ${picked.pageId})${resolved.isNeverExpiring ? " với Page Token VĨNH VIỄN" : ""}!`,
       });
     }
 

@@ -32,6 +32,7 @@ import type {
   ContentItem,
   ContentStatus,
   FacebookGroup,
+  FacebookPageAccount,
   PlatformId,
   Product,
   VideoAffiliateLink,
@@ -136,6 +137,7 @@ function ContentLibraryInner() {
   const [newLinkUrl, setNewLinkUrl] = useState("");
   const [savingLinkId, setSavingLinkId] = useState<string | null>(null);
   const [aigcByVideoId, setAigcByVideoId] = useState<Record<string, boolean>>({});
+  const [selectedFbPageByItem, setSelectedFbPageByItem] = useState<Record<string, string>>({});
 
   const setFeedback = (
     msg: { type: "success" | "error" | "info"; text: string } | null
@@ -302,10 +304,34 @@ function ContentLibraryInner() {
     [products]
   );
 
-  const fbGroups: FacebookGroup[] = useMemo(() => {
-    const fb = channels.find((c) => c.platform === "facebook");
-    return fb?.credentials?.groups || [];
-  }, [channels]);
+  const fbChannel = useMemo(
+    () => channels.find((c) => c.platform === "facebook"),
+    [channels]
+  );
+
+  const fbGroups: FacebookGroup[] = useMemo(
+    () => fbChannel?.credentials?.groups || [],
+    [fbChannel]
+  );
+
+  const fbPages: FacebookPageAccount[] = useMemo(() => {
+    const pages = Array.isArray(fbChannel?.credentials?.pages)
+      ? fbChannel.credentials.pages.filter((p) => p?.pageId && p?.accessToken)
+      : [];
+    if (pages.length > 0) return pages;
+    if (fbChannel?.credentials?.pageId && fbChannel?.credentials?.accessToken) {
+      return [
+        {
+          pageId: fbChannel.credentials.pageId,
+          name: fbChannel.accountName || `Page ${fbChannel.credentials.pageId}`,
+          accessToken: fbChannel.credentials.accessToken,
+        },
+      ];
+    }
+    return [];
+  }, [fbChannel]);
+
+  const defaultFbPageId = fbChannel?.credentials?.pageId || fbPages[0]?.pageId || "";
 
   const postCount = useMemo(
     () => contents.filter((c) => c.mediaType !== "video").length,
@@ -448,18 +474,31 @@ function ContentLibraryInner() {
     }
   }
 
-  async function handlePublish(id: string, targetPlatform?: PlatformId) {
+  async function handlePublish(
+    id: string,
+    targetPlatform?: PlatformId,
+    facebookPageId?: string
+  ) {
     setPublishingId(`${id}:${targetPlatform || "default"}`);
+    const resolvedFbPageId =
+      facebookPageId || selectedFbPageByItem[id] || defaultFbPageId || undefined;
+    const resolvedFbPageName = resolvedFbPageId
+      ? fbPages.find((p) => p.pageId === resolvedFbPageId)?.name
+      : undefined;
     const pLabel =
       targetPlatform === "tiktok"
         ? "TikTok"
         : targetPlatform === "facebook"
-          ? "Facebook Reels"
+          ? resolvedFbPageName
+            ? `FB Reels (${resolvedFbPageName})`
+            : "Facebook Reels"
           : targetPlatform === "threads"
             ? "Threads"
             : targetPlatform === "shopee"
               ? "Shopee"
-              : "kênh đã chọn";
+              : resolvedFbPageName
+                ? `Facebook (${resolvedFbPageName})`
+                : "kênh đã chọn";
     showToast({
       type: "info",
       text: `Đang đăng lên ${pLabel}... Vui lòng đợi vài giây!`,
@@ -472,6 +511,7 @@ function ContentLibraryInner() {
         body: JSON.stringify({
           action: "publish",
           ...(targetPlatform ? { targetPlatform } : {}),
+          ...(resolvedFbPageId ? { facebookPageId: resolvedFbPageId } : {}),
           isAigc: Boolean(aigcByVideoId[id]),
         }),
       });
@@ -1218,16 +1258,62 @@ function ContentLibraryInner() {
                         />
                         <span>Gắn nhãn &ldquo;Nội dung do AI tạo&rdquo; khi đăng TikTok</span>
                       </label>
+                      {fbPages.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] text-zinc-400">
+                            Fanpage FB:
+                          </span>
+                          <select
+                            value={selectedFbPageByItem[item.id] || defaultFbPageId}
+                            onChange={(e) =>
+                              setSelectedFbPageByItem((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                            className="rounded-lg bg-black/60 border border-blue-500/35 px-2.5 py-1 text-[11px] text-blue-200 focus:outline-none focus:border-blue-400"
+                          >
+                            {fbPages.map((p) => (
+                              <option key={p.pageId} value={p.pageId}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                          {(item.publishedPlatforms || [])
+                            .filter((r) => r.platform === "facebook" && !r.groupId && r.pageName)
+                            .map((r) => (
+                              <span
+                                key={`${r.pageId || r.pageName}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] text-emerald-300"
+                              >
+                                <CheckCircle2 className="w-2.5 h-2.5" />
+                                {r.pageName}
+                              </span>
+                            ))}
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-1.5">
                         {PLATFORM_META.map((pm) => {
-                          const published = item.publishedPlatforms?.some(
-                            (r) => r.platform === pm.id && !r.groupId
-                          );
+                          const currentFbPageId =
+                            selectedFbPageByItem[item.id] || defaultFbPageId;
+                          const published = item.publishedPlatforms?.some((r) => {
+                            if (r.groupId || r.platform !== pm.id) return false;
+                            if (pm.id === "facebook" && currentFbPageId && r.pageId) {
+                              return r.pageId === currentFbPageId;
+                            }
+                            return true;
+                          });
                           const isPub = publishingId === `${item.id}:${pm.id}`;
                           return (
                             <button
                               key={pm.id}
-                              onClick={() => handlePublish(item.id, pm.id)}
+                              onClick={() =>
+                                handlePublish(
+                                  item.id,
+                                  pm.id,
+                                  pm.id === "facebook" ? currentFbPageId : undefined
+                                )
+                              }
                               disabled={isPub}
                               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-all disabled:opacity-50 ${
                                 published
@@ -1262,16 +1348,44 @@ function ContentLibraryInner() {
                         Đăng Group FB ({groupRecords.length}/{fbGroups.length})
                       </Link>
 
-                      <button
-                        onClick={() => handlePublish(item.id)}
-                        disabled={publishingId === `${item.id}:default`}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg btn-pink-glow text-white text-xs font-semibold disabled:opacity-50"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        {publishingId === `${item.id}:default`
-                          ? "Đang đăng..."
-                          : `Đăng ${pMeta?.label}`}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.platform === "facebook" && fbPages.length > 1 && (
+                          <select
+                            value={selectedFbPageByItem[item.id] || defaultFbPageId}
+                            onChange={(e) =>
+                              setSelectedFbPageByItem((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                            className="rounded-lg bg-black/60 border border-blue-500/35 px-2.5 py-1.5 text-xs text-blue-200 focus:outline-none focus:border-blue-400"
+                          >
+                            {fbPages.map((p) => (
+                              <option key={p.pageId} value={p.pageId}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          onClick={() =>
+                            handlePublish(
+                              item.id,
+                              undefined,
+                              item.platform === "facebook"
+                                ? selectedFbPageByItem[item.id] || defaultFbPageId
+                                : undefined
+                            )
+                          }
+                          disabled={publishingId === `${item.id}:default`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg btn-pink-glow text-white text-xs font-semibold disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {publishingId === `${item.id}:default`
+                            ? "Đang đăng..."
+                            : `Đăng ${pMeta?.label}`}
+                        </button>
+                      </div>
                     </div>
                   )}
 

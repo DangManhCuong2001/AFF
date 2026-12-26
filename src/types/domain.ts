@@ -44,6 +44,13 @@ export interface FacebookGroup {
   privacy?: "public" | "private";
 }
 
+export interface FacebookPageAccount {
+  pageId: string;
+  name: string;
+  accessToken: string;
+  addedAt?: string;
+}
+
 export interface ChannelConnection {
   id: string;
   workspaceId: string;
@@ -56,6 +63,7 @@ export interface ChannelConnection {
     adAccountId?: string;
     verifyToken?: string;
     groups?: FacebookGroup[];
+    pages?: FacebookPageAccount[];
   };
   isActive: boolean;
   updatedAt: string;
@@ -81,6 +89,8 @@ export type ContentFormat =
 
 export interface PlatformPublishRecord {
   platform: PlatformId;
+  pageId?: string;
+  pageName?: string;
   groupId?: string;
   groupName?: string;
   externalPostId?: string;

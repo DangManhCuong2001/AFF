@@ -18,6 +18,7 @@ import type {
   ChannelConnection,
   ChannelMode,
   FacebookGroup,
+  FacebookPageAccount,
   PlatformId,
 } from "@/types/domain";
 
@@ -129,6 +130,11 @@ export default function ConnectionsPage() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Facebook Multi-Fanpage state
+  const [fbPages, setFbPages] = useState<FacebookPageAccount[]>([]);
+  const [newPageToken, setNewPageToken] = useState("");
+  const [addingPage, setAddingPage] = useState(false);
+
   // Facebook Target Groups state
   const [fbGroups, setFbGroups] = useState<FacebookGroup[]>([]);
   const [groupName, setGroupName] = useState("");
@@ -151,6 +157,22 @@ export default function ConnectionsPage() {
       for (const ch of (data.channels || []) as ChannelConnection[]) {
         if (ch.platform === "facebook") {
           setFbGroups(ch.credentials?.groups || []);
+          const savedPages = Array.isArray(ch.credentials?.pages)
+            ? ch.credentials.pages.filter((p) => p?.pageId && p?.accessToken)
+            : [];
+          if (savedPages.length > 0) {
+            setFbPages(savedPages);
+          } else if (ch.credentials?.pageId && ch.credentials?.accessToken) {
+            setFbPages([
+              {
+                pageId: ch.credentials.pageId,
+                name: ch.accountName || `Page ${ch.credentials.pageId}`,
+                accessToken: ch.credentials.accessToken,
+              },
+            ]);
+          } else {
+            setFbPages([]);
+          }
         }
         nextForms[ch.platform] = {
           mode: ch.mode,
@@ -234,6 +256,95 @@ export default function ConnectionsPage() {
             : {}),
           mode: "live",
         });
+      }
+      if (platform === "facebook" && Array.isArray(data.pages)) {
+        setFbPages(data.pages);
+      }
+    } finally {
+      setBusyPlatform(null);
+    }
+  }
+
+  async function handleAddFbPage() {
+    const token = newPageToken.trim();
+    if (!token) return;
+    setAddingPage(true);
+    setToast(null);
+    try {
+      const res = await fetch("/api/connections", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add_fb_page", accessToken: token }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setTestResults((prev) => ({
+          ...prev,
+          facebook: {
+            ok: false,
+            message: data.error || "Không thể thêm Fanpage.",
+            checkedAt: new Date().toLocaleTimeString("vi-VN"),
+          },
+        }));
+        return;
+      }
+      if (Array.isArray(data.pages)) setFbPages(data.pages);
+      if (data.channel) {
+        updateField("facebook", {
+          accountName: data.channel.accountName || "",
+          pageId: data.channel.credentials?.pageId || "",
+          accessToken: data.channel.credentials?.accessToken || "",
+          mode: "live",
+        });
+      }
+      setNewPageToken("");
+      setToast(data.message || "Đã thêm Fanpage mới thành công!");
+    } finally {
+      setAddingPage(false);
+    }
+  }
+
+  async function handleSetDefaultFbPage(pageId: string) {
+    setBusyPlatform(`fb-default:${pageId}`);
+    try {
+      const res = await fetch("/api/connections", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_default_fb_page", pageId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.channel) {
+        if (Array.isArray(data.pages)) setFbPages(data.pages);
+        updateField("facebook", {
+          accountName: data.channel.accountName || "",
+          pageId: data.channel.credentials?.pageId || "",
+          accessToken: data.channel.credentials?.accessToken || "",
+          mode: "live",
+        });
+        setToast(data.message || "Đã đổi Fanpage mặc định!");
+      }
+    } finally {
+      setBusyPlatform(null);
+    }
+  }
+
+  async function handleDeleteFbPage(pageId: string) {
+    setBusyPlatform(`fb-del:${pageId}`);
+    try {
+      const res = await fetch("/api/connections", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_fb_page", pageId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.channel) {
+        if (Array.isArray(data.pages)) setFbPages(data.pages);
+        updateField("facebook", {
+          accountName: data.channel.accountName || "",
+          pageId: data.channel.credentials?.pageId || "",
+          accessToken: data.channel.credentials?.accessToken || "",
+        });
+        setToast("Đã xóa Fanpage khỏi danh sách.");
       }
     } finally {
       setBusyPlatform(null);
@@ -398,6 +509,98 @@ export default function ConnectionsPage() {
 
                 {/* Card Body */}
                 <div className="p-5 space-y-3.5">
+
+                  {/* Multi-Fanpage Manager inside Facebook card */}
+                  {card.id === "facebook" && (
+                    <div className="rounded-xl bg-blue-500/[0.06] border border-blue-500/25 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-blue-200">
+                          Danh sách Fanpage đã kết nối ({fbPages.length})
+                        </span>
+                        <span className="text-[10px] text-zinc-400">
+                          Dán Page Token hoặc User Token để thêm nhiều Page
+                        </span>
+                      </div>
+
+                      {fbPages.length > 0 && (
+                        <div className="space-y-1.5">
+                          {fbPages.map((p) => {
+                            const isDefault = p.pageId === f.pageId;
+                            return (
+                              <div
+                                key={p.pageId}
+                                className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 border text-xs ${
+                                  isDefault
+                                    ? "bg-blue-500/15 border-blue-400/40"
+                                    : "bg-black/45 border-white/10"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-semibold text-white truncate">
+                                      {p.name}
+                                    </span>
+                                    {isDefault && (
+                                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-semibold">
+                                        Mặc định
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-zinc-400 font-mono">
+                                    ID: {p.pageId}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {!isDefault && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSetDefaultFbPage(p.pageId)}
+                                      disabled={Boolean(busyPlatform)}
+                                      className="px-2 py-1 rounded-md bg-white/[0.06] hover:bg-blue-500/25 border border-white/10 text-[10px] font-medium text-blue-200"
+                                    >
+                                      Đặt mặc định
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteFbPage(p.pageId)}
+                                    disabled={Boolean(busyPlatform)}
+                                    className="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10"
+                                    title="Xóa Fanpage này"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="flex gap-2 pt-1">
+                        <input
+                          type="password"
+                          value={newPageToken}
+                          onChange={(e) => setNewPageToken(e.target.value)}
+                          placeholder="Dán Page Token (hoặc User Token) của Fanpage mới..."
+                          className="flex-1 rounded-lg bg-black/55 border border-white/15 px-2.5 py-1.5 text-xs text-white font-mono placeholder:text-zinc-500 focus:outline-none focus:border-blue-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddFbPage}
+                          disabled={addingPage || !newPageToken.trim()}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold disabled:opacity-50 shrink-0"
+                        >
+                          {addingPage ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5" />
+                          )}
+                          Thêm Page
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* TikTok OAuth quick bar */}
                   {card.id === "tiktok" && (

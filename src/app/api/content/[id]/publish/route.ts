@@ -65,6 +65,40 @@ export async function POST(
       );
     }
 
+    // Support selecting a specific Facebook Fanpage when multiple pages are connected
+    let effectiveConnection = connection;
+    let selectedFbPageId: string | undefined;
+    let selectedFbPageName: string | undefined;
+    if (targetPlatform === "facebook") {
+      const requestedPageId =
+        typeof body.facebookPageId === "string"
+          ? body.facebookPageId.trim()
+          : "";
+      const savedPages = Array.isArray(connection.credentials?.pages)
+        ? connection.credentials.pages
+        : [];
+      const matchedPage = requestedPageId
+        ? savedPages.find((p) => p.pageId === requestedPageId)
+        : savedPages.find((p) => p.pageId === connection.credentials?.pageId);
+
+      if (matchedPage) {
+        selectedFbPageId = matchedPage.pageId;
+        selectedFbPageName = matchedPage.name;
+        effectiveConnection = {
+          ...connection,
+          accountName: matchedPage.name,
+          credentials: {
+            ...connection.credentials,
+            pageId: matchedPage.pageId,
+            accessToken: matchedPage.accessToken,
+          },
+        };
+      } else {
+        selectedFbPageId = connection.credentials?.pageId || undefined;
+        selectedFbPageName = connection.accountName || undefined;
+      }
+    }
+
     // Attach up to 4 product images automatically so Fanpage posts always include photos
     let productImages: string[] = [];
     if (item.productId) {
@@ -85,16 +119,24 @@ export async function POST(
     const adapter = getChannelAdapter(targetPlatform);
     const result =
       item.mediaType === "video"
-        ? await adapter.publishVideo(enrichedItem, connection)
-        : await adapter.publishContent(enrichedItem, connection);
+        ? await adapter.publishVideo(enrichedItem, effectiveConnection)
+        : await adapter.publishContent(enrichedItem, effectiveConnection);
 
     const now = new Date().toISOString();
     const existingRecords = item.publishedPlatforms || [];
     const nextRecords = result.ok
       ? [
-          ...existingRecords.filter((r) => r.platform !== targetPlatform),
+          ...existingRecords.filter((r) => {
+            if (r.groupId) return true;
+            if (targetPlatform === "facebook" && selectedFbPageId) {
+              return !(r.platform === "facebook" && (!r.pageId || r.pageId === selectedFbPageId));
+            }
+            return r.platform !== targetPlatform;
+          }),
           {
             platform: targetPlatform,
+            ...(selectedFbPageId ? { pageId: selectedFbPageId } : {}),
+            ...(selectedFbPageName ? { pageName: selectedFbPageName } : {}),
             externalPostId: result.externalPostId,
             publishedAt: now,
             log: result.log,
