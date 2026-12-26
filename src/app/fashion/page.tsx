@@ -574,20 +574,37 @@ export default function FashionStudioPage() {
     flowMode?: "image",
   ): Promise<string> => {
     setStepText(`${label}: Đang gửi sang Google Flow / Vids...`);
-    const genRes = await fetch("/api/vids/bridge", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "generate",
-        prompt,
-        images,
-        image: images[0],
-        durationSec: 8,
-        ...(flowMode ? { flowMode } : {}),
-      }),
-    });
-    const genData = await genRes.json();
-    if (!genRes.ok || !genData.job?.id) {
+    let genData: { job?: { id?: string }; error?: string } = {};
+    let genOk = false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const genRes = await fetch("/api/vids/bridge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "generate",
+          prompt,
+          images,
+          image: images[0],
+          durationSec: 8,
+          ...(flowMode ? { flowMode } : {}),
+        }),
+      });
+      genData = await genRes.json().catch(() => ({}));
+      if (genRes.ok && genData.job?.id) {
+        genOk = true;
+        break;
+      }
+      if (
+        /WORKER_NOT_READY|BUSY/i.test(String(genData.error || "")) &&
+        attempt < 9
+      ) {
+        setStepText(`${label}: Đang đợi Google Flow sẵn sàng nhịp kế tiếp...`);
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+      break;
+    }
+    if (!genOk || !genData.job?.id) {
       throw new Error(genData.error || `Không gửi được ${label}`);
     }
     const jobId = genData.job.id as string;

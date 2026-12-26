@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 23;
+  const BUILD = 24;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1048,10 +1048,13 @@
           throw error("FLOW_SAFETY_BLOCKED_REFUNDED", false);
         }
         const foundImg = [...document.querySelectorAll("img")].find((img) => {
-          if (!visible(img) || !img.complete || img.naturalWidth < 120) return false;
+          if (!visible(img) || !img.complete) return false;
+          // Reject loading spinners (128x128 square PNGs) & UI icons; real 9:16 Flow outputs are high-res (>=300x400)
+          if (img.naturalWidth < 300 || img.naturalHeight < 400) return false;
           if (promptContainer().contains(img)) return false;
           const src = img.currentSrc || img.src || "";
           if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src)) return false;
+          if (/spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
           return true;
         });
         if (foundImg) {
