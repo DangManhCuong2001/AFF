@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 24;
+  const BUILD = 25;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -940,6 +940,14 @@
         ? safe(label(findGenerateButton()))
         : null,
       attachedImages: countAttachedImages(),
+      galleryImages: [...document.querySelectorAll("img")]
+        .filter((img) => visible(img) && !promptContainer().contains(img) && img.naturalWidth >= 80)
+        .slice(0, 8)
+        .map((img) => ({
+          w: img.naturalWidth,
+          h: img.naturalHeight,
+          src: String(img.currentSrc || img.src || "").slice(0, 120),
+        })),
       controls: controls()
         .slice(0, 120)
         .map((el) => ({
@@ -1049,8 +1057,11 @@
         }
         const foundImg = [...document.querySelectorAll("img")].find((img) => {
           if (!visible(img) || !img.complete) return false;
-          // Reject loading spinners (128x128 square PNGs) & UI icons; real 9:16 Flow outputs are high-res (>=300x400)
-          if (img.naturalWidth < 300 || img.naturalHeight < 400) return false;
+          // Reject 128x128 square loading spinners & UI icons; accept portrait thumbnails (>=180x220) or high-res images (>=400px)
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          const isSmallSquare = w < 400 && Math.abs(w - h) <= 24;
+          if (isSmallSquare || w < 180 || h < 220) return false;
           if (promptContainer().contains(img)) return false;
           const src = img.currentSrc || img.src || "";
           if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src)) return false;
