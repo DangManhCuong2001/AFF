@@ -187,22 +187,38 @@ export class FacebookAdapter implements ChannelAdapter {
         ? shopeeLinks
         : allAffLinks.filter((l) => l.platform !== "tiktokshop");
 
-    // Strip any raw URLs from caption so Facebook never throttles Reels/Video reach
-    const cleanBody = String(item.body || "")
+    // Clean title & body: strip raw URLs and internal technical tags like "(Lina ...)" or "Full HD 1080p"
+    const cleanTitle = String(item.title || "")
+      .replace(/\s*\((?:Lina|Test|Vids|Flow)[^)]*\)/gi, "")
+      .replace(/\s*·\s*\d+s\b[^)]*/gi, "")
+      .trim();
+    const rawBody = String(item.body || "")
       .replace(/https?:\/\/\S+/gi, "")
       .trim();
+    const isInternalTechBody = /^(?:Lina\s*v\d|Full HD|OOTD\s*\d+s)/i.test(rawBody);
+    const cleanBody = isInternalTechBody
+      ? `Mặc lên vừa xinh vừa thoải mái luôn mấy bà ơi ✨`
+      : rawBody;
+
+    // Never post #tiktokshop or #tiktok hashtags on Facebook Reels!
+    const fbHashtags = (Array.isArray(item.hashtags) ? item.hashtags : [])
+      .filter((h) => !/^#?tiktok/i.test(String(h || "").trim()));
+    const finalHashtags =
+      fbHashtags.length > 0
+        ? fbHashtags
+        : ["#ChiMacGi", "#thoitrangnu", "#OOTD", "#macdep", "#xuhuong"];
 
     const caption = [
-      item.title,
-      "",
-      cleanBody,
+      cleanTitle,
+      cleanBody ? `\n${cleanBody}` : "",
       commentLinks.length > 0
         ? "\n🎀 Link săn sale mình để ngay dưới bình luận nhé 👇"
         : item.cta
           ? `\n👉 ${item.cta}`
           : "",
-      item.hashtags.length ? `\n${item.hashtags.join(" ")}` : "",
+      `\n${finalHashtags.join(" ")}`,
     ]
+      .filter(Boolean)
       .join("\n")
       .trim();
 

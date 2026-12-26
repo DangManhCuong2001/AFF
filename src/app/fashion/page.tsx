@@ -768,15 +768,20 @@ export default function FashionStudioPage() {
         if (upRes.ok) publicVideoUrl = signData.publicUrl;
       }
 
-      const title = productName.trim() || `Thời trang AI · ${selectedKol?.name || "Lina"}`;
+      const cleanProductTitle =
+        productName.trim() || "Bộ đồ xinh mặc mỗi ngày";
+      const naturalCaption =
+        script ||
+        `Mấy bà ơi mẫu ${cleanProductTitle} này mặc lên xinh xỉu luôn á, chất vải mềm mát mặc siêu thích 🎀`;
       const saveRes = await fetch("/api/content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create_video",
           productId: selectedProductId || null,
-          title,
-          body: script || title,
+          title: cleanProductTitle,
+          body: naturalCaption,
+          hashtags: ["#ChiMacGi", "#thoitrangnu", "#OOTD", "#macdep", "#xuhuong"],
           videoUrl: publicVideoUrl,
           durationSec,
         }),

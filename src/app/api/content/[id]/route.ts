@@ -28,6 +28,11 @@ export async function PATCH(
     }
     if (typeof body.title === "string") patch.title = body.title;
     if (typeof body.body === "string") patch.body = body.body;
+    if (Array.isArray(body.hashtags)) {
+      patch.hashtags = body.hashtags
+        .map((t: unknown) => String(t || "").trim())
+        .filter(Boolean);
+    }
 
     // Update multiple affiliate links (TikTok Shop + Shopee + Other)
     if (Array.isArray(body.affiliateLinks)) {
