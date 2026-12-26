@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 22;
+  const BUILD = 23;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -462,20 +462,35 @@
         press(imgOpt);
         await pause(350);
       }
-      // Aspect ratio 9:16
-      const aspectTrigger = controls().find((el) =>
-        /^Aspect ratio:/i.test(label(el)),
+      // Aspect ratio 9:16 (check radio first, then dropdown)
+      const portraitImgRadio = controls().find(
+        (el) =>
+          el.getAttribute("role") === "radio" &&
+          /(?:9:16|Portrait|Vertical|Khổ dọc)/i.test(label(el)),
       );
-      if (aspectTrigger && !/9:16|Portrait/i.test(label(aspectTrigger))) {
-        press(aspectTrigger);
-        await pause(300);
-        const pOpt = controls().find(
-          (el) =>
-            el !== aspectTrigger && /(?:9:16|Portrait)/i.test(elementText(el)),
-        );
-        if (pOpt) {
-          press(pOpt);
+      if (portraitImgRadio) {
+        if (
+          portraitImgRadio.getAttribute("aria-checked") !== "true" &&
+          portraitImgRadio.getAttribute("aria-selected") !== "true"
+        ) {
+          press(portraitImgRadio);
           await pause(250);
+        }
+      } else {
+        const aspectTrigger = controls().find((el) =>
+          /^Aspect ratio:/i.test(label(el)),
+        );
+        if (aspectTrigger && !/9:16|Portrait/i.test(label(aspectTrigger))) {
+          press(aspectTrigger);
+          await pause(300);
+          const pOpt = controls().find(
+            (el) =>
+              el !== aspectTrigger && /(?:9:16|Portrait)/i.test(elementText(el)),
+          );
+          if (pOpt) {
+            press(pOpt);
+            await pause(250);
+          }
         }
       }
       const oneOut = controls().find((el) => /^(?:1|x1)$/i.test(label(el)));
@@ -1007,6 +1022,10 @@
       20000,
     );
 
+    // Snapshot existing gallery images RIGHT BEFORE clicking Start generation
+    // (never overwrite beforeGalleryImgs AFTER clicking, because fast Flow Image generations finish in 3-5s!)
+    for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
+
     press(genBtn);
 
     const beforeBlockedCount = (
@@ -1016,13 +1035,9 @@
     ).length;
 
     if (flowMode === "image") {
-      // Flow Image mode (Imagen / Nano Banana): wait 5s warmup then watch for the new high-res gallery <img>
-      const imgWarmupEnd = Date.now() + 5000;
-      while (Date.now() < imgWarmupEnd) {
-        for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
-        await pause(800);
-      }
-      const imgEnd = Date.now() + 3 * 60 * 1000;
+      // Flow Image mode (Imagen / Nano Banana): pause 1.5s then immediately watch for the new gallery <img>
+      await pause(1500);
+      const imgEnd = Date.now() + 2 * 60 * 1000;
       while (Date.now() < imgEnd) {
         const nowBlocked = (
           document.body.innerText.match(
@@ -1033,7 +1048,7 @@
           throw error("FLOW_SAFETY_BLOCKED_REFUNDED", false);
         }
         const foundImg = [...document.querySelectorAll("img")].find((img) => {
-          if (!visible(img) || !img.complete || img.naturalWidth < 250) return false;
+          if (!visible(img) || !img.complete || img.naturalWidth < 120) return false;
           if (promptContainer().contains(img)) return false;
           const src = img.currentSrc || img.src || "";
           if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src)) return false;
@@ -1052,7 +1067,7 @@
             engine: "flow-image",
           };
         }
-        await pause(1200);
+        await pause(1000);
       }
       throw error("FLOW_IMAGE_GENERATE_TIMEOUT", true);
     }
