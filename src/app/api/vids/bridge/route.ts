@@ -262,21 +262,18 @@ async function processFinalVideo(params: {
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
-      filterParts.push(`[0:v]${normExpr}[vbase]`);
+      // Trim 0.4s static first frames so the video opens immediately with motion at 00:00
+      filterParts.push(`[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${normExpr}[vbase]`);
+      totalVideoDur = Math.max(4, totalVideoDur - 0.4);
     } else if (clipPaths.length === 2) {
-      // Douyin-pace 5-cut interleave (~3.0-3.5s per cut) so 16s feels snappy & dynamic instead of 2 long 8s static shots!
-      const zoomDetailExpr = `${cropExpr}scale=1240:2204:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,unsharp=5:5:0.5:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
+      // Clean 2-angle fashion lookbook stitch (Clip 1 Full-body -> Clip 2 Close-up, NO repetitive ping-pong cuts!)
+      // Trim 0.5s static opening frames of each clip so both shots start in motion
       filterParts.push(
-        `[0:v]split=3[c0a][c0b][c0c]`,
-        `[1:v]split=2[c1a][c1b]`,
-        `[c0a]trim=start=0:end=3.4,setpts=PTS-STARTPTS,${normExpr}[s0]`,
-        `[c1a]trim=start=0:end=3.4,setpts=PTS-STARTPTS,${normExpr}[s1]`,
-        `[c0b]trim=start=3.4:end=6.2,setpts=PTS-STARTPTS,${zoomDetailExpr}[s2]`,
-        `[c1b]trim=start=3.4:end=7.6,setpts=PTS-STARTPTS,${normExpr}[s3]`,
-        `[c0c]trim=start=6.2:end=8.0,setpts=PTS-STARTPTS,${normExpr}[s4]`,
-        `[s0][s1][s2][s3][s4]concat=n=5:v=1:a=0[vbase]`,
+        `[0:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s0]`,
+        `[1:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s1]`,
+        `[s0][s1]concat=n=2:v=1:a=0[vbase]`,
       );
-      totalVideoDur = 15.8;
+      totalVideoDur = 14.6;
     } else {
       const concatIn: string[] = [];
       for (let i = 0; i < clipPaths.length; i++) {

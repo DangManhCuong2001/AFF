@@ -83,6 +83,34 @@ async function fileToCompressedDataUrl(file: File, maxDim = 1024): Promise<strin
   }
 }
 
+async function cropUpperBodyCloseUp(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        // Crop 62% width centered horizontally, starting ~12% from top (upper body + face + outfit details in 9:16)
+        const cropW = Math.round(w * 0.64);
+        const cropH = Math.min(h, Math.round((cropW * 16) / 9));
+        const sx = Math.max(0, Math.round((w - cropW) / 2));
+        const sy = Math.max(0, Math.min(h - cropH, Math.round(h * 0.14)));
+        const canvas = document.createElement("canvas");
+        canvas.width = 720;
+        canvas.height = 1280;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(dataUrl);
+        ctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, 720, 1280);
+        resolve(canvas.toDataURL("image/jpeg", 0.92));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 async function urlToDataUrl(url: string): Promise<string | null> {
   try {
     const res = await fetch(url);
@@ -743,12 +771,16 @@ export default function FashionStudioPage() {
       jobIds.push(j1);
 
       if (durationSec === 16) {
-        setStepText("Đã xong Clip 1! Nghỉ 2s trước khi quay Clip 2 (Bước lại gần khoe chất vải)...");
-        await new Promise((r) => setTimeout(r, 2000));
+        setStepText("Đã xong Clip 1! Đang cắt góc cận nửa người trên cho Clip 2 (khác hẳn góc Clip 1)...");
+        const closeUpFrame = activeStartFrame
+          ? await cropUpperBodyCloseUp(activeStartFrame)
+          : null;
+        const clip2Images = closeUpFrame ? [closeUpFrame] : frameImages;
+        await new Promise((r) => setTimeout(r, 1500));
         const j2 = await submitAndPollClip(
           p2,
-          frameImages,
-          "Bước 3/4 (Clip 2 — Bước lại gần khoe cổ áo & chất vải)",
+          clip2Images,
+          "Bước 3/4 (Clip 2 — Góc cận nửa người trên khoe cổ áo & chất vải)",
         );
         jobIds.push(j2);
       }
