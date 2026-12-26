@@ -1,10 +1,12 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 14;
+  const BUILD = 15;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
+  const returnedUrls = (window.__affFlowReturnedUrls =
+    window.__affFlowReturnedUrls || new Set());
 
   const isFlowPath = () =>
     (location.origin === "https://labs.google" &&
@@ -870,12 +872,25 @@
 
     press(genBtn);
 
+    // Veo 3.1 takes at least ~25s to render a new 8s clip; any gallery/API video URLs
+    // observed in the first 20s are pre-existing project clips and must be ignored!
+    const warmupEnd = Date.now() + 20000;
+    while (Date.now() < warmupEnd) {
+      for (const u of allVideoUrls()) beforeDomVideos.add(u);
+      for (const u of capturedVideoUrls) beforeNetVideos.add(u);
+      for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
+      await pause(1000);
+    }
+
     // Wait up to 8 minutes for a NEW video URL (DOM <video>, captured API URL, or new gallery card)
     const end = Date.now() + 8 * 60 * 1000;
     let openedNewCard = false;
     while (Date.now() < end) {
-      const domNew = allVideoUrls().find((u) => !beforeDomVideos.has(u));
+      const domNew = allVideoUrls().find(
+        (u) => !beforeDomVideos.has(u) && !returnedUrls.has(u),
+      );
       if (domNew) {
+        returnedUrls.add(domNew);
         await pause(1200);
         if (openedNewCard) {
           document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -888,8 +903,11 @@
           engine: "flow-ui",
         };
       }
-      const netNew = capturedVideoUrls.find((u) => !beforeNetVideos.has(u));
+      const netNew = capturedVideoUrls.find(
+        (u) => !beforeNetVideos.has(u) && !returnedUrls.has(u),
+      );
       if (netNew) {
+        returnedUrls.add(netNew);
         await pause(1200);
         return {
           ok: true,
