@@ -211,6 +211,38 @@ ${events}
 `;
 }
 
+function buildFashionHookAss(rawText: string): string {
+  const cleaned = rawText
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/#[^\s#]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+
+  const words = cleaned.split(/\s+/).slice(0, 12);
+  let display = words.join(" ");
+  if (words.length > 6) {
+    const mid = Math.ceil(words.length / 2);
+    display = `${words.slice(0, mid).join(" ")}\\N${words.slice(mid).join(" ")}`;
+  }
+
+  return `[Script Info]
+ScriptType: v4.00+
+PlayResX: 720
+PlayResY: 1280
+WrapStyle: 1
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Hook,Arial,34,&H00FFFFFF,&H0000FFFF,&H00121218,&H64000000,-1,0,0,0,100,100,0.4,0,1,3.2,1.6,2,54,54,235,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.15,0:00:03.50,Hook,,0,0,0,,{\\fad(200,350)}${escapeAssText(display).replace(/\\\\N/g, "\\N")}
+`;
+}
+
 async function resolveBgmTrackPath(
   bgmChoice: string,
 ): Promise<{ path: string | null; name: string }> {
@@ -296,7 +328,7 @@ async function processFinalVideo(params: {
       }
     }
     if (clipPaths.length === 1) totalVideoDur = Math.max(4, totalVideoDur - 0.4);
-    if (clipPaths.length === 2) totalVideoDur = 14.6;
+    if (clipPaths.length === 2) totalVideoDur = params.checkFashionQuality ? 14.35 : 14.6;
 
     let tmpVoiceWav: string | null = null;
     let voiceDur = 0;
@@ -352,11 +384,14 @@ async function processFinalVideo(params: {
 
     let tmpAss: string | null = null;
     if (subtitleText && subtitleText.trim()) {
-      const assContent = buildDouyinAssSubtitles({
-        narration: subtitleText,
-        audioStartSec,
-        actualSpokenDurSec,
-      });
+      const assContent =
+        params.checkFashionQuality && !voiceBuffer
+          ? buildFashionHookAss(subtitleText)
+          : buildDouyinAssSubtitles({
+              narration: subtitleText,
+              audioStartSec,
+              actualSpokenDurSec,
+            });
       if (assContent) {
         tmpAss = path.join(os.tmpdir(), `mkt-sub-${id}.ass`);
         tempFiles.push(tmpAss);
@@ -378,23 +413,32 @@ async function processFinalVideo(params: {
         ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
         : "";
     const normExpr = params.checkFashionQuality
-      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',hqdn3d=1.2:1.2:3:3,scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.65:5:5:0.0,eq=contrast=1.02:saturation=1.03,fps=30,format=yuv420p,setsar=1`
+      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',hqdn3d=1.2:1.2:3:3,scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.65:5:5:0.0,eq=contrast=1.02:saturation=1.03,noise=alls=3:allf=t,fps=30,format=yuv420p,setsar=1`
       : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
+    const fashionShot0Expr = `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',hqdn3d=1.2:1.2:3:3,scale=1116:1984:flags=lanczos+accurate_rnd+full_chroma_int,crop=1080:1920:'(iw-1080)/2':'max(0,min(ih-1920,(ih-1920)*(1-t/7.5)))',unsharp=5:5:0.65:5:5:0.0,eq=contrast=1.02:saturation=1.03,noise=alls=3:allf=t,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
       // Trim 0.4s static first frames so the video opens immediately with motion at 00:00
       filterParts.push(
-        `[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${normExpr}[vbase]`,
+        `[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${params.checkFashionQuality ? fashionShot0Expr : normExpr}[vbase]`,
       );
     } else if (clipPaths.length === 2) {
-      // Clean 2-angle fashion lookbook stitch (Clip 1 Full-body -> Clip 2 Close-up, NO repetitive ping-pong cuts!)
+      // Clean 2-angle fashion lookbook stitch (Clip 1 Full-body -> smooth crossfade -> Clip 2 Close-up)
       // Trim 0.5s static opening frames of each clip so both shots start in motion
-      filterParts.push(
-        `[0:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s0]`,
-        `[1:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s1]`,
-        `[s0][s1]concat=n=2:v=1:a=0[vbase]`,
-      );
+      if (params.checkFashionQuality) {
+        filterParts.push(
+          `[0:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${fashionShot0Expr}[s0]`,
+          `[1:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s1]`,
+          `[s0][s1]xfade=transition=fade:duration=0.25:offset=7.05,format=yuv420p[vbase]`,
+        );
+      } else {
+        filterParts.push(
+          `[0:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s0]`,
+          `[1:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s1]`,
+          `[s0][s1]concat=n=2:v=1:a=0[vbase]`,
+        );
+      }
     } else {
       const concatIn: string[] = [];
       for (let i = 0; i < clipPaths.length; i++) {
@@ -451,6 +495,8 @@ async function processFinalVideo(params: {
     }
 
     args.push(
+      "-map_metadata",
+      "-1",
       "-c:v",
       "libx264",
       "-profile:v",
