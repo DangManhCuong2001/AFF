@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 20;
+  const BUILD = 21;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -760,10 +760,14 @@
       }
 
       // Wait for the newly uploaded file to appear in the Flow Assets/Uploads popover
-      // (as role="option" containing file.name) and click its "Add to prompt" button!
+      // (as role="option" containing file.name) and attach it to the prompt!
+      // Important: freshly uploaded images undergo a 2-15s safety/face scan before
+      // Flow allows selecting them — so retry selecting every ~2.5s across the full 90s window
+      // instead of giving up after 4 fast attempts in the first 2 seconds.
       const baseName = file.name.replace(/\.[^.]+$/, "");
       let attached = false;
       let selectAttempts = 0;
+      let lastSelectAt = 0;
       const waitEnd = Date.now() + 90000;
       while (Date.now() < waitEnd) {
         const allCtrl = controls();
@@ -784,20 +788,32 @@
           attached = true;
           break;
         }
-        if (selectAttempts < 4) {
-          const opt = allCtrl.find(
-            (el) =>
-              el.getAttribute("role") === "option" &&
-              label(el).includes(baseName),
-          );
-          if (opt) {
-            selectAttempts += 1;
-            opt.scrollIntoView?.({ block: "nearest" });
-            if (selectAttempts === 1) {
+
+        const opt = allCtrl.find(
+          (el) =>
+            el.getAttribute("role") === "option" &&
+            label(el).includes(baseName),
+        );
+        const now = Date.now();
+        if (opt && now - lastSelectAt >= 2000) {
+          lastSelectAt = now;
+          selectAttempts += 1;
+          opt.scrollIntoView?.({ block: "nearest" });
+          const innerTarget =
+            opt.querySelector?.("button, img, [role='checkbox']") || opt;
+          const isSelected =
+            opt.getAttribute("aria-selected") === "true" ||
+            opt.getAttribute("data-state") === "checked";
+
+          if (!isSelected) {
+            const mode = selectAttempts % 4;
+            if (mode === 1) {
               opt.click();
-            } else if (selectAttempts === 2) {
+            } else if (mode === 2) {
+              press(innerTarget);
+            } else if (mode === 3) {
               press(opt);
-            } else if (selectAttempts === 3) {
+            } else {
               opt.focus?.();
               opt.dispatchEvent(
                 new KeyboardEvent("keydown", {
@@ -817,58 +833,74 @@
                   cancelable: true,
                 }),
               );
-            } else {
-              opt.dispatchEvent(
-                new MouseEvent("dblclick", {
-                  bubbles: true,
-                  cancelable: true,
-                  view: window,
-                }),
-              );
             }
-            await pause(500);
+            await pause(550);
+          }
+
+          if (
+            countAttachedImages() > beforeImgs ||
+            countIngredientChips() > beforeChips
+          ) {
+            attached = true;
+            break;
+          }
+
+          const addBtn = controls().find((el) =>
+            /^Add to prompt$/i.test(label(el)),
+          );
+          if (
+            addBtn &&
+            !addBtn.disabled &&
+            addBtn.getAttribute("aria-disabled") !== "true"
+          ) {
+            addBtn.click();
+            await pause(300);
             if (
-              countAttachedImages() > beforeImgs ||
-              countIngredientChips() > beforeChips
-            ) {
-              attached = true;
-              break;
-            }
-            const addBtn = controls().find((el) =>
-              /^Add to prompt$/i.test(label(el)),
-            );
-            if (
-              addBtn &&
-              !addBtn.disabled &&
-              addBtn.getAttribute("aria-disabled") !== "true"
+              countAttachedImages() <= beforeImgs &&
+              countIngredientChips() <= beforeChips
             ) {
               press(addBtn);
-              await pause(700);
             }
-            if (
-              countAttachedImages() > beforeImgs ||
-              countIngredientChips() > beforeChips
-            ) {
-              attached = true;
-              break;
+            await pause(650);
+          }
+          if (
+            countAttachedImages() > beforeImgs ||
+            countIngredientChips() > beforeChips
+          ) {
+            attached = true;
+            break;
+          }
+          continue;
+        } else if (!opt && waitEnd - Date.now() < 84000) {
+          // If popover was closed before attachment, re-open "+" menu so we can select the uploaded asset
+          const hasPopover = allCtrl.some(
+            (el) =>
+              el.getAttribute("role") === "option" ||
+              /^Add to prompt$/i.test(label(el)),
+          );
+          if (!hasPopover && now - lastSelectAt >= 3000) {
+            lastSelectAt = now;
+            const reopenBtn = findAddIngredientButton();
+            if (reopenBtn) {
+              press(reopenBtn);
+              await pause(600);
+              continue;
             }
-            continue;
-          } else if (waitEnd - Date.now() < 84000) {
-            const uploadsTab = allCtrl.find(
-              (el) =>
-                /drive_folder_uploadUploads|^Uploads$/i.test(label(el)) &&
-                el.getAttribute("role") === "tab" &&
-                el.getAttribute("aria-selected") !== "true",
-            );
-            if (uploadsTab) {
-              uploadsTab.click();
-              await pause(500);
-            }
+          }
+          const uploadsTab = allCtrl.find(
+            (el) =>
+              /drive_folder_uploadUploads|^Uploads$/i.test(label(el)) &&
+              el.getAttribute("role") === "tab" &&
+              el.getAttribute("aria-selected") !== "true",
+          );
+          if (uploadsTab) {
+            uploadsTab.click();
+            await pause(500);
           }
         }
         await pause(400);
       }
-      if (!attached && countAttachedImages() <= beforeImgs) {
+      if (!attached && countAttachedImages() <= beforeImgs && countIngredientChips() <= beforeChips) {
         throw error("FLOW_INGREDIENT_NOT_ATTACHED");
       }
       await pause(500);
