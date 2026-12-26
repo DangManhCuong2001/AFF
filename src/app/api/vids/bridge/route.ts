@@ -13,6 +13,8 @@ import {
   type MarketallVoiceProvider,
 } from "@/lib/audio/vibi";
 import { store } from "@/lib/db/store";
+import { resolveFashionTrack } from "@/lib/audio/fashion-bgm";
+import { fashionBottomMargin, fashionCropPercent } from "@/lib/video/fashion-framing";
 
 const execFileAsync = promisify(execFile);
 const LOCAL_BRIDGE = "http://127.0.0.1:4317";
@@ -54,6 +56,78 @@ async function probeMediaInfo(
       : null;
     const hasAudio = /Stream #\d+:\d+.*Audio:/i.test(stderr);
     return { durationSec, hasAudio };
+  }
+}
+
+class FashionClipQualityError extends Error {}
+class RepeatedFashionScenesError extends FashionClipQualityError {}
+
+const SCENE_SAMPLE_FPS = 4;
+const SCENE_SAMPLE_WIDTH = 64;
+const SCENE_SAMPLE_HEIGHT = 112;
+const SCENE_SAMPLE_BYTES = SCENE_SAMPLE_WIDTH * SCENE_SAMPLE_HEIGHT;
+
+async function sampleFashionScene(ffmpegBin: string, filePath: string): Promise<Buffer> {
+  const { stdout } = await execFileAsync(
+    ffmpegBin,
+    [
+      "-v", "error", "-ss", "0.5", "-i", filePath, "-an", "-t", "7.3",
+      "-vf", `fps=${SCENE_SAMPLE_FPS},crop=iw*0.66:ih*0.72:(iw-ow)/2:ih*0.12,scale=${SCENE_SAMPLE_WIDTH}:${SCENE_SAMPLE_HEIGHT}:flags=area,format=gray`,
+      "-f", "rawvideo", "pipe:1",
+    ],
+    { encoding: "buffer", timeout: 15_000, maxBuffer: 512 * 1024 },
+  );
+  return stdout;
+}
+
+function scenesRepeat(a: Buffer, b: Buffer): boolean {
+  const framesA = Math.floor(a.length / SCENE_SAMPLE_BYTES);
+  const framesB = Math.floor(b.length / SCENE_SAMPLE_BYTES);
+
+  // Allow a timing offset of up to 1.5 s, but require three consecutive seconds
+  // of close frames. A matching pose or shared background alone is not enough.
+  for (let offset = -6; offset <= 6; offset++) {
+    let consecutiveMatches = 0;
+    for (let i = Math.max(0, -offset); i < Math.min(framesA, framesB - offset); i++) {
+      const startA = i * SCENE_SAMPLE_BYTES;
+      const startB = (i + offset) * SCENE_SAMPLE_BYTES;
+      let difference = 0;
+      for (let pixel = 0; pixel < SCENE_SAMPLE_BYTES; pixel++) {
+        difference += Math.abs(a[startA + pixel] - b[startB + pixel]);
+      }
+      consecutiveMatches = difference <= 5 * SCENE_SAMPLE_BYTES ? consecutiveMatches + 1 : 0;
+      if (consecutiveMatches >= 3 * SCENE_SAMPLE_FPS) return true;
+    }
+  }
+  return false;
+}
+
+async function checkFashionClip(
+  ffmpegBin: string,
+  filePath: string,
+  scene: number,
+  durationSec: number | null,
+) {
+  if (!durationSec || durationSec < 6) {
+    throw new FashionClipQualityError(`Cảnh ${scene} bị thiếu thời lượng. Hãy tạo lại video.`);
+  }
+  const { stderr } = await execFileAsync(
+    ffmpegBin,
+    [
+      "-hide_banner", "-nostats", "-i", filePath, "-map", "0:v:0",
+      "-an", "-vf", "fps=6,scale=180:-2,blackdetect=d=0.75:pix_th=0.08,freezedetect=n=-55dB:d=2.5",
+      "-f", "null", "-",
+    ],
+    { timeout: 20_000, maxBuffer: 256 * 1024 },
+  );
+  const openingFreeze = [...stderr.matchAll(/freeze_start:\s*([\d.]+)/g)]
+    .some((match) => Number(match[1]) <= 1);
+  if (openingFreeze || /black_start:/.test(stderr)) {
+    throw new FashionClipQualityError(
+      openingFreeze
+        ? `Cảnh ${scene} dùng khung hình đứng quá lâu ở đầu clip. Hãy tạo lại video.`
+        : `Cảnh ${scene} có đoạn hình đen kéo dài. Hãy tạo lại video.`,
+    );
   }
 }
 
@@ -162,6 +236,8 @@ async function processFinalVideo(params: {
   voiceBuffer?: Buffer | null;
   bgmPath?: string | null;
   subtitleText?: string;
+  stripSourceAudio?: boolean;
+  checkFashionQuality?: boolean;
 }): Promise<Buffer> {
   const { inputBuffers, bottomPercent, voiceBuffer, bgmPath, subtitleText } =
     params;
@@ -172,6 +248,8 @@ async function processFinalVideo(params: {
     bottomPercent <= 0 &&
     !voiceBuffer &&
     !bgmPath &&
+    !params.stripSourceAudio &&
+    !params.checkFashionQuality &&
     !subtitleText?.trim()
   ) {
     return inputBuffers[0];
@@ -190,6 +268,13 @@ async function processFinalVideo(params: {
   tempFiles.push(tmpOut);
 
   try {
+    if (
+      params.checkFashionQuality &&
+      inputBuffers.length === 2 &&
+      inputBuffers[0].equals(inputBuffers[1])
+    ) {
+      throw new RepeatedFashionScenesError("Hai cảnh đang lặp lại cùng một đoạn hình.");
+    }
     const clipPaths: string[] = [];
     let totalVideoDur = 0;
     for (let i = 0; i < inputBuffers.length; i++) {
@@ -198,8 +283,21 @@ async function processFinalVideo(params: {
       tempFiles.push(p);
       clipPaths.push(p);
       const info = await probeMediaInfo(ffmpegBin, p);
+      if (params.checkFashionQuality) {
+        await checkFashionClip(ffmpegBin, p, i + 1, info.durationSec);
+      }
       totalVideoDur += info.durationSec || 8;
     }
+    if (params.checkFashionQuality && clipPaths.length === 2) {
+      const [first, second] = await Promise.all(
+        clipPaths.map((clip) => sampleFashionScene(ffmpegBin, clip)),
+      );
+      if (scenesRepeat(first, second)) {
+        throw new RepeatedFashionScenesError("Hai cảnh đang lặp lại cùng một đoạn hình.");
+      }
+    }
+    if (clipPaths.length === 1) totalVideoDur = Math.max(4, totalVideoDur - 0.4);
+    if (clipPaths.length === 2) totalVideoDur = 14.6;
 
     let tmpVoiceWav: string | null = null;
     let voiceDur = 0;
@@ -276,12 +374,13 @@ async function processFinalVideo(params: {
     if (tmpVoiceWav) args.push("-i", tmpVoiceWav);
     const bgmIdx = bgmPath ? nextIdx++ : -1;
     if (bgmPath) args.push("-stream_loop", "-1", "-i", bgmPath);
-
     const cropExpr =
       bottomPercent > 0
         ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
         : "";
-    const normExpr = `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
+    const normExpr = params.checkFashionQuality
+      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',hqdn3d=1.2:1.2:3:3,scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.65:5:5:0.0,eq=contrast=1.02:saturation=1.03,fps=30,format=yuv420p,setsar=1`
+      : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
@@ -289,7 +388,6 @@ async function processFinalVideo(params: {
       filterParts.push(
         `[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${normExpr}[vbase]`,
       );
-      totalVideoDur = Math.max(4, totalVideoDur - 0.4);
     } else if (clipPaths.length === 2) {
       // Clean 2-angle fashion lookbook stitch (Clip 1 Full-body -> Clip 2 Close-up, NO repetitive ping-pong cuts!)
       // Trim 0.5s static opening frames of each clip so both shots start in motion
@@ -298,7 +396,6 @@ async function processFinalVideo(params: {
         `[1:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s1]`,
         `[s0][s1]concat=n=2:v=1:a=0[vbase]`,
       );
-      totalVideoDur = 14.6;
     } else {
       const concatIn: string[] = [];
       for (let i = 0; i < clipPaths.length; i++) {
@@ -348,6 +445,8 @@ async function processFinalVideo(params: {
     );
     if (audioOut) {
       args.push("-map", audioOut, "-c:a", "aac", "-b:a", "192k");
+    } else if (params.stripSourceAudio) {
+      args.push("-an");
     } else {
       args.push("-map", "0:a?", "-c:a", "aac", "-b:a", "128k");
     }
@@ -360,9 +459,10 @@ async function processFinalVideo(params: {
       "-level",
       "4.2",
       "-crf",
-      "18",
+      params.checkFashionQuality ? "16" : "18",
       "-preset",
-      "fast",
+      params.checkFashionQuality ? "medium" : "fast",
+      ...(params.checkFashionQuality ? ["-maxrate", "12M", "-bufsize", "24M"] : []),
       "-pix_fmt",
       "yuv420p",
       "-colorspace",
@@ -748,15 +848,10 @@ async function handleBridgePost(req: NextRequest) {
     if (body.action === "fashion-plan") {
       const productName =
         String(body.productName || "").trim() || "Bộ đồ thời trang";
-      const productDescription = String(body.productDescription || "").trim();
       const stylePreset = String(body.stylePreset || "haul-room").trim();
       const durationSec = Number(body.durationSec) === 8 ? 8 : 16;
+      const framing = fashionBottomMargin(fashionCropPercent(Number(body.cropBottom ?? 12)));
       const isFramesMode = body.framesMode === true;
-      const kolImage =
-        typeof body.kolImage === "string" &&
-        body.kolImage.startsWith("data:image/")
-          ? body.kolImage
-          : "";
       const outfitImages: string[] = Array.isArray(body.outfitImages)
         ? body.outfitImages
             .filter(
@@ -779,116 +874,58 @@ async function handleBridgePost(req: NextRequest) {
       const settingDesc = settingMap[stylePreset] || settingMap["haul-room"];
 
       const apiKey = process.env.GEMINI_API_KEY?.trim();
-
-      // 5 distinct, lively Douyin/TikTok fashion motion choreographies so every video has fresh, energetic movement
-      const motionStyles: Array<{ clip1: string; clip2: string }> = [
-        {
-          clip1: `She walks briskly two steps forward toward the camera like a lively Douyin OOTD haul, pauses with one hand on her hip, then does a playful full 3/4 spin looking back over her shoulder with a bright smile so the fabric flows naturally, finishing facing the lens.`,
-          clip2: `Close-up upper-body framing: she leans toward the lens, gently tucks her hair behind one ear to reveal the neckline/shoulder cut, lightly pinches and stretches the fabric with her fingertips to show its soft drape, and gives a cheerful wink and smile.`,
-        },
-        {
-          clip1: `She shifts her weight playfully from left to right in a rhythmic 2-beat lookbook pose, raises both hands briefly to smooth down the waist fit, steps half a pace back and turns sideways to highlight the slim silhouette, then turns back laughing naturally.`,
-          clip2: `Close-up upper-body framing: she lifts the hem/sleeve slightly with both hands and gently sways so the fabric catches the indoor light, tilts her head side to side with an expressive candid smile, then smooths the front pleats/ruching.`,
-        },
-        {
-          clip1: `She starts in a relaxed side angle, pivots dynamically toward the camera with a confident stride, lightly holds the sides of the outfit/skirt and gives a quick breezy sway to show movement and comfort, ending with a warm natural smile.`,
-          clip2: `Close-up upper-body framing: she steps slightly closer, runs her fingers smoothly along the collar and shoulder line to showcase the tailoring details, shifts her shoulders playfully left and right, and smiles warmly into the phone lens.`,
-        },
-        {
-          clip1: `She gives an energetic casual wave, takes a lively step forward, turns cleanly to her left profile then smoothly to her right profile to show both sides of the fit and waist contour, resting one hand casually at her waist.`,
-          clip2: `Close-up upper-body framing: she gently lifts and releases a fold of the fabric near the waist/chest to demonstrate its softness and lightweight drape, brushes her hair softly over one shoulder, and nods with a relaxed candid smile.`,
-        },
-        {
-          clip1: `She does a smooth upbeat half-turn on the spot so the outfit moves fluidly, steps forward into frame with lively posture, places one hand lightly on her waist while gesturing subtly toward the outfit fit, smiling brightly at the camera.`,
-          clip2: `Close-up upper-body framing: she angles her upper body 45 degrees then turns back to center, gently adjusts the neckline/cuff with natural everyday gestures, leans in slightly closer with an engaging warm smile.`,
-        },
-      ];
-      const pickedStyle =
-        motionStyles[Math.floor(Math.random() * motionStyles.length)];
-
-      let prompt = isFramesMode
-        ? `Dynamic, lively 9:16 vertical smartphone OOTD lookbook video animating this exact starting frame. Keep the exact 26-year-old adult Vietnamese female fashion model (exact face, eyes, hair), her exact outfit "${productName}", and the exact home interior room 100% consistent with the start frame. ${pickedStyle.clip1} Continuous natural motion from the very first frame (no static pause), authentic handheld smartphone camera feel, zero text, zero watermarks.`
-        : `Create a raw, candid, ultra-realistic full-body vertical 9:16 everyday iPhone try-on haul video in ${settingDesc}. Use the exact 26-year-old adult Vietnamese female fashion model from Image 1 (keep her entire head, face, eyes, and natural dark-brown wavy hair 100% clearly visible in the upper third of the frame—NEVER crop her face or head) wearing the exact outfit "${productName}" from Image 2. ${pickedStyle.clip1} Keep the bottom 18% of the frame as clean empty floor space (safe margin for bottom watermark cropping). Ordinary neutral-cool indoor lighting, realistic unedited smartphone sensor grain and skin texture, NO golden HDR tint, NO studio glow, zero text or watermarks.`;
-      let secondPrompt = isFramesMode
-        ? `Dynamic, lively 9:16 vertical smartphone close-up fashion detail video animating this exact upper-body starting frame. Keep the exact 26-year-old adult Vietnamese female fashion model (exact face, eyes, hair), her exact outfit "${productName}", and the exact home interior room 100% consistent with the start frame. ${pickedStyle.clip2} Continuous natural motion from the very first frame (no static pause), authentic handheld smartphone camera feel, zero text, zero watermarks.`
-        : `Create a raw, candid medium-shot vertical 9:16 everyday iPhone fashion review video (framed from top of head to hips, keeping her full face, eyes, and natural smile clearly visible—NEVER crop her head) in ${settingDesc}. The exact same 26-year-old adult Vietnamese female fashion model from Image 1 wears the exact outfit "${productName}" from Image 2. ${pickedStyle.clip2} Keep the bottom 18% of the frame as empty lower margin so bottom watermark cropping never cuts off the outfit. Ordinary neutral indoor daylight, unedited smartphone camera color balance, NO golden HDR glow, NO airbrushed AI look, zero text or watermarks.`;
-      let voiceScript = `Mấy bà ơi chiếc ${productName} này lên dáng xinh xỉu luôn á! Form chuẩn hack dáng cực kỳ, chất vải mềm mịn mặc siêu mát mà phối đồ kiểu gì cũng sang. Giá đang sale hời lắm, bấm ngay giỏ hàng bên dưới chốt đơn kẻo hết size nha!`;
+      const reference = isFramesMode
+        ? "Match the adult model, outfit, lighting and room in the supplied starting frame."
+        : `Match the adult model in Image 1 and the exact outfit in Image 2. The setting is ${settingDesc}.`;
+      const shared = `${reference} Preserve the reference garment's color, pattern, seams and closures. Vertical 9:16, natural indoor color and skin texture. No added graphics, QR codes, or lettering. ${framing}`;
+      let garment = "";
+      let detail = "";
+      let voiceScript = productName.slice(0, 100);
       let usedVision = false;
 
-      if (apiKey) {
-        try {
-          const parts: Array<{
-            text?: string;
-            inlineData?: { mimeType: string; data: string };
-          }> = [
-            {
-              text: `You are a viral TikTok / Douyin fashion affiliate creative director.
-The user wants an ENERGETIC, LIVELY 16-second (2x8s) vertical 9:16 fashion try-on video with clear full-face visibility and dynamic movement (NOT static!):
-- Image 1 is the FIXED KOL MODEL (Lina: her full face, head, hair, and identity MUST stay 100% consistent and CLEARLY VISIBLE in frame—NEVER crop her head or cut off her face!).
-- Image 2 (and Image 3 if provided) is the EXACT FASHION PRODUCT: "${productName}". ${productDescription ? `Extra details: ${productDescription.slice(0, 300)}` : ""}
-- Safety rule for Veo: ALWAYS describe the model as an "adult 26-year-old Vietnamese fashion model" (NEVER use words like "young", "baby", "cute", or "bedroom" which can falsely trigger Veo safety filters; use "home studio / living room" and "cotton loungewear set" instead of "bedroom / pajama").
-
-Return ONLY valid JSON with 3 keys:
-{
-  "prompt": "English prompt (65-95 words) for Clip 1 (8s) FULL-BODY DYNAMIC OOTD: full-body head-to-toe vertical 9:16 shot of the exact woman from Image 1 wearing the exact outfit from Image 2 (describe its exact visible color, pattern, collar, bow/buttons, sleeves, pants/skirt from Image 2). Explicitly keep her entire head and face clearly visible in the upper third of the frame, AND frame slightly wider so the bottom 18% of the frame is clean empty floor/space (safe margin to crop out the bottom-right AI watermark without cutting off the outfit). Include lively, continuous Douyin try-on movement: walking 2 steps forward toward camera, turning smoothly 3/4 to show silhouette and fit, swaying playfully, smiling warmly at camera. Warm natural daylight, realistic smartphone handheld aesthetic, NO text/watermarks.",
-  "secondPrompt": "English prompt (65-95 words) for Clip 2 (8s) LIVELY MEDIUM DETAIL SHOWCASE: head-to-hips medium vertical 9:16 shot of the exact same woman from Image 1 wearing the exact same outfit from Image 2, keeping her full face and eyes clearly visible (NEVER crop her head) AND leaving the bottom 18% of the frame as clean empty lower margin so bottom watermark cropping never cuts off the outfit. Include energetic movement: leaning closer to camera, playfully lifting/adjusting the collar, sleeves, or bow to show fabric softness and drape, swaying gently, natural lively smile directly to lens. Warm natural daylight, crisp smartphone aesthetic, NO text/watermarks.",
-  "voiceScript": "Natural, energetic Vietnamese TikTok fashion review script (${durationSec === 8 ? "20-26" : "40-48"} words). Mention flattering fit (hack dáng), real visible fabric/color details from the photo, easy styling, and short CTA to tap the cart (giỏ hàng bên dưới). No emojis, no hashtags."
-}`,
-            },
-          ];
-          const allImgs = [kolImage, ...outfitImages].filter(Boolean);
-          for (const dataUrl of allImgs) {
-            const m = dataUrl.match(
-              /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/,
+      if (apiKey && outfitImages.length > 0) {
+        const imageParts = outfitImages.flatMap((dataUrl) => {
+          const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+          return match ? [{ inlineData: { mimeType: match[1], data: match[2] } }] : [];
+        });
+        if (imageParts.length > 0) {
+          try {
+            const model = process.env.GEMINI_MODEL?.trim() || "gemini-flash-lite-latest";
+            const res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  contents: [{ role: "user", parts: [
+                    { text: `Describe the actual garment visible in the selected product image. Return JSON only with "garment" (short English description of clothing pieces, visible colors and pattern), "detail" (one short English noun phrase for a visible collar or front bodice detail, or empty), and "caption" (Vietnamese caption of at most 10 words describing a visible detail, or empty). Do not give directions, infer material, sizing or price, or copy text or logos from the image. Product name is identifying context only: ${productName.slice(0, 100)}.` },
+                    ...imageParts,
+                  ] }],
+                  generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+                }),
+                signal: AbortSignal.timeout(12_000),
+              },
             );
-            if (m) {
-              parts.push({ inlineData: { mimeType: m[1], data: m[2] } });
-              usedVision = true;
+            if (res.ok) {
+              const data = await res.json();
+              const facts = JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+              const clean = (value: unknown, max: number) =>
+                typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+              garment = clean(facts.garment, 140);
+              detail = clean(facts.detail, 85);
+              const caption = clean(facts.caption, 70);
+              if (caption) voiceScript = caption;
+              usedVision = Boolean(garment || detail || caption);
             }
+          } catch {
+            // The selected product and fixed shot plan are enough to render without vision.
           }
-          const gemRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts }],
-                generationConfig: {
-                  responseMimeType: "application/json",
-                  temperature: 0.6,
-                },
-              }),
-              signal: AbortSignal.timeout(25_000),
-            },
-          );
-          if (gemRes.ok) {
-            const gemData = await gemRes.json();
-            const rawText =
-              gemData?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-            const parsed = JSON.parse(rawText);
-            if (
-              typeof parsed.prompt === "string" &&
-              parsed.prompt.trim().length > 20
-            ) {
-              prompt = parsed.prompt.trim();
-            }
-            if (
-              typeof parsed.secondPrompt === "string" &&
-              parsed.secondPrompt.trim().length > 20
-            ) {
-              secondPrompt = parsed.secondPrompt.trim();
-            }
-            if (
-              typeof parsed.voiceScript === "string" &&
-              parsed.voiceScript.trim().length > 15
-            ) {
-              voiceScript = parsed.voiceScript.trim();
-            }
-          }
-        } catch {
-          // fallback to structured default fashion prompts above
         }
       }
+
+      const garmentCue = garment ? ` Visible garment: ${garment}.` : "";
+      const prompt = `${shared}${garmentCue} One continuous 8-second full-body shot on a fixed camera. From the first frame the entire outfit is visible, including the head and feet. Use the available space above the bottom margin for the model. Show the front while she shifts her weight, then turn once about 45 degrees and hold the side angle with natural fabric movement. No walk toward the camera, repeated turn, wave, cut or reframing.`;
+      const secondPrompt = `${shared}${garmentCue} One continuous 8-second garment insert. From the first frame through the last, crop tightly around ${detail || "the collar and front of the garment"} so the shoulders, neckline and upper bodice fill the frame. This is a product detail, not a second model pose. Keep the camera and torso stationary; show a single subtle settling of the fabric with a small breath. Preserve pattern and trim. No steps, turn, face close-up, waving, zoom, or wide reveal.`;
 
       return NextResponse.json({
         prompt,
@@ -909,15 +946,32 @@ Return ONLY valid JSON with 3 keys:
         : body.jobId
           ? [String(body.jobId).trim()]
           : [];
-      const rawCrop = Number(body.cropBottom ?? 12);
-      const cropBottom = ALLOWED_CROPS.has(rawCrop) ? rawCrop : 12;
       const voiceScript = String(body.voiceScript || "").trim();
-      const enableVoice = body.enableVoice !== false;
+      const fashionMusicOnly = body.audioMode === "fashion-music-only";
+      const fashionSilent = body.audioMode === "fashion-silent";
+      const stripSourceAudio = fashionMusicOnly || fashionSilent;
+      const rawCrop = Number(body.cropBottom ?? 12);
+      const cropBottom = stripSourceAudio
+        ? fashionCropPercent(rawCrop)
+        : ALLOWED_CROPS.has(rawCrop) ? rawCrop : 12;
+      const enableVoice = !stripSourceAudio && body.enableVoice !== false;
       const enableSubtitles = body.enableSubtitles === true;
       const bgmChoice = String(body.bgm || "none").trim();
 
       if (jobIds.length === 0) {
         return NextResponse.json({ error: "MISSING_JOB_ID" }, { status: 400 });
+      }
+
+      const bgmResolved = fashionSilent
+        ? { path: null, name: "" }
+        : fashionMusicOnly
+          ? { path: await resolveFashionTrack(bgmChoice), name: bgmChoice }
+          : await resolveBgmTrackPath(bgmChoice);
+      if (fashionMusicOnly && !bgmResolved.path) {
+        return NextResponse.json(
+          { error: "Bản nhạc đã chọn không có trong kho nhạc Thời trang AI." },
+          { status: 400 },
+        );
       }
 
       const rawBuffers: Buffer[] = [];
@@ -934,8 +988,6 @@ Return ONLY valid JSON with 3 keys:
         }
         rawBuffers.push(Buffer.from(await clipRes.arrayBuffer()));
       }
-
-      const bgmResolved = await resolveBgmTrackPath(bgmChoice);
 
       let voiceBuf: Buffer | null = null;
       let voiceStatus = "skipped";
@@ -986,9 +1038,29 @@ Return ONLY valid JSON with 3 keys:
           bottomPercent: cropBottom,
           voiceBuffer: voiceBuf,
           bgmPath: bgmResolved.path,
+          stripSourceAudio,
+          checkFashionQuality: stripSourceAudio,
           subtitleText: enableSubtitles ? voiceScript : undefined,
         });
       } catch (err) {
+        if (err instanceof FashionClipQualityError) {
+          return NextResponse.json(
+            {
+              error: err.message,
+              code: err instanceof RepeatedFashionScenesError
+                ? "FASHION_REPEAT_SCENE"
+                : "FASHION_CLIP_QUALITY",
+            },
+            { status: 422 },
+          );
+        }
+        if (stripSourceAudio) {
+          console.error("Fashion video export failed", err);
+          return NextResponse.json(
+            { error: "Không dựng được video thời trang. Hãy kiểm tra clip nguồn và bản nhạc đã chọn." },
+            { status: 500 },
+          );
+        }
         ffmpegStatus = `fallback-raw: ${err instanceof Error ? err.message : "ffmpeg failed"}`;
         finalBuf = rawBuffers[0];
       }
@@ -1060,10 +1132,11 @@ Return ONLY valid JSON with 3 keys:
           ? body.durationSec
           : 15;
 
-      const bridgePrompt = expandPromptForLongDuration(
-        String(body.prompt || ""),
-        durationSec,
-      );
+      const requestedPrompt = String(body.prompt || "").trim();
+      const isFashionFrames = body.flowMode === "frames";
+      const bridgePrompt = isFashionFrames
+        ? requestedPrompt
+        : expandPromptForLongDuration(requestedPrompt, durationSec);
 
       const multiImages = Array.isArray(body.images)
         ? body.images.filter(
@@ -1072,6 +1145,9 @@ Return ONLY valid JSON with 3 keys:
           )
         : [];
       const isFlowImage = body.flowMode === "image";
+      if (isFashionFrames && multiImages.length !== 1) {
+        return NextResponse.json({ error: "Cảnh thời trang cần đúng một ảnh bắt đầu." }, { status: 400 });
+      }
       const useMulti = multiImages.length >= 2 && multiImages.length <= 3;
 
       const res = await callBridge(token, "/jobs", {
@@ -1084,7 +1160,7 @@ Return ONLY valid JSON with 3 keys:
         ...(isFlowImage || useMulti
           ? { images: multiImages }
           : { image: multiImages[0] || body.image }),
-        prompt: isFlowImage ? String(body.prompt || "").trim() : bridgePrompt,
+        prompt: isFlowImage ? requestedPrompt : bridgePrompt,
         durationSec,
         confirmGeneration: true,
       });
