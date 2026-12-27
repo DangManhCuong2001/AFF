@@ -264,9 +264,9 @@ async function analyzeChineseVideoWithGemini(params: {
 }): Promise<LocalizationPlan> {
   const { audioBuf, frameBuffers, durationSec, fileNameHint, autoTrimUnderSec = 0 } = params;
   const shouldAutoTrim = autoTrimUnderSec > 0 && durationSec > autoTrimUnderSec;
-  const minWords = Math.round(durationSec * 3.9);
-  const targetWords = Math.round(durationSec * 4.2);
-  const maxWords = Math.round(durationSec * 4.6);
+  const minWords = Math.round(durationSec * 3.5);
+  const targetWords = Math.round(durationSec * 3.8);
+  const maxWords = Math.round(durationSec * 4.1);
 
   const fallback: LocalizationPlan = {
     productSummary: fileNameHint.replace(/\.[^.]+$/, ""),
@@ -1092,13 +1092,13 @@ export async function POST(req: NextRequest) {
     if (voiceDur && targetDur) {
       const usable = Math.max(2, targetDur - 0.3);
       if (voiceDur > usable) {
-        appliedTempo = Math.min(1.65, Math.max(1.02, voiceDur / usable));
+        appliedTempo = Math.min(1.18, Math.max(1.02, voiceDur / usable));
         audioStartSec = 0.0;
         audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
       } else if (voiceDur < usable - 0.8) {
         appliedTempo = Math.max(
-          0.82,
-          Math.min(0.98, voiceDur / (usable - 0.2)),
+          0.96,
+          Math.min(1.0, voiceDur / (usable - 0.2)),
         );
         audioStartSec = 0.2;
         audioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
