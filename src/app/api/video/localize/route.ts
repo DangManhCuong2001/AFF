@@ -1136,13 +1136,15 @@ export async function POST(req: NextRequest) {
     tempFiles.push(tmpAss);
     await writeFile(tmpAss, assContent, "utf8");
 
-    // 6. Build FFmpeg filter_complex:
-    //    - Scale/crop to clean 720x1280 9:16
+    // 6. Build FFmpeg filter_complex at TRUE Full HD 1080x1920 (required for Facebook Reels HD tier!)
+    //    - Scale/crop to crisp 1080x1920 9:16 using Lanczos
     //    - Apply timed Gaussian Blur + frosted dark pill over EVERY detected Chinese text band
-    //    - Overlay crisp Vietnamese ASS subtitles on top
+    //    - Overlay crisp Vietnamese ASS subtitles on top (libass renders vector fonts at native 1080x1920!)
     //    - Sync Vietnamese narration audio to video duration (original Chinese audio 100% muted!)
+    const OUT_W = 1080;
+    const OUT_H = 1920;
     const filterParts: string[] = [
-      `[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,format=yuv420p[vbase]`,
+      `[0:v]scale=${OUT_W}:${OUT_H}:flags=lanczos:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},fps=30,format=yuv420p,setsar=1[vbase]`,
     ];
     let currentVideoLabel = "[vbase]";
 
@@ -1150,18 +1152,18 @@ export async function POST(req: NextRequest) {
       // Exact pixel bounding box from Apple Vision OCR (full width across detected text + generous horizontal margin, tight exact vertical bounds!)
       const xLeft = usedExactOcr ? Math.max(2, (band.xStartPct ?? 4) - 4) : 4;
       const xRight = usedExactOcr ? Math.min(98, (band.xEndPct ?? 96) + 4) : 96;
-      const bx = Math.round((720 * xLeft) / 100);
+      const bx = Math.round((OUT_W * xLeft) / 100);
       const bw = Math.max(
-        160,
-        Math.min(720 - bx, Math.round((720 * (xRight - xLeft)) / 100)),
+        240,
+        Math.min(OUT_W - bx, Math.round((OUT_W * (xRight - xLeft)) / 100)),
       );
 
       const yTop = Math.max(0, band.yStartPct - (usedExactOcr ? 0.6 : 1.0));
       const yBot = Math.min(100, band.yEndPct + (usedExactOcr ? 0.6 : 1.0));
-      const by = Math.round((1280 * yTop) / 100);
+      const by = Math.round((OUT_H * yTop) / 100);
       const bh = Math.max(
-        48,
-        Math.min(1280 - by, Math.round((1280 * (yBot - yTop)) / 100)),
+        72,
+        Math.min(OUT_H - by, Math.round((OUT_H * (yBot - yTop)) / 100)),
       );
       const sT = Math.max(0, band.startSec ?? 0).toFixed(2);
       const eT = Math.min(sourceDur, band.endSec ?? sourceDur).toFixed(2);
@@ -1174,7 +1176,7 @@ export async function POST(req: NextRequest) {
 
       filterParts.push(
         `${currentVideoLabel}split[${baseTag}][${srcTag}]`,
-        `[${srcTag}]crop=${bw}:${bh}:${bx}:${by},gblur=sigma=22,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.32:t=fill[${blurTag}]`,
+        `[${srcTag}]crop=${bw}:${bh}:${bx}:${by},gblur=sigma=30,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.32:t=fill[${blurTag}]`,
         `[${baseTag}][${blurTag}]overlay=${bx}:${by}:enable='${enableExpr}'[${nextTag}]`,
       );
       currentVideoLabel = `[${nextTag}]`;
@@ -1208,7 +1210,7 @@ export async function POST(req: NextRequest) {
 
       if (aiSegIndices.length > 0 && aiInputIdx >= 0) {
         filterParts.push(
-          `[${aiInputIdx}:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30,format=yuv420p,setsar=1[vai_base]`,
+          `[${aiInputIdx}:v]scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p,setsar=1[vai_base]`,
         );
         if (aiSegIndices.length === 1) {
           filterParts.push(`[vai_base]copy[vrc_s${aiSegIndices[0]}]`);
@@ -1221,11 +1223,11 @@ export async function POST(req: NextRequest) {
       }
 
       const angleFilterMap: Record<string, string> = {
-        hook: "scale=850:1512,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
-        wide: "scale=764:1358,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
-        left: "scale=920:1636,crop=720:1280:48:150,setsar=1",
-        right: "scale=920:1636,crop=720:1280:152:190,setsar=1",
-        center: "scale=890:1582,crop=720:1280:(iw-720)/2:(ih-1280)/2,setsar=1",
+        hook: "scale=1274:2268,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,setsar=1",
+        wide: "scale=1146:2038,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,setsar=1",
+        left: "scale=1380:2454,crop=1080:1920:72:225,setsar=1",
+        right: "scale=1380:2454,crop=1080:1920:228:285,setsar=1",
+        center: "scale=1336:2374,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,setsar=1",
       };
       const concatInputs: string[] = [];
       recutSegments.forEach((seg, idx) => {
@@ -1248,7 +1250,7 @@ export async function POST(req: NextRequest) {
     const remixChain: string[] = [];
     if (zoomSpeed && recutSegments.length === 0) {
       remixChain.push(`setpts=PTS/${videoSpeedFactor.toFixed(3)}`);
-      remixChain.push(`scale=778:1382,crop=720:1280:(iw-720)/2:(ih-1280)/2`);
+      remixChain.push(`scale=1168:2074:flags=lanczos,crop=1080:1920:(iw-1080)/2:(ih-1920)/2`);
     }
     if (colorGrade) {
       remixChain.push(
@@ -1267,12 +1269,12 @@ export async function POST(req: NextRequest) {
     if (reviewFrame) {
       filterParts.push(
         `${currentVideoLabel}split[vfbg_src][vffg_src]`,
-        `[vfbg_src]gblur=sigma=40,eq=brightness=-0.42:contrast=0.9:saturation=0.7,drawbox=x=0:y=0:w=720:h=232:color=0x0D0E12@0.88:t=fill,drawbox=x=0:y=972:w=720:h=308:color=0x0D0E12@0.92:t=fill,drawbox=x=24:y=978:w=672:h=6:color=0xFFFFFF@0.15:t=fill[vfbg]`,
-        `[vffg_src]scale=666:730:force_original_aspect_ratio=increase,crop=666:730,setsar=1,pad=672:736:3:3:color=0xFF8C24[vffg]`,
-        `[vfbg][vffg]overlay=24:234[vframed_base]`,
-        `color=c=0xFF8C24:s=672x6:r=30:d=${targetDur.toFixed(2)}[vpbar]`,
-        `[vframed_base][vpbar]overlay=x='24-672+672*min(1,t/${Math.max(1, targetDur).toFixed(2)})':y=978:shortest=1[vframed_pbar]`,
-        `[vframed_pbar]drawbox=x=0:y=976:w=24:h=10:color=0x0D0E12@1.0:t=fill[vframed]`,
+        `[vfbg_src]gblur=sigma=55,eq=brightness=-0.42:contrast=0.9:saturation=0.7,drawbox=x=0:y=0:w=1080:h=348:color=0x0D0E12@0.88:t=fill,drawbox=x=0:y=1458:w=1080:h=462:color=0x0D0E12@0.92:t=fill,drawbox=x=36:y=1467:w=1008:h=9:color=0xFFFFFF@0.15:t=fill[vfbg]`,
+        `[vffg_src]scale=998:1094:flags=lanczos:force_original_aspect_ratio=increase,crop=998:1094,setsar=1,pad=1008:1104:5:5:color=0xFF8C24[vffg]`,
+        `[vfbg][vffg]overlay=36:351[vframed_base]`,
+        `color=c=0xFF8C24:s=1008x9:r=30:d=${targetDur.toFixed(2)}[vpbar]`,
+        `[vframed_base][vpbar]overlay=x='36-1008+1008*min(1,t/${Math.max(1, targetDur).toFixed(2)})':y=1467:shortest=1[vframed_pbar]`,
+        `[vframed_pbar]drawbox=x=0:y=1464:w=36:h=15:color=0x0D0E12@1.0:t=fill[vframed]`,
       );
       currentVideoLabel = "[vframed]";
     }
@@ -1281,13 +1283,13 @@ export async function POST(req: NextRequest) {
     if (activeLogoPath && logoInputIdx >= 0) {
       if (reviewFrame) {
         filterParts.push(
-          `[${logoInputIdx}:v]scale=136:-1,format=rgba[vlogo]`,
-          `${currentVideoLabel}[vlogo]overlay=28:26[vbranded]`,
+          `[${logoInputIdx}:v]scale=204:-1,format=rgba[vlogo]`,
+          `${currentVideoLabel}[vlogo]overlay=42:39[vbranded]`,
         );
       } else {
         filterParts.push(
-          `[${logoInputIdx}:v]scale=148:-1,format=rgba,colorchannelmixer=aa=0.95[vlogo]`,
-          `${currentVideoLabel}[vlogo]overlay=W-w-22:26[vbranded]`,
+          `[${logoInputIdx}:v]scale=220:-1,format=rgba,colorchannelmixer=aa=0.95[vlogo]`,
+          `${currentVideoLabel}[vlogo]overlay=W-w-32:38[vbranded]`,
         );
       }
       currentVideoLabel = "[vbranded]";
@@ -1340,12 +1342,22 @@ export async function POST(req: NextRequest) {
         "[afinal]",
         "-c:v",
         "libx264",
+        "-profile:v",
+        "high",
+        "-level",
+        "4.2",
         "-crf",
-        "20",
+        "17",
         "-preset",
-        "fast",
+        "medium",
         "-pix_fmt",
         "yuv420p",
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-colorspace",
+        "bt709",
         "-c:a",
         "aac",
         "-b:a",
@@ -1353,6 +1365,8 @@ export async function POST(req: NextRequest) {
         "-shortest",
         "-movflags",
         "+faststart",
+        "-map_metadata",
+        "-1",
         tmpOut,
       ],
       { timeout: 120_000, maxBuffer: 512 * 1024 },
