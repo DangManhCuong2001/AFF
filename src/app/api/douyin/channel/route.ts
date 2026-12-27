@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-export const runtime = "nodejs";
 export const maxDuration = 60;
 
 type DouyinVideoItem = {
