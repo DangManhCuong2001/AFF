@@ -13,7 +13,10 @@ import {
   type MarketallVoiceProvider,
 } from "@/lib/audio/vibi";
 import { store } from "@/lib/db/store";
-import { fashionBottomMargin, fashionCropPercent } from "@/lib/video/fashion-framing";
+import {
+  fashionBottomMargin,
+  fashionCropPercent,
+} from "@/lib/video/fashion-framing";
 
 const execFileAsync = promisify(execFile);
 const LOCAL_BRIDGE = "http://127.0.0.1:4317";
@@ -66,13 +69,27 @@ const SCENE_SAMPLE_WIDTH = 64;
 const SCENE_SAMPLE_HEIGHT = 112;
 const SCENE_SAMPLE_BYTES = SCENE_SAMPLE_WIDTH * SCENE_SAMPLE_HEIGHT;
 
-async function sampleFashionScene(ffmpegBin: string, filePath: string): Promise<Buffer> {
+async function sampleFashionScene(
+  ffmpegBin: string,
+  filePath: string,
+): Promise<Buffer> {
   const { stdout } = await execFileAsync(
     ffmpegBin,
     [
-      "-v", "error", "-ss", "0.5", "-i", filePath, "-an", "-t", "7.3",
-      "-vf", `fps=${SCENE_SAMPLE_FPS},crop=iw*0.66:ih*0.72:(iw-ow)/2:ih*0.12,scale=${SCENE_SAMPLE_WIDTH}:${SCENE_SAMPLE_HEIGHT}:flags=area,format=gray`,
-      "-f", "rawvideo", "pipe:1",
+      "-v",
+      "error",
+      "-ss",
+      "0.5",
+      "-i",
+      filePath,
+      "-an",
+      "-t",
+      "7.3",
+      "-vf",
+      `fps=${SCENE_SAMPLE_FPS},crop=iw*0.66:ih*0.72:(iw-ow)/2:ih*0.12,scale=${SCENE_SAMPLE_WIDTH}:${SCENE_SAMPLE_HEIGHT}:flags=area,format=gray`,
+      "-f",
+      "rawvideo",
+      "pipe:1",
     ],
     { encoding: "buffer", timeout: 15_000, maxBuffer: 512 * 1024 },
   );
@@ -87,14 +104,19 @@ function scenesRepeat(a: Buffer, b: Buffer): boolean {
   // of close frames. A matching pose or shared background alone is not enough.
   for (let offset = -6; offset <= 6; offset++) {
     let consecutiveMatches = 0;
-    for (let i = Math.max(0, -offset); i < Math.min(framesA, framesB - offset); i++) {
+    for (
+      let i = Math.max(0, -offset);
+      i < Math.min(framesA, framesB - offset);
+      i++
+    ) {
       const startA = i * SCENE_SAMPLE_BYTES;
       const startB = (i + offset) * SCENE_SAMPLE_BYTES;
       let difference = 0;
       for (let pixel = 0; pixel < SCENE_SAMPLE_BYTES; pixel++) {
         difference += Math.abs(a[startA + pixel] - b[startB + pixel]);
       }
-      consecutiveMatches = difference <= 5 * SCENE_SAMPLE_BYTES ? consecutiveMatches + 1 : 0;
+      consecutiveMatches =
+        difference <= 5 * SCENE_SAMPLE_BYTES ? consecutiveMatches + 1 : 0;
       if (consecutiveMatches >= 3 * SCENE_SAMPLE_FPS) return true;
     }
   }
@@ -108,19 +130,31 @@ async function checkFashionClip(
   durationSec: number | null,
 ) {
   if (!durationSec || durationSec < 6) {
-    throw new FashionClipQualityError(`Cảnh ${scene} bị thiếu thời lượng. Hãy tạo lại video.`);
+    throw new FashionClipQualityError(
+      `Cảnh ${scene} bị thiếu thời lượng. Hãy tạo lại video.`,
+    );
   }
   const { stderr } = await execFileAsync(
     ffmpegBin,
     [
-      "-hide_banner", "-nostats", "-i", filePath, "-map", "0:v:0",
-      "-an", "-vf", "fps=6,scale=180:-2,blackdetect=d=0.75:pix_th=0.08,freezedetect=n=-55dB:d=2.5",
-      "-f", "null", "-",
+      "-hide_banner",
+      "-nostats",
+      "-i",
+      filePath,
+      "-map",
+      "0:v:0",
+      "-an",
+      "-vf",
+      "fps=6,scale=180:-2,blackdetect=d=0.75:pix_th=0.08,freezedetect=n=-55dB:d=2.5",
+      "-f",
+      "null",
+      "-",
     ],
     { timeout: 20_000, maxBuffer: 256 * 1024 },
   );
-  const openingFreeze = [...stderr.matchAll(/freeze_start:\s*([\d.]+)/g)]
-    .some((match) => Number(match[1]) <= 1);
+  const openingFreeze = [...stderr.matchAll(/freeze_start:\s*([\d.]+)/g)].some(
+    (match) => Number(match[1]) <= 1,
+  );
   if (openingFreeze || /black_start:/.test(stderr)) {
     throw new FashionClipQualityError(
       openingFreeze
@@ -251,7 +285,9 @@ async function resolveBgmTrackPath(
   if (!existsSync(bgmDir)) return { path: null, name: "" };
   const { readdir } = await import("node:fs/promises");
   const tracks = (await readdir(bgmDir))
-    .filter((f) => /\.(mp3|m4a|mp4|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
+    .filter(
+      (f) => /\.(mp3|m4a|mp4|wav|aac|ogg)$/i.test(f) && !f.startsWith("."),
+    )
     .sort();
   if (tracks.length === 0) return { path: null, name: "" };
   const picked =
@@ -304,7 +340,9 @@ async function processFinalVideo(params: {
       inputBuffers.length === 2 &&
       inputBuffers[0].equals(inputBuffers[1])
     ) {
-      throw new RepeatedFashionScenesError("Hai cảnh đang lặp lại cùng một đoạn hình.");
+      throw new RepeatedFashionScenesError(
+        "Hai cảnh đang lặp lại cùng một đoạn hình.",
+      );
     }
     const clipPaths: string[] = [];
     let totalVideoDur = 0;
@@ -324,11 +362,15 @@ async function processFinalVideo(params: {
         clipPaths.map((clip) => sampleFashionScene(ffmpegBin, clip)),
       );
       if (scenesRepeat(first, second)) {
-        throw new RepeatedFashionScenesError("Hai cảnh đang lặp lại cùng một đoạn hình.");
+        throw new RepeatedFashionScenesError(
+          "Hai cảnh đang lặp lại cùng một đoạn hình.",
+        );
       }
     }
-    if (clipPaths.length === 1) totalVideoDur = Math.max(4, totalVideoDur - 0.4);
-    if (clipPaths.length === 2) totalVideoDur = params.checkFashionQuality ? 14.35 : 14.6;
+    if (clipPaths.length === 1)
+      totalVideoDur = Math.max(4, totalVideoDur - 0.4);
+    if (clipPaths.length === 2)
+      totalVideoDur = params.checkFashionQuality ? 14.35 : 14.6;
 
     let tmpVoiceWav: string | null = null;
     let voiceDur = 0;
@@ -413,9 +455,9 @@ async function processFinalVideo(params: {
         ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
         : "";
     const normExpr = params.checkFashionQuality
-      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.85:5:5:0.0,eq=contrast=1.03:saturation=1.03,fps=30,format=yuv420p,setsar=1`
-      : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.65:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
-    const fashionShot0Expr = `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.85:5:5:0.0,eq=contrast=1.03:saturation=1.03,fps=30,format=yuv420p,setsar=1`;
+      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=3:3:0.35:3:3:0.0,fps=30,format=yuv420p,setsar=1`
+      : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
+    const fashionShot0Expr = `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1116:1984:flags=lanczos+accurate_rnd+full_chroma_int,crop=1080:1920:'(iw-1080)/2':'max(0,min(ih-1920,(ih-1920)*(1-t/7.5)))',unsharp=3:3:0.35:3:3:0.0,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
@@ -507,7 +549,9 @@ async function processFinalVideo(params: {
       params.checkFashionQuality ? "16" : "18",
       "-preset",
       params.checkFashionQuality ? "medium" : "fast",
-      ...(params.checkFashionQuality ? ["-maxrate", "12M", "-bufsize", "24M"] : []),
+      ...(params.checkFashionQuality
+        ? ["-maxrate", "12M", "-bufsize", "24M"]
+        : []),
       "-pix_fmt",
       "yuv420p",
       "-colorspace",
@@ -895,7 +939,9 @@ async function handleBridgePost(req: NextRequest) {
         String(body.productName || "").trim() || "Bộ đồ thời trang";
       const stylePreset = String(body.stylePreset || "haul-room").trim();
       const durationSec = Number(body.durationSec) === 8 ? 8 : 16;
-      const framing = fashionBottomMargin(fashionCropPercent(Number(body.cropBottom ?? 6)));
+      const framing = fashionBottomMargin(
+        fashionCropPercent(Number(body.cropBottom ?? 6)),
+      );
       const isFramesMode = body.framesMode === true;
       const outfitImages: string[] = Array.isArray(body.outfitImages)
         ? body.outfitImages
@@ -930,32 +976,52 @@ async function handleBridgePost(req: NextRequest) {
 
       if (apiKey && outfitImages.length > 0) {
         const imageParts = outfitImages.flatMap((dataUrl) => {
-          const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-          return match ? [{ inlineData: { mimeType: match[1], data: match[2] } }] : [];
+          const match =
+            /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+              dataUrl,
+            );
+          return match
+            ? [{ inlineData: { mimeType: match[1], data: match[2] } }]
+            : [];
         });
         if (imageParts.length > 0) {
           try {
-            const model = process.env.GEMINI_MODEL?.trim() || "gemini-flash-lite-latest";
+            const model =
+              process.env.GEMINI_MODEL?.trim() || "gemini-flash-lite-latest";
             const res = await fetch(
               `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  contents: [{ role: "user", parts: [
-                    { text: `Describe the actual garment visible in the selected product image. Return JSON only with "garment" (short English description of clothing pieces, visible colors and pattern), "detail" (one short English noun phrase for a visible collar or front bodice detail, or empty), and "caption" (Vietnamese caption of at most 10 words describing a visible detail, or empty). Do not give directions, infer material, sizing or price, or copy text or logos from the image. Product name is identifying context only: ${productName.slice(0, 100)}.` },
-                    ...imageParts,
-                  ] }],
-                  generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+                  contents: [
+                    {
+                      role: "user",
+                      parts: [
+                        {
+                          text: `Describe the actual garment visible in the selected product image. Return JSON only with "garment" (short English description of clothing pieces, visible colors and pattern), "detail" (one short English noun phrase for a visible collar or front bodice detail, or empty), and "caption" (Vietnamese caption of at most 10 words describing a visible detail, or empty). Do not give directions, infer material, sizing or price, or copy text or logos from the image. Product name is identifying context only: ${productName.slice(0, 100)}.`,
+                        },
+                        ...imageParts,
+                      ],
+                    },
+                  ],
+                  generationConfig: {
+                    responseMimeType: "application/json",
+                    temperature: 0.2,
+                  },
                 }),
                 signal: AbortSignal.timeout(12_000),
               },
             );
             if (res.ok) {
               const data = await res.json();
-              const facts = JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+              const facts = JSON.parse(
+                data.candidates?.[0]?.content?.parts?.[0]?.text || "{}",
+              );
               const clean = (value: unknown, max: number) =>
-                typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+                typeof value === "string"
+                  ? value.replace(/\s+/g, " ").trim().slice(0, max)
+                  : "";
               garment = clean(facts.garment, 140);
               detail = clean(facts.detail, 85);
               const caption = clean(facts.caption, 70);
@@ -998,7 +1064,9 @@ async function handleBridgePost(req: NextRequest) {
       const rawCrop = Number(body.cropBottom ?? 6);
       const cropBottom = stripSourceAudio
         ? fashionCropPercent(rawCrop)
-        : ALLOWED_CROPS.has(rawCrop) ? rawCrop : 12;
+        : ALLOWED_CROPS.has(rawCrop)
+          ? rawCrop
+          : 12;
       const enableVoice = !stripSourceAudio && body.enableVoice !== false;
       const enableSubtitles = body.enableSubtitles === true;
       const bgmChoice = String(body.bgm || "none").trim();
@@ -1090,9 +1158,10 @@ async function handleBridgePost(req: NextRequest) {
           return NextResponse.json(
             {
               error: err.message,
-              code: err instanceof RepeatedFashionScenesError
-                ? "FASHION_REPEAT_SCENE"
-                : "FASHION_CLIP_QUALITY",
+              code:
+                err instanceof RepeatedFashionScenesError
+                  ? "FASHION_REPEAT_SCENE"
+                  : "FASHION_CLIP_QUALITY",
             },
             { status: 422 },
           );
@@ -1100,7 +1169,10 @@ async function handleBridgePost(req: NextRequest) {
         if (stripSourceAudio) {
           console.error("Fashion video export failed", err);
           return NextResponse.json(
-            { error: "Không dựng được video thời trang. Hãy kiểm tra clip nguồn và bản nhạc đã chọn." },
+            {
+              error:
+                "Không dựng được video thời trang. Hãy kiểm tra clip nguồn và bản nhạc đã chọn.",
+            },
             { status: 500 },
           );
         }
@@ -1189,7 +1261,10 @@ async function handleBridgePost(req: NextRequest) {
         : [];
       const isFlowImage = body.flowMode === "image";
       if (isFashionFrames && multiImages.length !== 1) {
-        return NextResponse.json({ error: "Cảnh thời trang cần đúng một ảnh bắt đầu." }, { status: 400 });
+        return NextResponse.json(
+          { error: "Cảnh thời trang cần đúng một ảnh bắt đầu." },
+          { status: 400 },
+        );
       }
       const useMulti = multiImages.length >= 2 && multiImages.length <= 3;
 

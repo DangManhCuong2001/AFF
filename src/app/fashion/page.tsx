@@ -191,7 +191,7 @@ export default function FashionStudioPage() {
   const generatedFrameCrop = useRef<number | null>(null);
   const [bgmTracks, setBgmTracks] = useState<string[]>([]);
   const [bgmChoice, setBgmChoice] = useState("");
-  const [enableSubtitles, setEnableSubtitles] = useState(true);
+  const [enableSubtitles, setEnableSubtitles] = useState(false);
 
   // Plan prompts & script
   const [clip1Prompt, setClip1Prompt] = useState("");
