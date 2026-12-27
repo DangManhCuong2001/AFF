@@ -413,9 +413,9 @@ async function processFinalVideo(params: {
         ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
         : "";
     const normExpr = params.checkFashionQuality
-      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',hqdn3d=1.2:1.2:3:3,scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.65:5:5:0.0,eq=contrast=1.02:saturation=1.03,noise=alls=3:allf=t,fps=30,format=yuv420p,setsar=1`
-      : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
-    const fashionShot0Expr = `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',hqdn3d=1.2:1.2:3:3,scale=1116:1984:flags=lanczos+accurate_rnd+full_chroma_int,crop=1080:1920:'(iw-1080)/2':'max(0,min(ih-1920,(ih-1920)*(1-t/7.5)))',unsharp=5:5:0.65:5:5:0.0,eq=contrast=1.02:saturation=1.03,noise=alls=3:allf=t,fps=30,format=yuv420p,setsar=1`;
+      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.85:5:5:0.0,eq=contrast=1.03:saturation=1.03,fps=30,format=yuv420p,setsar=1`
+      : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.65:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
+    const fashionShot0Expr = `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=5:5:0.85:5:5:0.0,eq=contrast=1.03:saturation=1.03,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
