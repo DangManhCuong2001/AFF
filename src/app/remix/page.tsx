@@ -739,10 +739,12 @@ function RemixStudioInner() {
       });
 
       // Basic mode ONLY: Vietnamese dub + subtitles + transparent Đồ Hay Mỗi Ngày logo (no colorGrade/zoom/mirror/studio frame/AI clip)
+      // Auto-trim by natural content boundary under 58s when source video is > 60s!
       const fd = new FormData();
       fd.append("file", file);
       fd.append("voiceProvider", "capcut");
-      fd.append("maxDuration", "0");
+      fd.append("maxDurationSec", "0");
+      fd.append("autoTrimUnderSec", "58");
       fd.append("bgm", "auto");
       fd.append("colorGrade", "false");
       fd.append("zoomSpeed", "false");
@@ -983,8 +985,8 @@ function RemixStudioInner() {
               </h2>
               <p className="text-xs text-zinc-400 mt-1">
                 Kênh đã quét sẽ tự lưu ở danh sách bên dưới. Nhấn vào từng kênh để xem danh sách link video và bấm{" "}
-                <strong className="text-pink-300">Xào</strong> (chế độ Việt hóa cơ bản — chỉ gắn logo{" "}
-                <strong className="text-white">Đồ Hay Mỗi Ngày xóa nền</strong>, không áp khung/zoom/lật/clip AI).
+                <strong className="text-pink-300">Xào</strong> (chế độ Việt hóa cơ bản — tự động cắt gọn theo đúng điểm kết thúc nội dung dưới 60s nếu video gốc dài, chỉ gắn logo{" "}
+                <strong className="text-white">Đồ Hay Mỗi Ngày xóa nền</strong>).
               </p>
             </div>
 

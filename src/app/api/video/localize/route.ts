@@ -109,6 +109,7 @@ interface LocalizationPlan {
   chineseTextBands: ChineseTextBand[];
   vietnameseSubtitles: SubtitleLine[];
   hookTitle: string;
+  recommendedEndSec?: number;
 }
 
 function formatAssTime(sec: number): string {
@@ -259,8 +260,10 @@ async function analyzeChineseVideoWithGemini(params: {
   frameBuffers: { timeSec: number; data: Buffer }[];
   durationSec: number;
   fileNameHint: string;
+  autoTrimUnderSec?: number;
 }): Promise<LocalizationPlan> {
-  const { audioBuf, frameBuffers, durationSec, fileNameHint } = params;
+  const { audioBuf, frameBuffers, durationSec, fileNameHint, autoTrimUnderSec = 0 } = params;
+  const shouldAutoTrim = autoTrimUnderSec > 0 && durationSec > autoTrimUnderSec;
   const minWords = Math.round(durationSec * 3.9);
   const targetWords = Math.round(durationSec * 4.2);
   const maxWords = Math.round(durationSec * 4.6);
@@ -312,8 +315,17 @@ I attached the audio track and ${frameBuffers.length} sampled frames from a ${du
 Analyze BOTH the Chinese speech in the audio AND any burned-in Chinese text/subtitles/banners visible in the frames, then return STRICT VALID JSON:
 {
   "productSummary": "Short Vietnamese description of the product shown",
-  "chineseTranscript": "Original Chinese speech you heard (if any)",
-  "vietnameseNarration": "Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese. CRITICAL LENGTH REQUIREMENT: CapCut Vietnamese TTS reads very fast (~5.0 words/second), so for this ${durationSec.toFixed(0)}-second video you MUST write between ${minWords} and ${maxWords} Vietnamese words (aim for ~${targetWords} words — DO NOT summarize or cut short!) so the narration runs smoothly from 0s all the way to ${durationSec.toFixed(0)}s without stopping early, ending with a complete CTA sentence. NO Chinese words!",
+  "chineseTranscript": "Original Chinese speech you heard (if any)",${
+      shouldAutoTrim
+        ? `
+  "recommendedEndSec": 48,`
+        : ""
+    }
+  "vietnameseNarration": "${
+      shouldAutoTrim
+        ? `Natural, engaging Vietnamese KOC review voiceover translating & adapting ONLY the content from 0s up to your chosen recommendedEndSec (DO NOT mention products that appear after recommendedEndSec). Write roughly (recommendedEndSec * 4.2) Vietnamese words so CapCut TTS fills smoothly from 0s to recommendedEndSec, ending with a complete CTA sentence. NO Chinese words!`
+        : `Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese. CRITICAL LENGTH REQUIREMENT: CapCut Vietnamese TTS reads very fast (~5.0 words/second), so for this ${durationSec.toFixed(0)}-second video you MUST write between ${minWords} and ${maxWords} Vietnamese words (aim for ~${targetWords} words — DO NOT summarize or cut short!) so the narration runs smoothly from 0s all the way to ${durationSec.toFixed(0)}s without stopping early, ending with a complete CTA sentence. NO Chinese words!`
+    }",
   "hookTitle": "Catchy Vietnamese title <= 65 chars for TikTok/Reels",
   "chineseTextBands": [
     {
@@ -326,7 +338,15 @@ Analyze BOTH the Chinese speech in the audio AND any burned-in Chinese text/subt
     }
   ]
 }
-
+${
+      shouldAutoTrim
+        ? `
+CRITICAL RULE for "recommendedEndSec":
+- The original video is too long for Reels/TikTok Shorts. Listen carefully to the Chinese narration and inspect the frames between 22s and ${autoTrimUnderSec}s.
+- Pick "recommendedEndSec" (a number strictly between 24 and ${autoTrimUnderSec}) right at the MOST NATURAL ending boundary where a complete product showcase / section finishes — NEVER cut in the middle of explaining a product or mid-sentence!
+`
+        : ""
+    }
 CRITICAL RULES for "chineseTextBands":
 - Inspect EVERY frame carefully for burned-in Chinese subtitles, top titles, or watermarks!
 - Report TIGHT vertical percentage bounds (yStartPct to yEndPct, where 0=top, 100=bottom) covering ONLY the exact text height (typically a slim 4% to 6% band for 1 line of subtitles — do NOT make it tall!).
@@ -385,6 +405,13 @@ CRITICAL RULES for "chineseTextBands":
                 .filter((b: ChineseTextBand) => b.yEndPct > b.yStartPct + 2)
                 .slice(0, 3)
             : [];
+          const rawEnd = Number(parsed.recommendedEndSec || 0);
+          const recommendedEndSec =
+            shouldAutoTrim && Number.isFinite(rawEnd) && rawEnd >= 20
+              ? Math.min(autoTrimUnderSec, Math.max(22, Number(rawEnd.toFixed(1))))
+              : shouldAutoTrim
+                ? autoTrimUnderSec
+                : undefined;
           return {
             productSummary: String(
               parsed.productSummary || fallback.productSummary,
@@ -394,6 +421,7 @@ CRITICAL RULES for "chineseTextBands":
             hookTitle: String(parsed.hookTitle || fallback.hookTitle).trim(),
             chineseTextBands: bands,
             vietnameseSubtitles: [],
+            recommendedEndSec,
           };
         }
       }
@@ -623,6 +651,10 @@ export async function POST(req: NextRequest) {
       0,
       Math.min(90, Number(form.get("maxDurationSec") ?? 0)),
     );
+    const autoTrimUnderSec = Math.max(
+      0,
+      Math.min(88, Number(form.get("autoTrimUnderSec") ?? 0)),
+    );
     const customNarration = String(form.get("customNarration") || "").trim();
     const saveToPublicName = String(form.get("saveToPublicName") || "").trim();
     const bgmChoice = String(form.get("bgm") || "auto").trim();
@@ -714,10 +746,14 @@ export async function POST(req: NextRequest) {
     }
 
     const media = await probeMedia(ffmpegBin, inputPath);
-    const sourceDur =
+    const needsContentTrim =
+      autoTrimUnderSec > 0 && media.durationSec > autoTrimUnderSec;
+    let sourceDur =
       maxDurationSec > 0
         ? Math.min(media.durationSec, maxDurationSec)
-        : media.durationSec;
+        : needsContentTrim
+          ? Math.min(media.durationSec, autoTrimUnderSec + 2)
+          : media.durationSec;
 
     // Build dynamic Re-Cut Edit Decision List:
     // - If an AI Video clip is attached: interleave AI Hook + Orig slices + AI Mid + Orig slices + AI Outro!
@@ -835,7 +871,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const targetDur =
+    let targetDur =
       recutSegments.length > 0
         ? Math.max(
             3,
@@ -877,7 +913,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const sampleCount = 6;
+    const sampleCount = needsContentTrim ? 8 : 6;
     const frameBuffers: { timeSec: number; data: Buffer }[] = [];
     for (let i = 0; i < sampleCount; i++) {
       const t = Number(
@@ -917,13 +953,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Run Gemini Multimodal (translate audio) AND native macOS Apple Vision OCR (pixel-exact Chinese text boxes) IN PARALLEL!
+    // 2. Run Gemini Multimodal (translate audio + smart content-based trim < 60s if needed) AND Apple Vision OCR IN PARALLEL!
     const [plan, visionBands] = await Promise.all([
       analyzeChineseVideoWithGemini({
         audioBuf,
         frameBuffers,
         durationSec: targetDur,
         fileNameHint,
+        autoTrimUnderSec: needsContentTrim ? autoTrimUnderSec : 0,
       }),
       detectChineseBandsWithAppleVision({
         ffmpegBin,
@@ -933,6 +970,17 @@ export async function POST(req: NextRequest) {
         tempFiles,
       }),
     ]);
+
+    if (
+      needsContentTrim &&
+      recutSegments.length === 0 &&
+      plan.recommendedEndSec &&
+      plan.recommendedEndSec > 15 &&
+      plan.recommendedEndSec < sourceDur
+    ) {
+      sourceDur = plan.recommendedEndSec;
+      targetDur = Math.max(3, sourceDur / videoSpeedFactor);
+    }
 
     // Prefer pixel-exact Apple Vision OCR boxes whenever available!
     const activeBands =
