@@ -567,10 +567,14 @@
       }
     }
 
-    // 1.5. Ensure 720p (not 360p)
-    const hdRadio = controls().find(
-      (el) => el.getAttribute("role") === "radio" && /^720p$/i.test(label(el)),
-    );
+    // 1.5. Prefer 1080p if available, else 720p (never 360p)
+    const hdRadio =
+      controls().find(
+        (el) => el.getAttribute("role") === "radio" && /^1080p$/i.test(label(el)),
+      ) ||
+      controls().find(
+        (el) => el.getAttribute("role") === "radio" && /^720p$/i.test(label(el)),
+      );
     if (
       hdRadio &&
       hdRadio.getAttribute("aria-checked") !== "true" &&
@@ -593,15 +597,20 @@
       await pause(200);
     }
 
-    // 3. Prefer Veo 3.1 - Lite (10 credits!) with fallback to Veo Fast (20 credits) instead of 100-credit Quality
+    // 3. Prefer Omni 1.2 Flash for realistic human motion & sharpness, fallback to Veo 3.1 - Lite / Fast
     const modelTrigger = controls().find((el) =>
       /^Select model/i.test(label(el)) ||
       (/\b(?:Omni|Veo)\b/i.test(elementText(el)) && el.getAttribute("aria-haspopup") !== null),
     );
-    if (modelTrigger && !/Lite/i.test(elementText(modelTrigger))) {
+    if (modelTrigger && !/Omni/i.test(elementText(modelTrigger))) {
       press(modelTrigger);
       await pause(300);
       const preferredModel =
+        controls().find(
+          (el) =>
+            el !== modelTrigger &&
+            /Omni\s*1\.2\s*Flash|\bOmni\b/i.test(elementText(el)),
+        ) ||
         controls().find(
           (el) =>
             el !== modelTrigger &&
@@ -1198,17 +1207,70 @@
       );
       if (domNew) {
         returnedUrls.add(domNew);
-        await pause(1200);
+        await pause(1000);
+        let finalUrl = domNew;
+        let outW = 720;
+        let outH = 1280;
+        // Attempt true 1080p download/upscale from Flow's Download menu
+        const dlBtn = controls().find((el) =>
+          /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
+          /^Download$/i.test(elementText(el)),
+        );
+        if (dlBtn) {
+          press(dlBtn);
+          await pause(500);
+          const opt1080 = controls().find(
+            (el) => el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
+          );
+          if (opt1080) {
+            const seenNetBefore1080 = new Set(capturedVideoUrls);
+            let interceptedUrl = "";
+            const origAnchorClick = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function () {
+              if (this.href && (this.href.startsWith("https://") || this.href.startsWith("blob:"))) {
+                interceptedUrl = this.href;
+                return; // Capture URL without triggering a duplicate browser download
+              }
+              return origAnchorClick.apply(this, arguments);
+            };
+            try {
+              press(opt1080);
+              const dlDeadline = Date.now() + 35_000;
+              while (Date.now() < dlDeadline) {
+                if (interceptedUrl && interceptedUrl !== domNew) {
+                  finalUrl = interceptedUrl;
+                  outW = 1080;
+                  outH = 1920;
+                  returnedUrls.add(finalUrl);
+                  break;
+                }
+                const net1080 = capturedVideoUrls.find(
+                  (u) => !seenNetBefore1080.has(u) && u !== domNew && !returnedUrls.has(u),
+                );
+                if (net1080) {
+                  finalUrl = net1080;
+                  outW = 1080;
+                  outH = 1920;
+                  returnedUrls.add(finalUrl);
+                  break;
+                }
+                await pause(800);
+              }
+            } finally {
+              HTMLAnchorElement.prototype.click = origAnchorClick;
+            }
+          }
+        }
         if (openedNewCard) {
           document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
           );
         }
         return {
           ok: true,
-          url: domNew,
-          width: 720,
-          height: 1280,
+          url: finalUrl,
+          width: outW,
+          height: outH,
           engine: "flow-ui",
         };
       }
@@ -1463,17 +1525,70 @@
       );
       if (domNew) {
         returnedUrls.add(domNew);
-        await pause(1200);
+        await pause(1000);
+        let finalUrl = domNew;
+        let outW = 720;
+        let outH = 1280;
+        // Attempt true 1080p download/upscale from Flow's Download menu
+        const dlBtn = controls().find((el) =>
+          /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
+          /^Download$/i.test(elementText(el)),
+        );
+        if (dlBtn) {
+          press(dlBtn);
+          await pause(500);
+          const opt1080 = controls().find(
+            (el) => el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
+          );
+          if (opt1080) {
+            const seenNetBefore1080 = new Set(capturedVideoUrls);
+            let interceptedUrl = "";
+            const origAnchorClick = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function () {
+              if (this.href && (this.href.startsWith("https://") || this.href.startsWith("blob:"))) {
+                interceptedUrl = this.href;
+                return; // Capture URL without triggering a duplicate browser download
+              }
+              return origAnchorClick.apply(this, arguments);
+            };
+            try {
+              press(opt1080);
+              const dlDeadline = Date.now() + 35_000;
+              while (Date.now() < dlDeadline) {
+                if (interceptedUrl && interceptedUrl !== domNew) {
+                  finalUrl = interceptedUrl;
+                  outW = 1080;
+                  outH = 1920;
+                  returnedUrls.add(finalUrl);
+                  break;
+                }
+                const net1080 = capturedVideoUrls.find(
+                  (u) => !seenNetBefore1080.has(u) && u !== domNew && !returnedUrls.has(u),
+                );
+                if (net1080) {
+                  finalUrl = net1080;
+                  outW = 1080;
+                  outH = 1920;
+                  returnedUrls.add(finalUrl);
+                  break;
+                }
+                await pause(800);
+              }
+            } finally {
+              HTMLAnchorElement.prototype.click = origAnchorClick;
+            }
+          }
+        }
         if (openedNewCard) {
           document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
           );
         }
         return {
           ok: true,
-          url: domNew,
-          width: 720,
-          height: 1280,
+          url: finalUrl,
+          width: outW,
+          height: outH,
           engine: "flow-ui",
         };
       }
