@@ -164,8 +164,8 @@ export async function POST(req: NextRequest) {
     }
 
     const endpoints = [
-      `https://api.tikhub.io/api/v1/douyin/app/v3/fetch_user_post_videos?sec_user_id=${encodeURIComponent(secUserId)}&max_cursor=${encodeURIComponent(cursor)}&count=${count}`,
       `https://api.tikhub.io/api/v1/douyin/web/fetch_user_post_videos?sec_user_id=${encodeURIComponent(secUserId)}&max_cursor=${encodeURIComponent(cursor)}&count=${count}`,
+      `https://api.tikhub.io/api/v1/douyin/app/v3/fetch_user_post_videos?sec_user_id=${encodeURIComponent(secUserId)}&max_cursor=${encodeURIComponent(cursor)}&count=${count}`,
     ];
 
     let lastErr = "Không gọi được TikHub API.";
@@ -192,7 +192,7 @@ export async function POST(req: NextRequest) {
                 json.detail ||
                 `TikHub HTTP ${res.status}`,
             );
-          if (res.status === 401 || res.status === 402 || res.status === 403) {
+          if (res.status === 401 || res.status === 403) {
             break;
           }
           continue;
