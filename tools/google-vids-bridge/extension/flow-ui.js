@@ -1121,15 +1121,49 @@
           return true;
         });
         if (foundImg) {
-          const src = foundImg.currentSrc || foundImg.src;
-          returnedUrls.add(src);
-          await pause(1200);
+          let bestSrc = foundImg.currentSrc || foundImg.src;
+          let bestW = foundImg.naturalWidth || 0;
+          let bestH = foundImg.naturalHeight || 0;
+          returnedUrls.add(bestSrc);
+          // Grid thumbnails in Flow are often 288x512 WebP. Click the card to open the
+          // full-resolution viewer so Veo receives a crisp 1K+ start frame instead of 288x512!
+          if (bestW < 640 && bestH < 1000) {
+            const card = foundImg.closest('button,[role="button"],a,div') || foundImg;
+            press(card);
+            const hiEnd = Date.now() + 5000;
+            while (Date.now() < hiEnd) {
+              await pause(400);
+              const hiImg = [...document.querySelectorAll("img")].find((img) => {
+                if (!visible(img) || !img.complete) return false;
+                if (promptContainer().contains(img)) return false;
+                const s = img.currentSrc || img.src || "";
+                if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s)) return false;
+                return img.naturalWidth >= 640 || img.naturalHeight >= 1000;
+              });
+              if (hiImg) {
+                bestSrc = hiImg.currentSrc || hiImg.src;
+                bestW = hiImg.naturalWidth;
+                bestH = hiImg.naturalHeight;
+                returnedUrls.add(bestSrc);
+                break;
+              }
+            }
+            document.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+            );
+            await pause(500);
+          }
+          // Upgrade Google FIFE thumbnail URLs (=w288-h512 / =s512) to full original (=s0)
+          if (/googleusercontent\.com/i.test(bestSrc) && /=[^/?#]+$/.test(bestSrc)) {
+            bestSrc = bestSrc.replace(/=[^/?#]+$/, "=s0");
+          }
+          await pause(800);
           return {
             ok: true,
             kind: "image",
-            url: src,
-            width: foundImg.naturalWidth || 1080,
-            height: foundImg.naturalHeight || 1920,
+            url: bestSrc,
+            width: bestW || 1080,
+            height: bestH || 1920,
             engine: "flow-image",
           };
         }
@@ -1354,15 +1388,49 @@
           return true;
         });
         if (foundImg) {
-          const src = foundImg.currentSrc || foundImg.src;
-          returnedUrls.add(src);
-          await pause(1200);
+          let bestSrc = foundImg.currentSrc || foundImg.src;
+          let bestW = foundImg.naturalWidth || 0;
+          let bestH = foundImg.naturalHeight || 0;
+          returnedUrls.add(bestSrc);
+          // Grid thumbnails in Flow are often 288x512 WebP. Click the card to open the
+          // full-resolution viewer so Veo receives a crisp 1K+ start frame instead of 288x512!
+          if (bestW < 640 && bestH < 1000) {
+            const card = foundImg.closest('button,[role="button"],a,div') || foundImg;
+            press(card);
+            const hiEnd = Date.now() + 5000;
+            while (Date.now() < hiEnd) {
+              await pause(400);
+              const hiImg = [...document.querySelectorAll("img")].find((img) => {
+                if (!visible(img) || !img.complete) return false;
+                if (promptContainer().contains(img)) return false;
+                const s = img.currentSrc || img.src || "";
+                if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s)) return false;
+                return img.naturalWidth >= 640 || img.naturalHeight >= 1000;
+              });
+              if (hiImg) {
+                bestSrc = hiImg.currentSrc || hiImg.src;
+                bestW = hiImg.naturalWidth;
+                bestH = hiImg.naturalHeight;
+                returnedUrls.add(bestSrc);
+                break;
+              }
+            }
+            document.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+            );
+            await pause(500);
+          }
+          // Upgrade Google FIFE thumbnail URLs (=w288-h512 / =s512) to full original (=s0)
+          if (/googleusercontent\.com/i.test(bestSrc) && /=[^/?#]+$/.test(bestSrc)) {
+            bestSrc = bestSrc.replace(/=[^/?#]+$/, "=s0");
+          }
+          await pause(800);
           return {
             ok: true,
             kind: "image",
-            url: src,
-            width: foundImg.naturalWidth || 1080,
-            height: foundImg.naturalHeight || 1920,
+            url: bestSrc,
+            width: bestW || 1080,
+            height: bestH || 1920,
             engine: "flow-image",
           };
         }

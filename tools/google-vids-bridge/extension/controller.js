@@ -425,17 +425,31 @@ async function perform(job) {
         const res = await fetch(rawUrl);
         imgBlob = await res.blob();
       } else if (rawUrl.startsWith("https://")) {
-        for (const cred of ["include", "omit"]) {
-          try {
-            const r = await fetch(rawUrl, {
-              credentials: cred,
-              signal: AbortSignal.timeout(60_000),
-            });
-            if (r.ok) {
-              imgBlob = await r.blob();
-              break;
-            }
-          } catch {}
+        const candidateUrls = [rawUrl];
+        // If Google Flow returned a resized FIFE/proxy URL, try full-res (=s0 / w=2048) first
+        if (/googleusercontent\.com/i.test(rawUrl) && /=[^/?#]+$/.test(rawUrl)) {
+          const fullUrl = rawUrl.replace(/=[^/?#]+$/, "=s0");
+          if (fullUrl !== rawUrl) candidateUrls.unshift(fullUrl);
+        } else if (/[?&](?:w|width|sz)=\d+/i.test(rawUrl)) {
+          const fullUrl = rawUrl.replace(/([?&])(w|width|sz)=\d+/gi, "$1$2=2048");
+          if (fullUrl !== rawUrl) candidateUrls.unshift(fullUrl);
+        }
+        outer: for (const tryUrl of candidateUrls) {
+          for (const cred of ["include", "omit"]) {
+            try {
+              const r = await fetch(tryUrl, {
+                credentials: cred,
+                signal: AbortSignal.timeout(60_000),
+              });
+              if (r.ok) {
+                const b = await r.blob();
+                if (b.size > 10_000) {
+                  imgBlob = b;
+                  break outer;
+                }
+              }
+            } catch {}
+          }
         }
       }
       if (!imgBlob && selectedTab) {
