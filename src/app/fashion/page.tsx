@@ -147,7 +147,7 @@ async function stripTryOnBottomWatermark(dataUrl: string): Promise<string> {
         const ctx = canvas.getContext("2d");
         if (!ctx) return resolve(dataUrl);
         ctx.drawImage(img, 0, 0, outW, outH);
-        inpaintBoxBilinear(ctx, outW * 0.87, outH * 0.91, outW * 0.11, outH * 0.07);
+        inpaintBoxBilinear(ctx, outW * 0.795, outH * 0.884, outW * 0.082, outH * 0.048);
         resolve(canvas.toDataURL("image/jpeg", 0.95));
       } catch {
         resolve(dataUrl);

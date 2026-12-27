@@ -968,9 +968,9 @@ async function handleBridgePost(req: NextRequest) {
 
       const apiKey = process.env.GEMINI_API_KEY?.trim();
       const reference = isFramesMode
-        ? "Match the adult model, outfit, lighting and room in the supplied starting frame."
-        : `Match the adult model in Image 1 and the exact outfit in Image 2. The setting is ${settingDesc}.`;
-      const shared = `${reference} Preserve the reference garment's color, pattern, seams and closures. Vertical 9:16, natural indoor color and skin texture. No added graphics, QR codes, or lettering. ${framing}`;
+        ? "Keep the same woman, outfit, lighting, and room from the starting frame."
+        : `Keep the same woman from Image 1 and the exact outfit from Image 2. The setting is ${settingDesc}.`;
+      const shared = `${reference} Preserve the exact garment color, pattern, and fabric drape. Vertical 9:16 everyday lookbook video with natural indoor lighting. No text or graphics.`;
       let garment = "";
       let detail = "";
       let voiceScript = productName.slice(0, 100);
@@ -1036,9 +1036,9 @@ async function handleBridgePost(req: NextRequest) {
         }
       }
 
-      const garmentCue = garment ? ` Visible garment: ${garment}.` : "";
-      const prompt = `${shared}${garmentCue} Shot on a 100% locked-off stationary smartphone tripod (ZERO camera shake, ZERO camera zoom, ZERO pan—the camera never moves; only the model moves naturally). 0-3s: she stands full-body in the room with a warm natural smile and smoothly turns 3/4 to the side to showcase the full outfit silhouette and waist fit. 3-6s: she turns smoothly to the other side and back forward so the natural fabric drape moves gently. 6-8s: she lightly smooths the waist/hem with both hands and smiles toward the fixed camera.`;
-      const secondPrompt = `${shared}${garmentCue} Shot on the exact same 100% locked-off stationary smartphone tripod (ZERO camera shake, ZERO camera zoom, ZERO pan—the camera stays completely fixed in the room; only the model moves). 0-2.5s: she immediately walks two relaxed, natural steps forward right up close toward the stationary camera so her upper body and the garment naturally fill the frame. 2.5-6s: standing close in front of the fixed camera, she gently raises one hand to touch and adjust ${detail || "the neckline and front fabric"} and turns her shoulders slightly so viewers clearly see the real texture and fit. 6-8s: she smiles warmly, lowers her hand, and takes one smooth step back from the lens. Keep her full head inside the frame.`;
+      const garmentCue = garment ? ` Outfit: ${garment}.` : "";
+      const prompt = `${shared}${garmentCue} Recorded on a 100% locked stationary smartphone tripod (no camera shake, no zoom, no pan; the camera never moves, only the person moves). 0-3s: she stands in the room with a warm smile and turns smoothly to one side to show the full outfit silhouette. 3-6s: she turns smoothly to the other side and back forward so the fabric moves naturally. 6-8s: she pauses facing the fixed camera with a relaxed smile.`;
+      const secondPrompt = `${shared}${garmentCue} Recorded on the exact same 100% locked stationary smartphone tripod (no camera shake, no zoom, no pan; the camera stays fixed in the room, only the person moves). 0-3s: she walks two relaxed, natural steps forward closer toward the stationary camera so viewers can clearly see the outfit details and fabric texture up close. 3-6s: standing closer to the fixed camera, she turns her shoulders gently left and right with a friendly smile so natural room light shows the real fabric drape and fit. 6-8s: she smiles warmly and takes one smooth step back.`;
 
       return NextResponse.json({
         prompt,

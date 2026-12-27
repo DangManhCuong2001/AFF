@@ -595,7 +595,8 @@
 
     // 3. Prefer Veo 3.1 - Lite (10 credits!) with fallback to Veo Fast (20 credits) instead of 100-credit Quality
     const modelTrigger = controls().find((el) =>
-      /^Select model/i.test(label(el)),
+      /^Select model/i.test(label(el)) ||
+      (/\b(?:Omni|Veo)\b/i.test(elementText(el)) && el.getAttribute("aria-haspopup") !== null),
     );
     if (modelTrigger && !/Lite/i.test(elementText(modelTrigger))) {
       press(modelTrigger);
@@ -1139,11 +1140,10 @@
 
     // Veo 3.1 takes at least ~25s to render a new 8s clip; any gallery/API video URLs
     // observed in the first 20s are pre-existing project clips and must be ignored!
-    const warmupEnd = Date.now() + 20000;
+    const warmupEnd = Date.now() + 12000;
     while (Date.now() < warmupEnd) {
       for (const u of allVideoUrls()) beforeDomVideos.add(u);
       for (const u of capturedVideoUrls) beforeNetVideos.add(u);
-      for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
       await pause(1000);
     }
 
@@ -1371,11 +1371,10 @@
       throw error("FLOW_IMAGE_GENERATE_TIMEOUT", true);
     }
 
-    const warmupEnd = Date.now() + 20000;
+    const warmupEnd = Date.now() + 12000;
     while (Date.now() < warmupEnd) {
       for (const u of allVideoUrls()) beforeDomVideos.add(u);
       for (const u of capturedVideoUrls) beforeNetVideos.add(u);
-      for (const u of getGalleryImgSrcs()) beforeGalleryImgs.add(u);
       await pause(1000);
     }
 
@@ -1449,7 +1448,14 @@
           if (!allVideoUrls().some((u) => !beforeDomVideos.has(u) && !returnedUrls.has(u))) {
             press(card);
             openedNewCard = true;
-            await pause(1500);
+            await pause(1800);
+            if (!allVideoUrls().some((u) => !beforeDomVideos.has(u) && !returnedUrls.has(u))) {
+              document.dispatchEvent(
+                new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+              );
+              openedNewCard = false;
+              await pause(600);
+            }
           }
         }
       }
@@ -1498,7 +1504,11 @@
           return inspect();
         }
         if (action === "harvest-videos") {
-          // Harvest 2 already-rendered LENOGI video URLs (skip index 0 if it's the accidental computer clip, collect from index 1..4)
+          const videosTab = controls().find((el) => /^Videos$/i.test(label(el)));
+          if (videosTab) {
+            press(videosTab);
+            await pause(800);
+          }
           const found = [];
           const seen = new Set();
           const getCards = () =>
@@ -1512,9 +1522,7 @@
               .map((img) => img.closest('button,[role="button"],a,div') || img);
 
           const total = getCards().length;
-          // Start at index 1 to skip the leftmost computer video, take 2 distinct LENOGI clips
-          const startIdx = total >= 5 ? 1 : 0;
-          for (let i = startIdx; i < Math.min(total, startIdx + 4) && found.length < 2; i++) {
+          for (let i = 0; i < Math.min(total, 3) && found.length < 2; i++) {
             const c = getCards()[i];
             if (!c) break;
             c.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
@@ -1529,10 +1537,20 @@
                 break;
               }
             }
-            document.dispatchEvent(
-              new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
-            );
+            const backBtn = controls().find((el) => /Back button|Close/i.test(label(el)));
+            if (backBtn && document.querySelectorAll("video").length > 0) {
+              press(backBtn);
+            } else {
+              document.dispatchEvent(
+                new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+              );
+            }
             await pause(800);
+          }
+          const allMediaTab = controls().find((el) => /^All media$/i.test(label(el)));
+          if (allMediaTab) {
+            press(allMediaTab);
+            await pause(400);
           }
           return {
             ok: found.length > 0,
