@@ -96,6 +96,40 @@ async function fileToCompressedDataUrl(
   }
 }
 
+function inpaintBoxBilinear(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+) {
+  const x0 = Math.max(1, Math.floor(bx));
+  const y0 = Math.max(1, Math.floor(by));
+  const x1 = Math.min(ctx.canvas.width - 2, Math.ceil(bx + bw));
+  const y1 = Math.min(ctx.canvas.height - 2, Math.ceil(by + bh));
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w <= 2 || h <= 2) return;
+  const imgData = ctx.getImageData(x0 - 1, y0 - 1, w + 2, h + 2);
+  const d = imgData.data;
+  const stride = w + 2;
+  const px = (x: number, y: number, c: number) => d[(y * stride + x) * 4 + c];
+  for (let y = 1; y <= h; y++) {
+    const ty = y / (h + 1);
+    for (let x = 1; x <= w; x++) {
+      const tx = x / (w + 1);
+      const idx = (y * stride + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const horiz = px(0, y, c) * (1 - tx) + px(w + 1, y, c) * tx;
+        const vert = px(x, 0, c) * (1 - ty) + px(x, h + 1, c) * ty;
+        d[idx + c] = Math.round((horiz + vert) * 0.5);
+      }
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(imgData, x0 - 1, y0 - 1);
+}
+
 async function stripTryOnBottomWatermark(dataUrl: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -103,17 +137,18 @@ async function stripTryOnBottomWatermark(dataUrl: string): Promise<string> {
       try {
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
-        // Trim bottom 8% where Nano Banana 3 places the Gemini sparkle watermark, keeping crisp 9:16
-        const cropH = Math.round(h * 0.92);
-        const cropW = Math.min(w, Math.round((cropH * 9) / 16));
-        const sx = Math.max(0, Math.round((w - cropW) / 2));
+        // Keep 100% full framing (zero crop / zero zoom) at up to 1080x1920,
+        // and smoothly delogo only the small Gemini sparkle in the bottom-right corner.
+        const outW = Math.min(w, 1080);
+        const outH = Math.round((outW * h) / w);
         const canvas = document.createElement("canvas");
-        canvas.width = 720;
-        canvas.height = 1280;
+        canvas.width = outW;
+        canvas.height = outH;
         const ctx = canvas.getContext("2d");
         if (!ctx) return resolve(dataUrl);
-        ctx.drawImage(img, sx, 0, cropW, cropH, 0, 0, 720, 1280);
-        resolve(canvas.toDataURL("image/jpeg", 0.94));
+        ctx.drawImage(img, 0, 0, outW, outH);
+        inpaintBoxBilinear(ctx, outW * 0.87, outH * 0.91, outW * 0.11, outH * 0.07);
+        resolve(canvas.toDataURL("image/jpeg", 0.95));
       } catch {
         resolve(dataUrl);
       }
@@ -1470,12 +1505,12 @@ export default function FashionStudioPage() {
                 >
                   {FASHION_CROP_OPTIONS.map((crop) => (
                     <option key={crop} value={crop}>
-                      {crop ? `Cắt ${crop}%` : "Không cắt"}
+                      {crop ? `Cắt ${crop}%` : "Không cắt (Tự xóa logo ✦ — nét nhất)"}
                     </option>
                   ))}
                 </select>
                 <p className="mt-1 text-[11px] text-zinc-400">
-                  Chọn mức cắt nhỏ nhất đủ dùng để giữ chi tiết.
+                  Mặc định giữ 100% khung hình gốc để không bị phóng to làm mờ, chỉ xóa gọn chấm ✦ ở góc dưới phải.
                 </p>
               </div>
               <div>

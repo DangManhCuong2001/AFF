@@ -454,8 +454,12 @@ async function processFinalVideo(params: {
       bottomPercent > 0
         ? `crop=iw:trunc(ih*${(1 - bottomPercent / 100).toFixed(4)}/2)*2:0:0,`
         : "";
+    const delogoExpr =
+      params.checkFashionQuality && bottomPercent === 0
+        ? ",delogo=x=858:y=1698:w=84:h=84"
+        : "";
     const normExpr = params.checkFashionQuality
-      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=3:3:0.35:3:3:0.0,fps=30,format=yuv420p,setsar=1`
+      ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int${delogoExpr},unsharp=3:3:0.35:3:3:0.0,fps=30,format=yuv420p,setsar=1`
       : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
