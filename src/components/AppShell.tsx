@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ToastHost } from "@/components/ToastHost";
 import {
+  CalendarClock,
   FolderKanban,
   LayoutDashboard,
   Package,
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/products", label: "Kho sản phẩm", icon: Package },
   { href: "/library", label: "Kho nội dung", icon: FolderKanban },
+  { href: "/schedule", label: "Lịch đăng & Hàng đợi", icon: CalendarClock },
   { href: "/remix", label: "Xào Video TQ", icon: Scissors },
   { href: "/fashion", label: "Thời trang AI", icon: Shirt },
   { href: "/groups", label: "Đăng Group FB", icon: Users },
