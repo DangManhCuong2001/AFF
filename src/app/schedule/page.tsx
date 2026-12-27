@@ -441,7 +441,7 @@ export default function SchedulePage() {
         <div className="flex items-center gap-2">
           <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300 font-medium">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            Auto-Runner đang bật •{" "}
+            Cloud 24/7 (Supabase + Cron) •{" "}
             {new Date(nowMs).toLocaleTimeString("vi-VN", {
               hour: "2-digit",
               minute: "2-digit",

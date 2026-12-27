@@ -1,0 +1,19 @@
+name: Vipee Scheduled Publisher (24/7 Free Cloud Cron)
+
+on:
+  schedule:
+    # Check every 30 minutes (covers 12:00, 19:00, and any custom :00 / :30 slots in VN time)
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  publish-due-posts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Vipee scheduled publisher
+        run: |
+          echo "Triggering https://www.vipee.io.vn/api/schedule/run at $(date -u)"
+          curl -fsS -m 120 -X POST "https://www.vipee.io.vn/api/schedule/run" \
+            -H "Content-Type: application/json"
+          echo ""

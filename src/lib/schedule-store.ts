@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getSupabaseAdmin } from "@/lib/db/store";
 import type { PlatformId } from "@/types/domain";
 
 export type ScheduledJobStatus =
@@ -35,25 +36,90 @@ type ScheduleStoreData = {
 const DATA_DIR = path.join(process.cwd(), ".data");
 const STORE_PATH = path.join(DATA_DIR, "publish-schedule.json");
 const DEFAULT_SLOTS = ["12:00", "19:00"];
+const SB_BUCKET = "vipee-system";
+const SB_OBJECT = "publish-schedule.json";
+
+let ensuredBucket = false;
+
+async function ensureSupabaseScheduleBucket(): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  if (!sb) return false;
+  if (ensuredBucket) return true;
+  try {
+    const { data: buckets } = await sb.storage.listBuckets();
+    if (!buckets?.some((b) => b.name === SB_BUCKET)) {
+      await sb.storage.createBucket(SB_BUCKET, {
+        public: false,
+        fileSizeLimit: 5_242_880,
+      });
+    }
+    ensuredBucket = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeStore(parsed: Partial<ScheduleStoreData>): ScheduleStoreData {
+  const slots =
+    Array.isArray(parsed.slots) && parsed.slots.length > 0
+      ? parsed.slots.filter((s) => /^\d{2}:\d{2}$/.test(String(s)))
+      : DEFAULT_SLOTS;
+  const jobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+  return { slots: slots.length ? slots : DEFAULT_SLOTS, jobs };
+}
 
 async function readStore(): Promise<ScheduleStoreData> {
+  // 1. Prefer Supabase Storage so localhost & Vercel share the exact same 24/7 queue
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    try {
+      const { data, error } = await sb.storage
+        .from(SB_BUCKET)
+        .download(SB_OBJECT);
+      if (!error && data) {
+        const text = await data.text();
+        return normalizeStore(JSON.parse(text) as Partial<ScheduleStoreData>);
+      }
+    } catch {
+      // fall back to local file if not initialized yet
+    }
+  }
+
+  // 2. Local JSON fallback (also seeds cloud on first write)
   try {
     const raw = await readFile(STORE_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Partial<ScheduleStoreData>;
-    const slots =
-      Array.isArray(parsed.slots) && parsed.slots.length > 0
-        ? parsed.slots.filter((s) => /^\d{2}:\d{2}$/.test(String(s)))
-        : DEFAULT_SLOTS;
-    const jobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
-    return { slots: slots.length ? slots : DEFAULT_SLOTS, jobs };
+    return normalizeStore(JSON.parse(raw) as Partial<ScheduleStoreData>);
   } catch {
     return { slots: DEFAULT_SLOTS, jobs: [] };
   }
 }
 
 async function writeStore(data: ScheduleStoreData): Promise<void> {
-  await mkdir(DATA_DIR, { recursive: true });
-  await writeFile(STORE_PATH, JSON.stringify(data, null, 2), "utf8");
+  const serialized = JSON.stringify(data, null, 2);
+
+  // 1. Write to Supabase Storage (24/7 cloud persistence)
+  const sb = getSupabaseAdmin();
+  if (sb && (await ensureSupabaseScheduleBucket())) {
+    const { error } = await sb.storage
+      .from(SB_BUCKET)
+      .upload(SB_OBJECT, Buffer.from(serialized, "utf8"), {
+        contentType: "application/json",
+        upsert: true,
+        cacheControl: "0",
+      });
+    if (error) {
+      console.error("[schedule-store] Supabase upload error:", error.message);
+    }
+  }
+
+  // 2. Mirror locally when filesystem is writable (ignored on read-only Vercel)
+  try {
+    await mkdir(DATA_DIR, { recursive: true });
+    await writeFile(STORE_PATH, serialized, "utf8");
+  } catch {
+    // ignore on read-only serverless fs
+  }
 }
 
 export async function getScheduleState(): Promise<ScheduleStoreData> {
