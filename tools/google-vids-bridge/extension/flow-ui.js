@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 31;
+  const BUILD = 32;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -593,20 +593,26 @@
       await pause(200);
     }
 
-    // 3. Prefer Veo Fast (20 credits instead of 100!)
+    // 3. Prefer Veo 3.1 - Lite (10 credits!) with fallback to Veo Fast (20 credits) instead of 100-credit Quality
     const modelTrigger = controls().find((el) =>
       /^Select model/i.test(label(el)),
     );
-    if (modelTrigger && !/Fast/i.test(elementText(modelTrigger))) {
+    if (modelTrigger && !/Lite/i.test(elementText(modelTrigger))) {
       press(modelTrigger);
       await pause(300);
-      const fastModel = controls().find(
-        (el) =>
-          el !== modelTrigger &&
-          /Veo\s*3(?:\.\d)?\s*[-–]?\s*Fast|Fast/i.test(elementText(el)),
-      );
-      if (fastModel) {
-        press(fastModel);
+      const preferredModel =
+        controls().find(
+          (el) =>
+            el !== modelTrigger &&
+            /Veo\s*3(?:\.\d)?\s*[-–]?\s*Lite|\bLite\b/i.test(elementText(el)),
+        ) ||
+        controls().find(
+          (el) =>
+            el !== modelTrigger &&
+            /Veo\s*3(?:\.\d)?\s*[-–]?\s*Fast|Fast/i.test(elementText(el)),
+        );
+      if (preferredModel) {
+        press(preferredModel);
         await pause(250);
       }
     }

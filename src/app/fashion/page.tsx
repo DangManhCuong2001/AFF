@@ -96,6 +96,33 @@ async function fileToCompressedDataUrl(
   }
 }
 
+async function stripTryOnBottomWatermark(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        // Trim bottom 8% where Nano Banana 3 places the Gemini sparkle watermark, keeping crisp 9:16
+        const cropH = Math.round(h * 0.92);
+        const cropW = Math.min(w, Math.round((cropH * 9) / 16));
+        const sx = Math.max(0, Math.round((w - cropW) / 2));
+        const canvas = document.createElement("canvas");
+        canvas.width = 720;
+        canvas.height = 1280;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(dataUrl);
+        ctx.drawImage(img, sx, 0, cropW, cropH, 0, 0, 720, 1280);
+        resolve(canvas.toDataURL("image/jpeg", 0.94));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 async function cropUpperBodyCloseUp(dataUrl: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -813,7 +840,7 @@ export default function FashionStudioPage() {
             fetchImgData.error || "Không tải được ảnh ghép từ Google Flow.",
           );
         }
-        activeStartFrame = fetchImgData.dataUrl;
+        activeStartFrame = await stripTryOnBottomWatermark(fetchImgData.dataUrl);
         generatedFrameCrop.current = cropBottom;
         setTryOnStartFrame(activeStartFrame);
         await new Promise((r) => setTimeout(r, 1500));
