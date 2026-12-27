@@ -1,8 +1,10 @@
 import { store } from "@/lib/db/store";
 import { getChannelAdapter } from "@/lib/adapters/registry";
 import {
+  acquireScheduledJobLock,
   getScheduleState,
   listDueScheduledJobs,
+  releaseScheduledJobLock,
   updateScheduledJob,
   type ScheduledPublishJob,
 } from "@/lib/schedule-store";
@@ -14,7 +16,18 @@ const globalForScheduler = globalThis as unknown as {
 
 export async function executeScheduledJob(
   job: ScheduledPublishJob,
+  options?: { forceUnlock?: boolean },
 ): Promise<ScheduledPublishJob> {
+  if (options?.forceUnlock) {
+    await releaseScheduledJobLock(job.id);
+  }
+  const claimed = await acquireScheduledJobLock(job.id);
+  if (!claimed) {
+    // Already claimed/published by another runner (e.g. Vercel Cron vs local server)
+    const latest = (await getScheduleState()).jobs.find((j) => j.id === job.id);
+    return latest || job;
+  }
+
   await updateScheduledJob(job.id, {
     status: "running",
     resultLog: "Đang tự động đăng bài theo lịch...",
@@ -190,5 +203,6 @@ export async function runScheduledJobById(
   const state = await getScheduleState();
   const job = state.jobs.find((j) => j.id === id);
   if (!job) return null;
-  return executeScheduledJob(job);
+  if (job.status === "running" || job.status === "published") return job;
+  return executeScheduledJob(job, { forceUnlock: job.status === "failed" });
 }

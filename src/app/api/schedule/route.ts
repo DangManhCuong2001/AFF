@@ -5,6 +5,7 @@ import {
   computeNextAvailableSlotIso,
   deleteScheduledJob,
   getScheduleState,
+  releaseScheduledJobLock,
   updateDefaultSlots,
   updateScheduledJob,
 } from "@/lib/schedule-store";
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "retry") {
       const id = String(body.id || "");
+      await releaseScheduledJobLock(id);
       const scheduledAt =
         typeof body.scheduledAt === "string" && body.scheduledAt
           ? body.scheduledAt

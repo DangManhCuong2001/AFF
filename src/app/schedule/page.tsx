@@ -225,30 +225,20 @@ export default function SchedulePage() {
     void loadAll();
   }, [loadAll]);
 
-  // Live clock + 30s auto-refresh & due-job trigger
+  // Live clock + 20s read-only queue refresh (server worker / cloud cron handles publishing)
   useEffect(() => {
     const clock = setInterval(() => setNowMs(Date.now()), 15_000);
     const poller = setInterval(async () => {
       try {
-        const res = await fetch("/api/schedule", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "run_due" }),
-        });
+        const res = await fetch("/api/schedule");
         if (res.ok) {
           const d = await res.json();
           if (Array.isArray(d.jobs)) setJobs(d.jobs);
-          if (Array.isArray(d.executed) && d.executed.length > 0) {
-            showToast({
-              type: "success",
-              text: `Đã tự động đăng ${d.executed.length} bài đến hạn!`,
-            });
-          }
         }
       } catch {
         // ignore transient poll error
       }
-    }, 30_000);
+    }, 20_000);
     return () => {
       clearInterval(clock);
       clearInterval(poller);

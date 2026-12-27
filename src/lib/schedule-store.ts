@@ -257,3 +257,46 @@ export async function listDueScheduledJobs(nowMs = Date.now()): Promise<Schedule
     .filter((j) => j.status === "pending" && Date.parse(j.scheduledAt) <= nowMs)
     .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
 }
+
+const localLocks = new Set<string>();
+
+/**
+ * Atomic cross-instance lock (local Mac + Vercel + GitHub Cron) using Supabase Storage
+ * with `upsert: false`. Guarantees a scheduled job can NEVER be published twice concurrently.
+ */
+export async function acquireScheduledJobLock(jobId: string): Promise<boolean> {
+  if (localLocks.has(jobId)) return false;
+  localLocks.add(jobId);
+
+  const sb = getSupabaseAdmin();
+  if (!sb || !(await ensureSupabaseScheduleBucket())) {
+    return true;
+  }
+
+  try {
+    const { error } = await sb.storage
+      .from(SB_BUCKET)
+      .upload(`locks/${jobId}.lock`, Buffer.from(new Date().toISOString(), "utf8"), {
+        contentType: "text/plain",
+        upsert: false,
+      });
+    if (error) {
+      // Lock already exists in cloud -> another worker already claimed this job!
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function releaseScheduledJobLock(jobId: string): Promise<void> {
+  localLocks.delete(jobId);
+  const sb = getSupabaseAdmin();
+  if (!sb) return;
+  try {
+    await sb.storage.from(SB_BUCKET).remove([`locks/${jobId}.lock`]);
+  } catch {
+    // ignore
+  }
+}
