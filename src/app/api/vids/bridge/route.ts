@@ -457,20 +457,18 @@ async function processFinalVideo(params: {
     const normExpr = params.checkFashionQuality
       ? `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=3:3:0.35:3:3:0.0,fps=30,format=yuv420p,setsar=1`
       : `${cropExpr}scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,unsharp=5:5:0.45:5:5:0.0,fps=30,format=yuv420p,setsar=1`;
-    const fashionShot0Expr = `${cropExpr}crop='trunc(min(iw,ih*9/16)/2)*2':'trunc(min(ih,iw*16/9)/2)*2',scale=1116:1984:flags=lanczos+accurate_rnd+full_chroma_int,crop=1080:1920:'(iw-1080)/2':'max(0,min(ih-1920,(ih-1920)*(1-t/7.5)))',unsharp=3:3:0.35:3:3:0.0,fps=30,format=yuv420p,setsar=1`;
 
     const filterParts: string[] = [];
     if (clipPaths.length === 1) {
       // Trim 0.4s static first frames so the video opens immediately with motion at 00:00
       filterParts.push(
-        `[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${params.checkFashionQuality ? fashionShot0Expr : normExpr}[vbase]`,
+        `[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${normExpr}[vbase]`,
       );
     } else if (clipPaths.length === 2) {
-      // Clean 2-angle fashion lookbook stitch (Clip 1 Full-body -> smooth crossfade -> Clip 2 Close-up)
-      // Trim 0.5s static opening frames of each clip so both shots start in motion
+      // Clean 2-shot tripod stitch (fixed camera, zero artificial zoom/pan, smooth crossfade)
       if (params.checkFashionQuality) {
         filterParts.push(
-          `[0:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${fashionShot0Expr}[s0]`,
+          `[0:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s0]`,
           `[1:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s1]`,
           `[s0][s1]xfade=transition=fade:duration=0.25:offset=7.05,format=yuv420p[vbase]`,
         );
@@ -1035,8 +1033,8 @@ async function handleBridgePost(req: NextRequest) {
       }
 
       const garmentCue = garment ? ` Visible garment: ${garment}.` : "";
-      const prompt = `${shared}${garmentCue} Dynamic 8-second Douyin-style OOTD lookbook shot on a steady handheld smartphone camera with continuous natural motion (never static). 0-2.5s: she takes one relaxed step forward with a warm natural smile, showing the full silhouette from head to toe. 2.5-5.5s: she smoothly turns 3/4 to the side and shifts her posture to showcase the side drape, waist fit, and natural fabric flow. 5.5-8s: she turns back toward the camera and lightly smooths the hem/waist of the outfit with both hands. Keep continuous natural body and fabric motion throughout, no abrupt jump cuts.`;
-      const secondPrompt = `${shared}${garmentCue} Dynamic 8-second close-up product showcase inspired by Douyin hands-on review videos, tightly framed on ${detail || "the neckline, shoulders, and upper bodice"} so the garment details fill the frame. 0-2.5s: she raises one hand naturally to lightly touch and adjust ${detail || "the collar and shoulder edge"} so viewers clearly see the fit and trim. 2.5-5.5s: she gently pinches and strokes the front fabric while turning her shoulders 25 degrees so natural room light reveals the real texture, softness, and drape. 5.5-8s: she relaxes her hand and tilts her head with a natural smile. Keep lively natural hand-on-fabric motion throughout (never frozen or static), do not zoom out to full body.`;
+      const prompt = `${shared}${garmentCue} Shot on a 100% locked-off stationary smartphone tripod (ZERO camera shake, ZERO camera zoom, ZERO pan—the camera never moves; only the model moves naturally). 0-3s: she stands full-body in the room with a warm natural smile and smoothly turns 3/4 to the side to showcase the full outfit silhouette and waist fit. 3-6s: she turns smoothly to the other side and back forward so the natural fabric drape moves gently. 6-8s: she lightly smooths the waist/hem with both hands and smiles toward the fixed camera.`;
+      const secondPrompt = `${shared}${garmentCue} Shot on the exact same 100% locked-off stationary smartphone tripod (ZERO camera shake, ZERO camera zoom, ZERO pan—the camera stays completely fixed in the room; only the model moves). 0-2.5s: she immediately walks two relaxed, natural steps forward right up close toward the stationary camera so her upper body and the garment naturally fill the frame. 2.5-6s: standing close in front of the fixed camera, she gently raises one hand to touch and adjust ${detail || "the neckline and front fabric"} and turns her shoulders slightly so viewers clearly see the real texture and fit. 6-8s: she smiles warmly, lowers her hand, and takes one smooth step back from the lens. Keep her full head inside the frame.`;
 
       return NextResponse.json({
         prompt,

@@ -123,34 +123,6 @@ async function stripTryOnBottomWatermark(dataUrl: string): Promise<string> {
   });
 }
 
-async function cropUpperBodyCloseUp(dataUrl: string): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const w = img.naturalWidth || img.width;
-        const h = img.naturalHeight || img.height;
-        // Center the detail shot on the garment rather than the face.
-        const cropW = Math.round(w * 0.56);
-        const cropH = Math.min(h, Math.round((cropW * 16) / 9));
-        const sx = Math.max(0, Math.round((w - cropW) / 2));
-        const sy = Math.max(0, Math.min(h - cropH, Math.round(h * 0.28)));
-        const canvas = document.createElement("canvas");
-        canvas.width = 720;
-        canvas.height = 1280;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return resolve(dataUrl);
-        ctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, 720, 1280);
-        resolve(canvas.toDataURL("image/jpeg", 0.92));
-      } catch {
-        resolve(dataUrl);
-      }
-    };
-    img.onerror = () => resolve(dataUrl);
-    img.src = dataUrl;
-  });
-}
-
 async function urlToDataUrl(url: string, signal?: AbortSignal): Promise<string | null> {
   try {
     const res = await fetch(url, { signal });
@@ -896,20 +868,15 @@ export default function FashionStudioPage() {
       );
       jobIds.push(j1);
 
-      let detailFrame: string | null = null;
       if (durationSec === 16) {
         setStepText(
-          "Đã xong Clip 1! Đang cắt góc cận nửa người trên cho Clip 2 (khác hẳn góc Clip 1)...",
+          "Đã xong Clip 1! Đang tạo Clip 2 cùng góc máy cố định (mẫu bước lại gần khoe chi tiết vải)...",
         );
-        detailFrame = await cropUpperBodyCloseUp(activeStartFrame);
-        if (detailFrame === activeStartFrame) {
-          throw new Error("Không chuẩn bị được ảnh cận trang phục từ ảnh thử đồ.");
-        }
         await new Promise((r) => setTimeout(r, 1500));
         const j2 = await submitAndPollClip(
           p2,
-          [detailFrame],
-          "Bước 3/4 (Clip 2 — Cận chi tiết trang phục)",
+          [activeStartFrame],
+          "Bước 3/4 (Clip 2 — Mẫu tiến lại gần khoe chi tiết trang phục)",
           "frames",
         );
         jobIds.push(j2);
@@ -932,13 +899,13 @@ export default function FashionStudioPage() {
         });
       };
       let finRes = await finalize();
-      if (finRes.status === 422 && detailFrame) {
+      if (finRes.status === 422 && durationSec === 16) {
         const quality = await finRes.clone().json().catch(() => ({}));
         if (quality.code === "FASHION_REPEAT_SCENE") {
           jobIds[1] = await submitAndPollClip(
-            `${p2} The input is already the desired close-up. Keep the camera tightly framed on the upper garment while she actively uses her hands to touch, adjust, and showcase the collar and fabric softness. Do not widen the shot.`,
-            [detailFrame],
-            "Hai cảnh bị lặp. Đang tạo lại riêng cảnh cận một lần",
+            `${p2} Make sure she immediately walks several steps closer toward the locked tripod camera in the first 2 seconds so her upper body and garment texture clearly fill the frame, then touches and smooths the fabric up close. ZERO camera zoom or camera shake.`,
+            [activeStartFrame],
+            "Hai cảnh bị lặp. Đang tạo lại riêng Clip 2 một lần",
             "frames",
           );
           finRes = await finalize();
