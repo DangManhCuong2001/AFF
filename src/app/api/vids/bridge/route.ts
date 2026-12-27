@@ -251,7 +251,7 @@ async function resolveBgmTrackPath(
   if (!existsSync(bgmDir)) return { path: null, name: "" };
   const { readdir } = await import("node:fs/promises");
   const tracks = (await readdir(bgmDir))
-    .filter((f) => /\.(mp3|m4a|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
+    .filter((f) => /\.(mp3|m4a|mp4|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
     .sort();
   if (tracks.length === 0) return { path: null, name: "" };
   const picked =

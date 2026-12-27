@@ -21,7 +21,7 @@ export async function GET() {
     }
     const entries = await readdir(bgmDir);
     const tracks = entries
-      .filter((f) => /\.(mp3|m4a|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
+      .filter((f) => /\.(mp3|m4a|mp4|wav|aac|ogg)$/i.test(f) && !f.startsWith("."))
       .sort((a, b) => a.localeCompare(b, "vi"));
     return NextResponse.json({ tracks }, { headers: CORS_HEADERS });
   } catch {
