@@ -670,13 +670,23 @@ export async function POST(req: NextRequest) {
     const brandLogo = form.get("brandLogo") !== "false";
     const smartRecut = form.get("smartRecut") === "true";
 
-    const logoPathCandidate = path.join(
+    const nobgLogoPath = path.join(
+      process.cwd(),
+      "public",
+      "logo-do-hay-moi-ngay-nobg.png",
+    );
+    const fallbackLogoPath = path.join(
       process.cwd(),
       "public",
       "logo-do-hay-moi-ngay.png",
     );
-    const activeLogoPath =
-      brandLogo && existsSync(logoPathCandidate) ? logoPathCandidate : null;
+    const activeLogoPath = brandLogo
+      ? existsSync(nobgLogoPath)
+        ? nobgLogoPath
+        : existsSync(fallbackLogoPath)
+          ? fallbackLogoPath
+          : null
+      : null;
     // Keep natural 1.0x video speed when interleaving AI clip so footage never looks rushed!
     const videoSpeedFactor = aiClipPath ? 1.0 : zoomSpeed || smartRecut ? 1.03 : 1.0;
 
@@ -1223,13 +1233,13 @@ export async function POST(req: NextRequest) {
     if (activeLogoPath && logoInputIdx >= 0) {
       if (reviewFrame) {
         filterParts.push(
-          `[${logoInputIdx}:v]scale=82:82,format=rgba[vlogo]`,
+          `[${logoInputIdx}:v]scale=136:-1,format=rgba[vlogo]`,
           `${currentVideoLabel}[vlogo]overlay=28:26[vbranded]`,
         );
       } else {
         filterParts.push(
-          `[${logoInputIdx}:v]scale=84:84,format=rgba,colorchannelmixer=aa=0.92[vlogo]`,
-          `${currentVideoLabel}[vlogo]overlay=W-w-20:24[vbranded]`,
+          `[${logoInputIdx}:v]scale=148:-1,format=rgba,colorchannelmixer=aa=0.95[vlogo]`,
+          `${currentVideoLabel}[vlogo]overlay=W-w-22:26[vbranded]`,
         );
       }
       currentVideoLabel = "[vbranded]";

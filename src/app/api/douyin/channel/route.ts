@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { upsertDouyinChannel } from "@/lib/douyin-store";
 
 export const maxDuration = 60;
 
@@ -142,7 +143,15 @@ export async function POST(req: NextRequest) {
         const cachedRaw = await readFile(cacheFile, "utf8");
         const cached = JSON.parse(cachedRaw);
         if (Array.isArray(cached?.videos) && cached.videos.length > 0) {
-          return NextResponse.json({ ...cached, cached: true, secUserId });
+          const channel = await upsertDouyinChannel({
+            secUserId,
+            channelUrl: String(body.channelUrl || ""),
+            videos: cached.videos,
+            hasMore: Boolean(cached.hasMore),
+            nextCursor: String(cached.nextCursor || "0"),
+            append: cursor !== "0",
+          }).catch(() => null);
+          return NextResponse.json({ ...cached, cached: true, secUserId, channel });
         }
       } catch {
         // Cache miss
@@ -228,7 +237,16 @@ export async function POST(req: NextRequest) {
       // Cache write failure is non-fatal (e.g. read-only Vercel fs)
     }
 
-    return NextResponse.json(payload);
+    const channel = await upsertDouyinChannel({
+      secUserId,
+      channelUrl: String(body.channelUrl || ""),
+      videos: parsed.videos,
+      hasMore: parsed.hasMore,
+      nextCursor: parsed.nextCursor,
+      append: cursor !== "0",
+    }).catch(() => null);
+
+    return NextResponse.json({ ...payload, channel });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Lỗi quét kênh Douyin." },
