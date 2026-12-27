@@ -22,13 +22,35 @@ import {
 import type { Product } from "@/types/domain";
 import { showToast } from "@/components/ToastHost";
 
+type DouyinChannelVideo = {
+  awemeId: string;
+  desc: string;
+  createTime: number;
+  durationSec: number;
+  coverUrl: string;
+  playUrl: string;
+  shareUrl: string;
+  diggCount: number;
+  authorName: string;
+};
+
 function RemixStudioInner() {
-  const [studioMode, setStudioMode] = useState<"localize" | "mashup">(
+  const [studioMode, setStudioMode] = useState<"localize" | "mashup" | "douyin">(
     "localize",
   );
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [loadingProducts, setLoadingProducts] = useState(true);
+
+  // Douyin Channel Scanner (TikHub)
+  const [tikhubKey, setTikhubKey] = useState("");
+  const [douyinChannelUrl, setDouyinChannelUrl] = useState("");
+  const [douyinVideos, setDouyinVideos] = useState<DouyinChannelVideo[]>([]);
+  const [douyinHasMore, setDouyinHasMore] = useState(false);
+  const [douyinNextCursor, setDouyinNextCursor] = useState("0");
+  const [douyinScanning, setDouyinScanning] = useState(false);
+  const [douyinImportingId, setDouyinImportingId] = useState<string | null>(null);
+  const [douyinInfo, setDouyinInfo] = useState<string>("");
 
   // 1-Click Localize CN -> VN state
   const [localizeFile, setLocalizeFile] = useState<File | null>(null);
@@ -97,6 +119,14 @@ function RemixStudioInner() {
   const [localWorkerOnline, setLocalWorkerOnline] = useState(false);
 
   useEffect(() => {
+    try {
+      const savedKey = localStorage.getItem("vipee_tikhub_api_key") || "";
+      if (savedKey) setTikhubKey(savedKey);
+      const savedUrl = localStorage.getItem("vipee_douyin_channel_url") || "";
+      if (savedUrl) setDouyinChannelUrl(savedUrl);
+    } catch {
+      // ignore storage errors
+    }
     const host = window.location.hostname;
     const remote = host !== "localhost" && host !== "127.0.0.1";
     setIsRemoteHost(remote);
@@ -557,6 +587,98 @@ function RemixStudioInner() {
     }
   }
 
+  async function handleScanDouyinChannel(append = false) {
+    if (!douyinChannelUrl.trim()) {
+      showToast({ type: "error", text: "Hãy dán link kênh Douyin trước." });
+      return;
+    }
+    try {
+      if (tikhubKey.trim()) {
+        localStorage.setItem("vipee_tikhub_api_key", tikhubKey.trim());
+      }
+      localStorage.setItem("vipee_douyin_channel_url", douyinChannelUrl.trim());
+    } catch {
+      // ignore
+    }
+    setDouyinScanning(true);
+    setDouyinInfo(append ? "Đang tải thêm 20 video tiếp theo..." : "Đang quét kênh Douyin qua TikHub...");
+    try {
+      const cursorToUse = append ? douyinNextCursor : "0";
+      const res = await fetch("/api/douyin/channel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelUrl: douyinChannelUrl.trim(),
+          cursor: cursorToUse,
+          count: 20,
+          apiKey: tikhubKey.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Lỗi quét kênh (HTTP ${res.status})`);
+      }
+      const incoming: DouyinChannelVideo[] = Array.isArray(data.videos) ? data.videos : [];
+      setDouyinVideos((prev) => {
+        if (!append) return incoming;
+        const existing = new Set(prev.map((v) => v.awemeId));
+        return [...prev, ...incoming.filter((v) => !existing.has(v.awemeId))];
+      });
+      setDouyinHasMore(Boolean(data.hasMore));
+      setDouyinNextCursor(String(data.nextCursor || "0"));
+      setDouyinInfo(
+        `Đã lấy ${incoming.length} video${data.cached ? " (từ bộ nhớ đệm — 0 tốn request)" : ""}.`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Lỗi quét kênh Douyin.";
+      setDouyinInfo(msg);
+      showToast({ type: "error", text: msg, durationMs: 7000 });
+    } finally {
+      setDouyinScanning(false);
+    }
+  }
+
+  async function handleImportDouyinVideo(
+    video: DouyinChannelVideo,
+    target: "localize" | "mashup",
+  ) {
+    setDouyinImportingId(video.awemeId);
+    try {
+      const dlUrl = `/api/douyin/download?url=${encodeURIComponent(video.playUrl)}&name=${encodeURIComponent(`douyin-${video.awemeId}.mp4`)}`;
+      const res = await fetch(dlUrl);
+      if (!res.ok) {
+        const errD = await res.json().catch(() => ({}));
+        throw new Error(errD.error || `Không tải được video (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const file = new File([blob], `douyin-${video.awemeId}.mp4`, {
+        type: "video/mp4",
+      });
+      if (target === "localize") {
+        setLocalizeFile(file);
+        setStudioMode("localize");
+        showToast({
+          type: "success",
+          text: `Đã nạp video #${video.awemeId} vào tab Việt hóa 1-Click!`,
+        });
+      } else {
+        setSourceFiles((prev) => [...prev, file].slice(0, 4));
+        setStudioMode("mashup");
+        showToast({
+          type: "success",
+          text: `Đã thêm video #${video.awemeId} vào danh sách Xào ghép!`,
+        });
+      }
+    } catch (err) {
+      showToast({
+        type: "error",
+        text: err instanceof Error ? err.message : "Lỗi tải video Douyin.",
+      });
+    } finally {
+      setDouyinImportingId(null);
+    }
+  }
+
   async function handlePublishToFacebook() {
     if (!savedContentId) return;
     setPublishingFb(true);
@@ -628,7 +750,7 @@ function RemixStudioInner() {
       )}
 
       {/* Mode Tabs */}
-      <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
         <button
           type="button"
           onClick={() => setStudioMode("localize")}
@@ -653,9 +775,185 @@ function RemixStudioInner() {
           <Scissors className="w-4 h-4" />
           Xào ghép nhiều clip (Mashup)
         </button>
+        <button
+          type="button"
+          onClick={() => setStudioMode("douyin")}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+            studioMode === "douyin"
+              ? "btn-pink-glow text-white"
+              : "bg-white/[0.04] text-zinc-400 hover:text-white border border-white/10"
+          }`}
+        >
+          <Download className="w-4 h-4" />
+          Quét kênh Douyin (TikHub)
+        </button>
       </div>
 
-      {/* Main 2-Column Studio */}
+      {studioMode === "douyin" ? (
+        <div className="glass-card-pink rounded-2xl p-6 space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Download className="w-4 h-4 text-pink-400" />
+              Quét danh sách video từ kênh Douyin (không cần nick +86)
+            </h2>
+            <p className="text-xs text-zinc-400 mt-1">
+              Dán link kênh Douyin + TikHub API Key (tạo free tại{" "}
+              <a
+                href="https://user.tikhub.io/register"
+                target="_blank"
+                rel="noreferrer"
+                className="text-pink-400 underline"
+              >
+                user.tikhub.io
+              </a>
+              ). Mỗi lần quét lấy 20 video không logo (1 request) và tự lưu cache để không tốn request khi xem lại.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-4">
+              <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                TikHub API Key (tự lưu trên trình duyệt)
+              </label>
+              <input
+                type="password"
+                value={tikhubKey}
+                onChange={(e) => setTikhubKey(e.target.value)}
+                placeholder="Dán Bearer Token TikHub (hoặc để trống nếu đã cấu hình .env)"
+                className="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-pink-500/60 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-6">
+              <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                Link kênh Douyin (hoặc sec_user_id)
+              </label>
+              <input
+                type="text"
+                value={douyinChannelUrl}
+                onChange={(e) => setDouyinChannelUrl(e.target.value)}
+                placeholder="https://www.douyin.com/user/MS4wLjAB..."
+                className="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-pink-500/60 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2 flex items-end">
+              <button
+                type="button"
+                onClick={() => void handleScanDouyinChannel(false)}
+                disabled={douyinScanning}
+                className="w-full btn-pink-glow rounded-xl px-4 py-2.5 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {douyinScanning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                Quét kênh
+              </button>
+            </div>
+          </div>
+
+          {douyinInfo && (
+            <div className="text-xs text-zinc-300 bg-white/[0.04] border border-white/10 rounded-xl px-3.5 py-2">
+              {douyinInfo}
+            </div>
+          )}
+
+          {douyinVideos.length > 0 && (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                {douyinVideos.map((vid) => {
+                  const busy = douyinImportingId === vid.awemeId;
+                  return (
+                    <div
+                      key={vid.awemeId}
+                      className="rounded-xl border border-white/10 bg-black/45 overflow-hidden flex flex-col"
+                    >
+                      <div className="relative aspect-[9/16] bg-zinc-900 overflow-hidden">
+                        {vid.coverUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={`/api/douyin/download?url=${encodeURIComponent(vid.coverUrl)}`}
+                            alt={vid.desc}
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                            <Film className="w-7 h-7" />
+                          </div>
+                        )}
+                        <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between text-[10px] font-semibold text-white">
+                          <span className="px-1.5 py-0.5 rounded bg-black/70">
+                            {vid.durationSec}s
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-black/70">
+                            ♥ {vid.diggCount.toLocaleString("vi-VN")}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+                        <p className="text-[11px] text-zinc-200 line-clamp-2 leading-snug">
+                          {vid.desc}
+                        </p>
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleImportDouyinVideo(vid, "localize")}
+                            className="w-full rounded-lg bg-pink-500/20 hover:bg-pink-500/35 border border-pink-500/40 px-2 py-1.5 text-[11px] font-semibold text-pink-200 inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                          >
+                            {busy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Languages className="w-3 h-3" />
+                            )}
+                            Việt hóa 1-Click
+                          </button>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleImportDouyinVideo(vid, "mashup")}
+                              className="rounded-lg bg-white/[0.06] hover:bg-white/15 border border-white/10 px-1.5 py-1 text-[10px] text-zinc-200 font-medium"
+                            >
+                              + Mashup
+                            </button>
+                            <a
+                              href={`/api/douyin/download?url=${encodeURIComponent(vid.playUrl)}&name=${encodeURIComponent(`douyin-${vid.awemeId}.mp4`)}&download=1`}
+                              className="rounded-lg bg-white/[0.06] hover:bg-white/15 border border-white/10 px-1.5 py-1 text-[10px] text-zinc-200 font-medium text-center"
+                            >
+                              Tải MP4
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {douyinHasMore && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    disabled={douyinScanning}
+                    onClick={() => void handleScanDouyinChannel(true)}
+                    className="rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/15 px-5 py-2.5 text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {douyinScanning ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    Tải thêm 20 video tiếp theo (1 request)
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+      /* Main 2-Column Studio */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Controls (7 cols) */}
         <div className="lg:col-span-7 space-y-5">
@@ -1355,6 +1653,7 @@ function RemixStudioInner() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
