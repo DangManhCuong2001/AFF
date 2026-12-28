@@ -112,6 +112,12 @@ export async function POST(req: NextRequest) {
       platform === "facebook" && typeof body.facebookPageName === "string"
         ? body.facebookPageName.trim() || null
         : null;
+    const tiktokPostMode: "direct" | "inbox" | null =
+      platform === "tiktok"
+        ? body.tiktokPostMode === "inbox"
+          ? "inbox"
+          : "direct"
+        : null;
 
     let scheduledAt = String(body.scheduledAt || "").trim();
     if (!scheduledAt || body.autoNextSlot === true) {
@@ -134,6 +140,7 @@ export async function POST(req: NextRequest) {
       platform,
       facebookPageId,
       facebookPageName,
+      tiktokPostMode,
       scheduledAt,
     });
     const state = await getScheduleState();

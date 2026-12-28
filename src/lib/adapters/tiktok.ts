@@ -75,11 +75,14 @@ export class TikTokAdapter implements ChannelAdapter {
         .join(" ")
         .slice(0, 2200);
 
-      // Prefer Direct Post PUBLIC_TO_EVERYONE when scope allows;
-      // if TikTok rejects because the app is still unaudited/Sandbox, gracefully fall back to SELF_ONLY.
-      const useDirectPost = Boolean(
-        (await tikTokTokenStore.get())?.scope?.includes("video.publish"),
-      );
+      const requestedPostMode = (
+        item as ContentItem & { tiktokPostMode?: "direct" | "inbox" }
+      ).tiktokPostMode;
+
+      // Prefer Direct Post PUBLIC_TO_EVERYONE when scope allows unless user explicitly chose "inbox" (Send to TikTok Notifications / Drafts).
+      const useDirectPost =
+        requestedPostMode !== "inbox" &&
+        Boolean((await tikTokTokenStore.get())?.scope?.includes("video.publish"));
 
       let actualPrivacy: "PUBLIC_TO_EVERYONE" | "SELF_ONLY" | "INBOX_DRAFT" =
         useDirectPost ? "PUBLIC_TO_EVERYONE" : "INBOX_DRAFT";

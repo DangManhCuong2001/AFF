@@ -36,6 +36,7 @@ type ScheduledPublishJob = {
   platform: PlatformId;
   facebookPageId?: string | null;
   facebookPageName?: string | null;
+  tiktokPostMode?: "direct" | "inbox" | null;
   scheduledAt: string;
   status: ScheduledJobStatus;
   createdAt: string;
@@ -141,6 +142,9 @@ export default function SchedulePage() {
     "facebook",
   );
   const [selectedFbPageId, setSelectedFbPageId] = useState("");
+  const [tiktokPostMode, setTiktokPostMode] = useState<"inbox" | "direct">(
+    "inbox",
+  );
   const [timeMode, setTimeMode] = useState<"auto" | "custom">("auto");
   const [customDatetime, setCustomDatetime] = useState(() =>
     toLocalDatetimeInputValue(nextSlotDate("12:00")),
@@ -289,6 +293,7 @@ export default function SchedulePage() {
           targetPlatform === "facebook" ? matchedPage?.pageId || null : null,
         facebookPageName:
           targetPlatform === "facebook" ? matchedPage?.name || null : null,
+        tiktokPostMode: targetPlatform === "tiktok" ? tiktokPostMode : null,
         autoNextSlot: timeMode === "auto",
       };
       if (timeMode === "custom") {
@@ -578,6 +583,48 @@ export default function SchedulePage() {
                   )}
                 </div>
               )}
+
+              {targetPlatform === "tiktok" && (
+                <div className="pt-1 space-y-1.5">
+                  <label className="text-[11px] text-zinc-400 block">
+                    Chế độ gửi sang TikTok
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTiktokPostMode("inbox")}
+                      className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                        tiktokPostMode === "inbox"
+                          ? "bg-pink-500/20 border-pink-400/70 text-pink-100"
+                          : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">
+                        🔔 Gửi vào Thông báo
+                      </div>
+                      <div className="text-[10px] text-zinc-400 mt-0.5">
+                        Vào Hộp thư nháp app TikTok để gắn giỏ hàng / nhạc
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTiktokPostMode("direct")}
+                      className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                        tiktokPostMode === "direct"
+                          ? "bg-pink-500/20 border-pink-400/70 text-pink-100"
+                          : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">
+                        🚀 Đăng trực tiếp
+                      </div>
+                      <div className="text-[10px] text-zinc-400 mt-0.5">
+                        Tự xuất bản thẳng lên kênh TikTok
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* 3. Schedule Time */}
@@ -822,7 +869,9 @@ export default function SchedulePage() {
                           >
                             {job.platform === "facebook"
                               ? `FB • ${job.facebookPageName || "Fanpage"}`
-                              : "TikTok"}
+                              : job.tiktokPostMode === "inbox"
+                                ? "TikTok • Thông báo (Nháp)"
+                                : "TikTok • Đăng trực tiếp"}
                           </span>
 
                           {job.status === "published" && (

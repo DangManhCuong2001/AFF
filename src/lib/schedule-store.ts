@@ -20,6 +20,7 @@ export type ScheduledPublishJob = {
   platform: PlatformId;
   facebookPageId?: string | null;
   facebookPageName?: string | null;
+  tiktokPostMode?: "direct" | "inbox" | null;
   scheduledAt: string; // ISO string
   status: ScheduledJobStatus;
   createdAt: string;
@@ -206,6 +207,7 @@ export async function addScheduledJob(input: {
   platform: PlatformId;
   facebookPageId?: string | null;
   facebookPageName?: string | null;
+  tiktokPostMode?: "direct" | "inbox" | null;
   scheduledAt: string;
 }): Promise<ScheduledPublishJob> {
   const state = await readStore();
@@ -218,6 +220,7 @@ export async function addScheduledJob(input: {
     platform: input.platform,
     facebookPageId: input.facebookPageId ?? null,
     facebookPageName: input.facebookPageName ?? null,
+    tiktokPostMode: input.tiktokPostMode ?? null,
     scheduledAt: new Date(input.scheduledAt).toISOString(),
     status: "pending",
     createdAt: new Date().toISOString(),
