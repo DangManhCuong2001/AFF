@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 32;
+  const BUILD = 33;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -51,48 +51,86 @@
     } catch {}
   }
 
-  // Passively watch BOTH fetch AND XMLHttpRequest responses for newly generated Flow video URLs
+  // Passively watch BOTH fetch AND XMLHttpRequest responses for newly generated Flow video & image URLs
   const capturedVideoUrls = [];
+  const capturedImageUrls = [];
   const nativeFetch = window.fetch.bind(window);
   const xhrOpen = XMLHttpRequest.prototype.open;
   const xhrSend = XMLHttpRequest.prototype.send;
   const xhrUrls = new WeakMap();
+  function normalizeFullResImageUrl(u) {
+    if (!u || typeof u !== "string") return "";
+    let out = u.trim();
+    try {
+      if (/\/_next\/image\?/i.test(out)) {
+        const parsed = new URL(out, location.origin);
+        const inner = parsed.searchParams.get("url");
+        if (inner && /^https?:\/\//i.test(inner)) out = inner;
+      }
+    } catch {}
+    if (/googleusercontent\.com/i.test(out)) {
+      out = out.replace(/=[^/?#]+(?=[?#]|$)/, "=s0");
+    }
+    return out;
+  }
+  function pushCapturedImage(u) {
+    if (!u) return;
+    if (!capturedImageUrls.includes(u)) {
+      capturedImageUrls.push(u);
+      if (capturedImageUrls.length > 30) capturedImageUrls.shift();
+    }
+  }
   function captureFromText(text) {
-    if (!text || text.length > 5_000_000) return;
+    if (!text || text.length > 12_000_000) return;
     if (
-      !/storage\.googleapis\.com|usercontent\.google\.com|googleusercontent\.com|googlevideo\.com|fifeUrl|video/i.test(
+      !/storage\.googleapis\.com|usercontent\.google\.com|googleusercontent\.com|googlevideo\.com|fifeUrl|encodedImage|rawBytes|getMediaUrlRedirect|video/i.test(
         text,
       )
     )
       return;
     try {
       const parsed = JSON.parse(text.replace(/^\)\]\}'[^\n]*\n/, ""));
-      const found = [];
-      scanJsonForVideoUrls(parsed, found);
-      for (const u of found) {
+      const foundVideos = [];
+      const foundImages = [];
+      scanJsonForMediaUrls(parsed, foundVideos, foundImages);
+      for (const u of foundVideos) {
         if (!capturedVideoUrls.includes(u)) {
           capturedVideoUrls.push(u);
           if (capturedVideoUrls.length > 40) capturedVideoUrls.shift();
         }
       }
+      for (const u of foundImages) {
+        pushCapturedImage(u);
+      }
     } catch {}
   }
-  function scanJsonForVideoUrls(value, out) {
+  function scanJsonForMediaUrls(value, outVideos, outImages) {
     if (!value) return;
     if (typeof value === "string") {
       if (
-        /^https:\/\/(?:storage\.googleapis\.com|[^/]*usercontent\.google\.com|[^/]*googleusercontent\.com|[^/]*googlevideo\.com)\//i.test(
+        /^https:\/\/(?:storage\.googleapis\.com|[^/]*usercontent\.google\.com|[^/]*googleusercontent\.com|[^/]*googlevideo\.com|labs\.google\/fx\/api\/trpc\/media\.getMediaUrlRedirect)/i.test(
           value,
-        ) &&
-        (/\.(?:mp4|webm)(?:\?|$)/i.test(value) ||
-          /video|fifeUrl|media|download|ai-sandbox-videofx/i.test(value))
+        )
       ) {
-        out.push(value);
+        if (
+          /\.(?:png|jpe?g|webp)(?:\?|$)/i.test(value) ||
+          /\/image\/|googleusercontent\.com/i.test(value)
+        ) {
+          outImages.push(normalizeFullResImageUrl(value));
+        } else if (
+          /\.(?:mp4|webm)(?:\?|$)/i.test(value) ||
+          /video|fifeUrl|media|download|ai-sandbox-videofx/i.test(value)
+        ) {
+          outVideos.push(value);
+          if (/ai-sandbox-videofx|fifeUrl|getMediaUrlRedirect/i.test(value)) {
+            outImages.push(normalizeFullResImageUrl(value));
+          }
+        }
       }
       return;
     }
     if (Array.isArray(value)) {
-      for (const item of value) scanJsonForVideoUrls(item, out);
+      for (const item of value) scanJsonForMediaUrls(item, outVideos, outImages);
       return;
     }
     if (typeof value === "object") {
@@ -100,15 +138,38 @@
         const v = value[key];
         if (
           typeof v === "string" &&
-          /^https:\/\//.test(v) &&
-          /video|fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl/i.test(
-            key,
-          ) &&
-          !/\.(?:png|jpe?g|webp)(?:\?|$)/i.test(v)
+          /^(?:encodedImage|rawBytes|imageBytes)$/i.test(key) &&
+          v.length > 40_000 &&
+          /^[A-Za-z0-9+/=\s]+$/.test(v.slice(0, 128))
         ) {
-          out.push(v);
+          const clean = v.replace(/\s+/g, "");
+          const mime = clean.startsWith("iVBOR")
+            ? "image/png"
+            : clean.startsWith("UklGR")
+              ? "image/webp"
+              : "image/jpeg";
+          outImages.push(`data:${mime};base64,${clean}`);
+        } else if (
+          typeof v === "string" &&
+          /^https:\/\//.test(v) &&
+          /video|fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl|imageUrl/i.test(
+            key,
+          )
+        ) {
+          if (
+            /\.(?:png|jpe?g|webp)(?:\?|$)/i.test(v) ||
+            /image/i.test(key) ||
+            /googleusercontent\.com|\/image\//i.test(v)
+          ) {
+            outImages.push(normalizeFullResImageUrl(v));
+          } else {
+            outVideos.push(v);
+            if (/fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl/i.test(key)) {
+              outImages.push(normalizeFullResImageUrl(v));
+            }
+          }
         } else {
-          scanJsonForVideoUrls(v, out);
+          scanJsonForMediaUrls(v, outVideos, outImages);
         }
       }
     }
@@ -1130,16 +1191,32 @@
           return true;
         });
         if (foundImg) {
-          let bestSrc = foundImg.currentSrc || foundImg.src;
+          const rawDomSrc = foundImg.currentSrc || foundImg.src;
+          let bestSrc = normalizeFullResImageUrl(rawDomSrc);
           const bestW = foundImg.naturalWidth || 0;
           const bestH = foundImg.naturalHeight || 0;
+          returnedUrls.add(rawDomSrc);
           returnedUrls.add(bestSrc);
-          if (/googleusercontent\.com/i.test(bestSrc) && /=[^/?#]+$/.test(bestSrc)) {
-            bestSrc = bestSrc.replace(/=[^/?#]+$/, "=s0");
-          }
-          // Grid thumbnails in Flow are 288x512 WebP and require a hardware-trusted click
-          // (chrome.debugger) to open the full-resolution viewer!
+          const netImages = capturedImageUrls.filter(
+            (u) => !beforeNetImages.has(u) && !returnedUrls.has(u),
+          );
+          for (const u of netImages) returnedUrls.add(u);
+          const candidateUrls = [
+            ...netImages.filter((u) => u.startsWith("data:image/")),
+            ...netImages.filter(
+              (u) => !u.startsWith("data:image/") && /storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+            ),
+            ...netImages.filter(
+              (u) => !u.startsWith("data:image/") && !/storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+            ),
+            bestSrc,
+            rawDomSrc,
+          ].filter((u, i, arr) => Boolean(u) && arr.indexOf(u) === i);
+          // Grid thumbnails in Flow are 288x512 WebP and may need a hardware-trusted click
+          // (chrome.debugger) to open the full-resolution viewer if network capture didn't get it!
           if (bestW < 640 && bestH < 1000) {
+            foundImg.scrollIntoView?.({ block: "center" });
+            await pause(250);
             const rect = foundImg.getBoundingClientRect();
             return {
               ok: true,
@@ -1147,7 +1224,8 @@
               needsTrustedClick: true,
               clickX: Math.round(rect.left + rect.width / 2),
               clickY: Math.round(rect.top + rect.height / 2),
-              url: bestSrc,
+              url: candidateUrls[0] || bestSrc,
+              candidateUrls,
               width: bestW,
               height: bestH,
               engine: "flow-image",
@@ -1157,7 +1235,8 @@
           return {
             ok: true,
             kind: "image",
-            url: bestSrc,
+            url: candidateUrls[0] || bestSrc,
+            candidateUrls,
             width: bestW || 1080,
             height: bestH || 1920,
             engine: "flow-image",
@@ -1378,6 +1457,7 @@
       flowMode,
       beforeDomVideos,
       beforeNetVideos,
+      beforeNetImages: new Set(capturedImageUrls),
       beforeGalleryImgs,
       beforeGalleryCount,
       beforeBlockedCount,
@@ -1397,6 +1477,7 @@
       flowMode,
       beforeDomVideos,
       beforeNetVideos,
+      beforeNetImages = new Set(),
       beforeGalleryImgs,
       beforeGalleryCount = 0,
       beforeBlockedCount,
@@ -1437,16 +1518,32 @@
           return true;
         });
         if (foundImg) {
-          let bestSrc = foundImg.currentSrc || foundImg.src;
+          const rawDomSrc = foundImg.currentSrc || foundImg.src;
+          let bestSrc = normalizeFullResImageUrl(rawDomSrc);
           const bestW = foundImg.naturalWidth || 0;
           const bestH = foundImg.naturalHeight || 0;
+          returnedUrls.add(rawDomSrc);
           returnedUrls.add(bestSrc);
-          if (/googleusercontent\.com/i.test(bestSrc) && /=[^/?#]+$/.test(bestSrc)) {
-            bestSrc = bestSrc.replace(/=[^/?#]+$/, "=s0");
-          }
-          // Grid thumbnails in Flow are 288x512 WebP and require a hardware-trusted click
-          // (chrome.debugger) to open the full-resolution viewer!
+          const netImages = capturedImageUrls.filter(
+            (u) => !beforeNetImages.has(u) && !returnedUrls.has(u),
+          );
+          for (const u of netImages) returnedUrls.add(u);
+          const candidateUrls = [
+            ...netImages.filter((u) => u.startsWith("data:image/")),
+            ...netImages.filter(
+              (u) => !u.startsWith("data:image/") && /storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+            ),
+            ...netImages.filter(
+              (u) => !u.startsWith("data:image/") && !/storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+            ),
+            bestSrc,
+            rawDomSrc,
+          ].filter((u, i, arr) => Boolean(u) && arr.indexOf(u) === i);
+          // Grid thumbnails in Flow are 288x512 WebP and may need a hardware-trusted click
+          // (chrome.debugger) to open the full-resolution viewer if network capture didn't get it!
           if (bestW < 640 && bestH < 1000) {
+            foundImg.scrollIntoView?.({ block: "center" });
+            await pause(250);
             const rect = foundImg.getBoundingClientRect();
             return {
               ok: true,
@@ -1454,7 +1551,8 @@
               needsTrustedClick: true,
               clickX: Math.round(rect.left + rect.width / 2),
               clickY: Math.round(rect.top + rect.height / 2),
-              url: bestSrc,
+              url: candidateUrls[0] || bestSrc,
+              candidateUrls,
               width: bestW,
               height: bestH,
               engine: "flow-image",
@@ -1464,7 +1562,8 @@
           return {
             ok: true,
             kind: "image",
-            url: bestSrc,
+            url: candidateUrls[0] || bestSrc,
+            candidateUrls,
             width: bestW || 1080,
             height: bestH || 1920,
             engine: "flow-image",
@@ -1661,36 +1760,93 @@
           return inspect();
         }
         if (action === "extract-fullres-image") {
-          const deadline = Date.now() + 7000;
+          const beforeNetSnapshot = new Set(capturedImageUrls);
+          const deadline = Date.now() + 8000;
           let hiUrl = "";
           let hiW = 0;
           let hiH = 0;
+          let triedDownload = false;
+          const extraUrls = [];
           while (Date.now() < deadline) {
+            const freshNet = capturedImageUrls.filter((u) => !beforeNetSnapshot.has(u));
+            for (const u of freshNet) {
+              if (!extraUrls.includes(u)) extraUrls.push(u);
+            }
             const hiImg = [...document.querySelectorAll("img")]
               .filter((img) => {
                 if (!visible(img) || !img.complete) return false;
                 if (promptContainer().contains(img)) return false;
                 const s = img.currentSrc || img.src || "";
                 if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s)) return false;
-                return img.naturalWidth >= 640 || img.naturalHeight >= 1000;
+                return img.naturalWidth >= 500 || img.naturalHeight >= 800;
               })
               .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)[0];
             if (hiImg) {
-              hiUrl = hiImg.currentSrc || hiImg.src;
+              hiUrl = normalizeFullResImageUrl(hiImg.currentSrc || hiImg.src);
               hiW = hiImg.naturalWidth;
               hiH = hiImg.naturalHeight;
-              if (/googleusercontent\.com/i.test(hiUrl) && /=[^/?#]+$/.test(hiUrl)) {
-                hiUrl = hiUrl.replace(/=[^/?#]+$/, "=s0");
-              }
               break;
             }
+            if (!triedDownload && Date.now() > deadline - 5000) {
+              const dlBtn = controls().find(
+                (el) =>
+                  /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
+                  /^Download$/i.test(elementText(el)),
+              );
+              if (dlBtn) {
+                triedDownload = true;
+                const origAnchorClick = HTMLAnchorElement.prototype.click;
+                let capturedHref = "";
+                HTMLAnchorElement.prototype.click = function () {
+                  if (this.href && /^https?:|^blob:|^data:image\//i.test(this.href)) {
+                    capturedHref = this.href;
+                    return;
+                  }
+                  return origAnchorClick.apply(this, arguments);
+                };
+                try {
+                  press(dlBtn);
+                  await pause(700);
+                  if (!capturedHref) {
+                    const optHi = controls().find(
+                      (el) =>
+                        el !== dlBtn &&
+                        /(?:original|full|2k|1k|png|jpg|high)/i.test(
+                          `${label(el)} ${elementText(el)}`,
+                        ),
+                    );
+                    if (optHi) {
+                      press(optHi);
+                      await pause(1200);
+                    }
+                  }
+                } finally {
+                  HTMLAnchorElement.prototype.click = origAnchorClick;
+                }
+                if (capturedHref) {
+                  hiUrl = normalizeFullResImageUrl(capturedHref);
+                  hiW = 1080;
+                  hiH = 1920;
+                  break;
+                }
+              }
+            }
             await pause(350);
+          }
+          if (!hiUrl && extraUrls.length) {
+            hiUrl = extraUrls[extraUrls.length - 1];
           }
           document.dispatchEvent(
             new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
           );
           await pause(500);
-          return { ok: Boolean(hiUrl), url: hiUrl, width: hiW, height: hiH };
+          return {
+            ok: Boolean(hiUrl),
+            url: hiUrl,
+            candidateUrls: [hiUrl, ...extraUrls].filter(Boolean),
+            width: hiW,
+            height: hiH,
+          };
         }
         if (action === "get-video-cards") {
           const videosTab = controls().find((el) => /^Videos$/i.test(label(el)));

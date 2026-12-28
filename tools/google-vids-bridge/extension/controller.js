@@ -350,7 +350,7 @@ async function reportFailure(id, code, uncertain, detail) {
     body: JSON.stringify({ code, uncertain, ...(detail ? { detail } : {}) }),
   });
 }
-async function trustedClick(tabId, x, y) {
+async function trustedClick(tabId, x, y, clickCount = 1) {
   const target = { tabId };
   await chrome.debugger.attach(target, "1.3");
   try {
@@ -360,20 +360,22 @@ async function trustedClick(tabId, x, y) {
       y,
       button: "none",
     });
-    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
-      type: "mousePressed",
-      x,
-      y,
-      button: "left",
-      clickCount: 1,
-    });
-    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
-      type: "mouseReleased",
-      x,
-      y,
-      button: "left",
-      clickCount: 1,
-    });
+    for (let c = 1; c <= clickCount; c++) {
+      await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x,
+        y,
+        button: "left",
+        clickCount: c,
+      });
+      await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x,
+        y,
+        button: "left",
+        clickCount: c,
+      });
+    }
   } finally {
     await chrome.debugger.detach(target).catch(() => {});
   }
@@ -458,12 +460,26 @@ async function perform(job) {
           result.clickY
         ) {
           try {
-            await chrome.tabs.update(selectedTab, { active: true });
-            await new Promise((r) => setTimeout(r, 300));
-            await trustedClick(selectedTab, result.clickX, result.clickY);
-            const full = await flowPage("extract-fullres-image", {});
+            const tabInfo = await chrome.tabs.update(selectedTab, { active: true });
+            if (tabInfo?.windowId) {
+              await chrome.windows.update(tabInfo.windowId, { focused: true }).catch(() => {});
+            }
+            await new Promise((r) => setTimeout(r, 350));
+            await trustedClick(selectedTab, result.clickX, result.clickY, 1);
+            let full = await flowPage("extract-fullres-image", {});
+            if (!full?.ok || !full.url) {
+              await trustedClick(selectedTab, result.clickX, result.clickY, 2);
+              full = await flowPage("extract-fullres-image", {});
+            }
             if (full?.ok && full.url) {
+              const merged = [
+                full.url,
+                ...(Array.isArray(full.candidateUrls) ? full.candidateUrls : []),
+                ...(Array.isArray(result.candidateUrls) ? result.candidateUrls : []),
+                result.url,
+              ].filter((u, i, arr) => Boolean(u) && arr.indexOf(u) === i);
               result.url = full.url;
+              result.candidateUrls = merged;
               result.width = full.width || 1080;
               result.height = full.height || 1920;
             }
@@ -510,96 +526,177 @@ async function perform(job) {
       return;
     }
     if (job.engine === "flow-image" || result.kind === "image") {
-      show("Đã nhận ảnh ghép từ Google Flow. Đang tải về máy…");
-      let imgBlob = null;
-      const rawUrl = String(result.url || "");
-      if (rawUrl.startsWith("data:image/")) {
-        const res = await fetch(rawUrl);
-        imgBlob = await res.blob();
-      } else if (rawUrl.startsWith("https://")) {
-        const candidateUrls = [rawUrl];
-        // If Google Flow returned a resized FIFE/proxy URL, try full-res (=s0 / w=2048) first
-        if (/googleusercontent\.com/i.test(rawUrl) && /=[^/?#]+$/.test(rawUrl)) {
-          const fullUrl = rawUrl.replace(/=[^/?#]+$/, "=s0");
-          if (fullUrl !== rawUrl) candidateUrls.unshift(fullUrl);
-        } else if (/[?&](?:w|width|sz)=\d+/i.test(rawUrl)) {
-          const fullUrl = rawUrl.replace(/([?&])(w|width|sz)=\d+/gi, "$1$2=2048");
-          if (fullUrl !== rawUrl) candidateUrls.unshift(fullUrl);
-        }
-        outer: for (const tryUrl of candidateUrls) {
-          for (const cred of ["include", "omit"]) {
-            try {
-              const r = await fetch(tryUrl, {
-                credentials: cred,
-                signal: AbortSignal.timeout(60_000),
-              });
-              if (r.ok) {
-                const b = await r.blob();
-                if (b.size > 10_000) {
-                  imgBlob = b;
-                  break outer;
-                }
-              }
-            } catch {}
+      show("Đã nhận ảnh ghép từ Google Flow. Đang tải ảnh Full-Res về máy…");
+      const expandCandidateUrls = (urls) => {
+        const out = [];
+        const add = (u) => {
+          if (u && typeof u === "string" && !out.includes(u)) out.push(u);
+        };
+        for (const raw of urls) {
+          if (!raw || typeof raw !== "string") continue;
+          if (raw.startsWith("data:image/")) {
+            add(raw);
+            continue;
           }
-        }
-      }
-      if (!imgBlob && selectedTab) {
-        const tabImg = await chrome.scripting.executeScript({
-          target: { tabId: selectedTab },
-          world: "MAIN",
-          func: async (src) => {
-            try {
-              const r = await fetch(src, { credentials: "include" });
-              if (r.ok) {
-                const buf = await r.arrayBuffer();
-                const bytes = new Uint8Array(buf);
-                let bin = "";
-                for (let i = 0; i < bytes.length; i += 0x8000) {
-                  bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          if (!raw.startsWith("https://")) continue;
+          // Unwrap Next.js /_next/image?url=... proxy to get raw original image
+          try {
+            if (/\/_next\/image\?/i.test(raw)) {
+              const p = new URL(raw);
+              const inner = p.searchParams.get("url");
+              if (inner && /^https:\/\//i.test(inner)) {
+                if (/googleusercontent\.com/i.test(inner)) {
+                  add(inner.replace(/=[^/?#]+(?=[?#]|$)/, "=s0"));
                 }
-                return { ok: true, mime: r.headers.get("content-type") || "image/jpeg", base64: btoa(bin) };
+                add(inner);
               }
-            } catch {}
-            return { ok: false };
-          },
-          args: [rawUrl],
-        });
-        const ti = tabImg[0]?.result;
-        if (ti?.ok && ti.base64) {
-          const bin = atob(ti.base64);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          imgBlob = new Blob([bytes], { type: ti.mime || "image/jpeg" });
+              add(raw.replace(/([?&])w=\d+/i, "$1w=1920"));
+              add(raw.replace(/([?&])w=\d+/i, "$1w=1080"));
+            }
+          } catch {}
+          if (/googleusercontent\.com/i.test(raw) && /=[^/?#]+(?=[?#]|$)/.test(raw)) {
+            add(raw.replace(/=[^/?#]+(?=[?#]|$)/, "=s0"));
+          }
+          if (/[?&](?:w|width|sz)=\d+/i.test(raw)) {
+            add(raw.replace(/([?&])(w|width|sz)=\d+/gi, "$1$2=2048"));
+          }
+          add(raw);
+        }
+        return out;
+      };
+      const rawInputs = [
+        ...(Array.isArray(result.candidateUrls) ? result.candidateUrls : []),
+        String(result.url || ""),
+      ].filter(Boolean);
+      const candidateUrls = expandCandidateUrls(rawInputs);
+
+      let bestBlob = null;
+      let bestW = 0;
+      let bestH = 0;
+      const measureBlob = async (b) => {
+        if (!b || b.size < 5_000) return null;
+        try {
+          const bmp = await createImageBitmap(b);
+          const dims = { w: bmp.width, h: bmp.height };
+          bmp.close();
+          return dims;
+        } catch {
+          return null;
+        }
+      };
+      const considerBlob = async (b) => {
+        const dims = await measureBlob(b);
+        if (!dims) return false;
+        if (dims.w * dims.h > bestW * bestH) {
+          bestBlob = b;
+          bestW = dims.w;
+          bestH = dims.h;
+        }
+        return bestW >= 640 || bestH >= 1000;
+      };
+
+      outer: for (const tryUrl of candidateUrls) {
+        if (tryUrl.startsWith("data:image/")) {
+          try {
+            const res = await fetch(tryUrl);
+            if (await considerBlob(await res.blob())) break outer;
+          } catch {}
+          continue;
+        }
+        for (const cred of ["include", "omit"]) {
+          try {
+            const r = await fetch(tryUrl, {
+              credentials: cred,
+              signal: AbortSignal.timeout(45_000),
+            });
+            if (!r.ok) continue;
+            // If redirected to a resized googleusercontent URL, immediately try =s0!
+            if (
+              r.url &&
+              /googleusercontent\.com/i.test(r.url) &&
+              /=[^/?#]+(?=[?#]|$)/.test(r.url) &&
+              !/=s0(?=[?#]|$)/.test(r.url)
+            ) {
+              const s0Url = r.url.replace(/=[^/?#]+(?=[?#]|$)/, "=s0");
+              try {
+                const r0 = await fetch(s0Url, {
+                  credentials: cred,
+                  signal: AbortSignal.timeout(45_000),
+                });
+                if (r0.ok && (await considerBlob(await r0.blob()))) break outer;
+              } catch {}
+            }
+            if (await considerBlob(await r.blob())) break outer;
+            break;
+          } catch {}
         }
       }
-      if (!imgBlob) throw new Error("FLOW_IMAGE_DOWNLOAD_FAILED");
-      // Verify decoded pixel dimensions so we NEVER feed a blurry 288x512 thumbnail into Veo/Omni!
-      try {
-        const bmp = await createImageBitmap(imgBlob);
-        const bw = bmp.width;
-        const bh = bmp.height;
-        bmp.close();
-        if (bw < 600 && bh < 900) {
-          await reportFailure(
-            job.id,
-            "FLOW_IMAGE_LOW_RES_THUMBNAIL",
-            false,
-            `Ảnh thử đồ lấy về chỉ có ${bw}x${bh} (thumbnail mờ), đã tự dừng trước khi tạo video để tránh mất mặt mẫu & tốn credit oan.`,
-          );
-          return;
+
+      if ((bestW < 600 && bestH < 900) && selectedTab) {
+        for (const tryUrl of candidateUrls.filter((u) => u.startsWith("https://")).slice(0, 4)) {
+          try {
+            const tabImg = await chrome.scripting.executeScript({
+              target: { tabId: selectedTab },
+              world: "MAIN",
+              func: async (src) => {
+                try {
+                  const r = await fetch(src, { credentials: "include" });
+                  if (r.ok) {
+                    const buf = await r.arrayBuffer();
+                    const bytes = new Uint8Array(buf);
+                    let bin = "";
+                    for (let i = 0; i < bytes.length; i += 0x8000) {
+                      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                    }
+                    return {
+                      ok: true,
+                      finalUrl: r.url || src,
+                      mime: r.headers.get("content-type") || "image/jpeg",
+                      base64: btoa(bin),
+                    };
+                  }
+                } catch {}
+                return { ok: false };
+              },
+              args: [tryUrl],
+            });
+            const ti = tabImg[0]?.result;
+            if (ti?.ok && ti.base64) {
+              const bin = atob(ti.base64);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              const b = new Blob([bytes], { type: ti.mime || "image/jpeg" });
+              if (await considerBlob(b)) break;
+            }
+          } catch {}
         }
-      } catch {}
-      const contentType = /^image\/(jpeg|png|webp)/i.test(imgBlob.type)
-        ? imgBlob.type
+      }
+
+      if (!bestBlob) throw new Error("FLOW_IMAGE_DOWNLOAD_FAILED");
+      if (bestW > 0 && bestW < 500 && bestH < 800) {
+        let hostHint = "";
+        try {
+          const u0 = new URL(candidateUrls[0] || String(result.url || ""));
+          hostHint = ` (${u0.hostname}${u0.pathname.slice(0, 32)})`;
+        } catch {}
+        await reportFailure(
+          job.id,
+          "FLOW_IMAGE_LOW_RES_THUMBNAIL",
+          false,
+          `Ảnh thử đồ lấy về chỉ có ${bestW}x${bestH}${hostHint}, đã dừng để tránh mất mặt mẫu & tốn credit.`,
+        );
+        return;
+      }
+      const contentType = /^image\/(jpeg|png|webp)/i.test(bestBlob.type)
+        ? bestBlob.type
         : "image/jpeg";
       await api(`/jobs/${job.id}/result`, {
         method: "POST",
         headers: { "Content-Type": contentType },
-        body: imgBlob,
+        body: bestBlob,
         signal: AbortSignal.timeout(60_000),
       });
-      show("Đã ghép xong ảnh KOL mặc đồ trong phòng thật! Đang chuyển sang tạo video…");
+      show(`Đã ghép xong ảnh KOL Full-Res (${bestW}x${bestH})! Đang chuyển sang tạo video…`);
       return;
     }
     const isBlobResult = typeof result.url === "string" && result.url.startsWith("blob:");
