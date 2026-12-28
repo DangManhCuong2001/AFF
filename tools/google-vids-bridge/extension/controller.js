@@ -201,7 +201,7 @@ async function performUiCheck(check) {
           }
         } catch {}
       }
-      await api(`/ui/${check.id}/result`, {
+      await api(`/ui/${check.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -768,11 +768,16 @@ async function perform(job) {
       host === window.__affVidsProtocol.RESULT_HOST ||
       host === "storage.googleapis.com" ||
       host === "labs.google" ||
+      host.endsWith(".labs.google") ||
       host.endsWith(".google.com") ||
       host.endsWith(".googleusercontent.com") ||
+      host.endsWith(".usercontent.goog") ||
       host.endsWith(".googlevideo.com") ||
       host.endsWith(".googleapis.com") ||
-      host.endsWith(".gstatic.com");
+      host.endsWith(".gstatic.com") ||
+      host.endsWith(".ggpht.com") ||
+      host.endsWith(".gvt1.com") ||
+      host.endsWith(".gvt2.com");
     if (
       !isBlobResult &&
       (url.protocol !== "https:" ||
@@ -781,8 +786,10 @@ async function perform(job) {
         url.password ||
         url.port)
     ) {
-      show(`URL bị từ chối: ${url.hostname}${url.pathname}`);
-      throw new Error("INVALID_RESULT_URL");
+      const msg = `URL bị từ chối: ${url.hostname}${url.pathname.slice(0, 48)}`;
+      show(msg);
+      await reportFailure(job.id, "INVALID_RESULT_URL", true, msg);
+      return;
     }
     show("Đã nhận kết quả Google. Đang tải MP4 về máy…");
     let authuser = null;
