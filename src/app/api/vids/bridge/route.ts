@@ -370,7 +370,7 @@ async function processFinalVideo(params: {
     if (clipPaths.length === 1)
       totalVideoDur = Math.max(4, totalVideoDur - 0.4);
     if (clipPaths.length === 2)
-      totalVideoDur = params.checkFashionQuality ? 14.35 : 14.6;
+      totalVideoDur = params.checkFashionQuality ? 14.1 : 14.6;
 
     let tmpVoiceWav: string | null = null;
     let voiceDur = 0;
@@ -469,12 +469,17 @@ async function processFinalVideo(params: {
         `[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${normExpr}[vbase]`,
       );
     } else if (clipPaths.length === 2) {
-      // Clean 2-shot fixed-camera cut (zero artificial zoom/pan, crisp natural cut instead of ghostly fade)
+      // 3-beat Douyin OOTD edit using BOTH full 8s clips with ZERO repeated frames (anti-GIF!):
+      // Beat 1 (2.6s): Clip 2 [4.8s..7.4s] close-up hook right at 00:00
+      // Beat 2 (7.1s): Clip 1 [0.5s..7.6s] full-body 360° silhouette showcase
+      // Beat 3 (4.4s): Clip 2 [0.4s..4.8s] model walks smoothly closer to show fabric detail
       if (params.checkFashionQuality) {
         filterParts.push(
-          `[0:v]trim=start=0.5:end=7.6,setpts=PTS-STARTPTS,${normExpr}[s0]`,
-          `[1:v]trim=start=0.5:end=7.6,setpts=PTS-STARTPTS,${normExpr}[s1]`,
-          `[s0][s1]concat=n=2:v=1:a=0,format=yuv420p[vbase]`,
+          `[1:v]split=2[c2a][c2b]`,
+          `[c2a]trim=start=4.8:end=7.4,setpts=PTS-STARTPTS,${normExpr}[s_hook]`,
+          `[0:v]trim=start=0.5:end=7.6,setpts=PTS-STARTPTS,${normExpr}[s_full]`,
+          `[c2b]trim=start=0.4:end=4.8,setpts=PTS-STARTPTS,${normExpr}[s_walk]`,
+          `[s_hook][s_full][s_walk]concat=n=3:v=1:a=0,format=yuv420p[vbase]`,
         );
       } else {
         filterParts.push(
