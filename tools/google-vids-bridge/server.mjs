@@ -366,6 +366,20 @@ export function createBridge({
           throw fail(400, "UI_ACTION_UNSUPPORTED");
         if (!worker.uiTools || Date.now() - worker.at >= 15_000)
           throw fail(409, "UI_EXTENSION_UPDATE_REQUIRED");
+        // Auto-expire orphaned pending/running jobs (e.g. if browser tab slept or reloaded mid-job)
+        for (const job of jobs.values()) {
+          if (
+            ["pending", "running"].includes(job.status) &&
+            (Date.now() - job.createdAt > 10 * 60_000 ||
+              (job.status === "running" &&
+                !worker.busy &&
+                Date.now() - job.createdAt > 35_000))
+          ) {
+            job.status = "failed";
+            job.code = "JOB_STALE_EXPIRED";
+            job.detail = "Tự giải phóng tác vụ cũ bị treo.";
+          }
+        }
         if (
           [...jobs.values()].some((job) =>
             ["pending", "running"].includes(job.status),
@@ -503,6 +517,20 @@ export function createBridge({
                 : (worker.legacyReady ?? worker.ready))
         )
           throw fail(409, "WORKER_NOT_READY");
+        // Auto-expire orphaned pending/running jobs (e.g. if browser tab slept or reloaded mid-job)
+        for (const job of jobs.values()) {
+          if (
+            ["pending", "running"].includes(job.status) &&
+            (Date.now() - job.createdAt > 10 * 60_000 ||
+              (job.status === "running" &&
+                !worker.busy &&
+                Date.now() - job.createdAt > 35_000))
+          ) {
+            job.status = "failed";
+            job.code = "JOB_STALE_EXPIRED";
+            job.detail = "Tự giải phóng tác vụ cũ bị treo.";
+          }
+        }
         if (
           [...jobs.values()].some((job) =>
             ["pending", "running"].includes(job.status),
