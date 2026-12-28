@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 33;
+  const BUILD = 35;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -68,8 +68,13 @@
         if (inner && /^https?:\/\//i.test(inner)) out = inner;
       }
     } catch {}
-    if (/googleusercontent\.com/i.test(out)) {
-      out = out.replace(/=[^/?#]+(?=[?#]|$)/, "=s0");
+    if (/googleusercontent\.com|flow\.google\.com\/asb\//i.test(out)) {
+      if (/=[^/?#]+(?=[?#]|$)/.test(out)) {
+        out = out.replace(/=[^/?#]+(?=[?#]|$)/, "=s0");
+      } else {
+        const qIdx = out.search(/[?#]/);
+        out = qIdx >= 0 ? `${out.slice(0, qIdx)}=s0${out.slice(qIdx)}` : `${out}=s0`;
+      }
     }
     return out;
   }
@@ -83,7 +88,7 @@
   function captureFromText(text) {
     if (!text || text.length > 12_000_000) return;
     if (
-      !/storage\.googleapis\.com|usercontent\.google\.com|googleusercontent\.com|googlevideo\.com|fifeUrl|encodedImage|rawBytes|getMediaUrlRedirect|video/i.test(
+      !/storage\.googleapis\.com|usercontent\.google\.com|googleusercontent\.com|googlevideo\.com|flow\.google\.com\/asb\/|fifeUrl|encodedImage|rawBytes|getMediaUrlRedirect|video/i.test(
         text,
       )
     )
@@ -108,13 +113,13 @@
     if (!value) return;
     if (typeof value === "string") {
       if (
-        /^https:\/\/(?:storage\.googleapis\.com|[^/]*usercontent\.google\.com|[^/]*googleusercontent\.com|[^/]*googlevideo\.com|labs\.google\/fx\/api\/trpc\/media\.getMediaUrlRedirect)/i.test(
+        /^https:\/\/(?:storage\.googleapis\.com|[^/]*usercontent\.google\.com|[^/]*googleusercontent\.com|[^/]*googlevideo\.com|flow\.google\.com\/asb\/|labs\.google\/fx\/api\/trpc\/media\.getMediaUrlRedirect)/i.test(
           value,
         )
       ) {
         if (
           /\.(?:png|jpe?g|webp)(?:\?|$)/i.test(value) ||
-          /\/image\/|googleusercontent\.com/i.test(value)
+          /\/image\/|googleusercontent\.com|flow\.google\.com\/asb\//i.test(value)
         ) {
           outImages.push(normalizeFullResImageUrl(value));
         } else if (
@@ -1212,9 +1217,13 @@
             bestSrc,
             rawDomSrc,
           ].filter((u, i, arr) => Boolean(u) && arr.indexOf(u) === i);
-          // Grid thumbnails in Flow are 288x512 WebP and may need a hardware-trusted click
-          // (chrome.debugger) to open the full-resolution viewer if network capture didn't get it!
-          if (bestW < 640 && bestH < 1000) {
+          // Grid thumbnails in Flow are 288x512 WebP, but FIFE URLs (flow.google.com/asb/...=s0
+          // or googleusercontent.com/...=s0) serve Full-Res directly without needing a lightbox click!
+          const hasDirectFullResUrl = candidateUrls.some((u) =>
+            /^data:image\//i.test(u) ||
+            (/(?:flow\.google\.com\/asb\/|googleusercontent\.com)/i.test(u) && /=s0(?=[?#]|$)/.test(u)),
+          );
+          if (bestW < 640 && bestH < 1000 && !hasDirectFullResUrl) {
             foundImg.scrollIntoView?.({ block: "center" });
             await pause(250);
             const rect = foundImg.getBoundingClientRect();
@@ -1539,9 +1548,13 @@
             bestSrc,
             rawDomSrc,
           ].filter((u, i, arr) => Boolean(u) && arr.indexOf(u) === i);
-          // Grid thumbnails in Flow are 288x512 WebP and may need a hardware-trusted click
-          // (chrome.debugger) to open the full-resolution viewer if network capture didn't get it!
-          if (bestW < 640 && bestH < 1000) {
+          // Grid thumbnails in Flow are 288x512 WebP, but FIFE URLs (flow.google.com/asb/...=s0
+          // or googleusercontent.com/...=s0) serve Full-Res directly without needing a lightbox click!
+          const hasDirectFullResUrl = candidateUrls.some((u) =>
+            /^data:image\//i.test(u) ||
+            (/(?:flow\.google\.com\/asb\/|googleusercontent\.com)/i.test(u) && /=s0(?=[?#]|$)/.test(u)),
+          );
+          if (bestW < 640 && bestH < 1000 && !hasDirectFullResUrl) {
             foundImg.scrollIntoView?.({ block: "center" });
             await pause(250);
             const rect = foundImg.getBoundingClientRect();

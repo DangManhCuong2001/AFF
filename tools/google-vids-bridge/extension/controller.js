@@ -554,8 +554,13 @@ async function perform(job) {
               add(raw.replace(/([?&])w=\d+/i, "$1w=1080"));
             }
           } catch {}
-          if (/googleusercontent\.com/i.test(raw) && /=[^/?#]+(?=[?#]|$)/.test(raw)) {
-            add(raw.replace(/=[^/?#]+(?=[?#]|$)/, "=s0"));
+          if (/googleusercontent\.com|flow\.google\.com\/asb\//i.test(raw)) {
+            if (/=[^/?#]+(?=[?#]|$)/.test(raw)) {
+              add(raw.replace(/=[^/?#]+(?=[?#]|$)/, "=s0"));
+            } else {
+              const qIdx = raw.search(/[?#]/);
+              add(qIdx >= 0 ? `${raw.slice(0, qIdx)}=s0${raw.slice(qIdx)}` : `${raw}=s0`);
+            }
           }
           if (/[?&](?:w|width|sz)=\d+/i.test(raw)) {
             add(raw.replace(/([?&])(w|width|sz)=\d+/gi, "$1$2=2048"));
@@ -610,14 +615,15 @@ async function perform(job) {
               signal: AbortSignal.timeout(45_000),
             });
             if (!r.ok) continue;
-            // If redirected to a resized googleusercontent URL, immediately try =s0!
+            // If redirected to a resized googleusercontent or flow.google.com/asb URL, immediately try =s0!
             if (
               r.url &&
-              /googleusercontent\.com/i.test(r.url) &&
-              /=[^/?#]+(?=[?#]|$)/.test(r.url) &&
+              /googleusercontent\.com|flow\.google\.com\/asb\//i.test(r.url) &&
               !/=s0(?=[?#]|$)/.test(r.url)
             ) {
-              const s0Url = r.url.replace(/=[^/?#]+(?=[?#]|$)/, "=s0");
+              const s0Url = /=[^/?#]+(?=[?#]|$)/.test(r.url)
+                ? r.url.replace(/=[^/?#]+(?=[?#]|$)/, "=s0")
+                : `${r.url.split(/[?#]/)[0]}=s0`;
               try {
                 const r0 = await fetch(s0Url, {
                   credentials: cred,
