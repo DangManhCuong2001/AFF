@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 38;
+  const BUILD = 54;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -1726,6 +1726,24 @@
           ctx.lastCardClickAt = lastCardClickAt;
           newImg.scrollIntoView?.({ block: "center" });
           await pause(250);
+          // Hovering a finished video card on flow.google.com immediately mounts <video src="...=mm,22,18,15">!
+          const card = newImg.closest('button,[role="button"],a,div') || newImg;
+          card.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+          card.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+          await pause(1200);
+          const hoveredNew = allVideoUrls().find(
+            (u) => !beforeDomVideos.has(u) && !returnedUrls.has(u),
+          );
+          if (hoveredNew) {
+            returnedUrls.add(hoveredNew);
+            return {
+              ok: true,
+              url: hoveredNew,
+              width: 720,
+              height: 1280,
+              engine: "flow-ui",
+            };
+          }
           const rect = newImg.getBoundingClientRect();
           if (rect.width >= 100 && rect.height >= 140) {
             return {
@@ -1874,38 +1892,29 @@
           };
         }
         if (action === "get-video-cards") {
-          const videosTab = controls().find((el) => /^Videos$/i.test(label(el)));
-          const rectOf = (el) => {
-            const r = el.getBoundingClientRect();
+          const imgs = [...document.querySelectorAll("img")]
+            .filter((img) => {
+              if (!visible(img) || !img.complete || img.naturalWidth < 150) return false;
+              if (promptContainer().contains(img)) return false;
+              const r = img.getBoundingClientRect();
+              return r.width >= 100 && r.height >= 140 && r.left >= 120;
+            });
+          for (let i = 0; i < Math.min(imgs.length, 3); i++) {
+            const c = imgs[i].closest('button,[role="button"],a,div') || imgs[i];
+            c.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+            c.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            await pause(900);
+          }
+          const cards = imgs.slice(0, 3).map((img) => {
+            const r = img.getBoundingClientRect();
             return {
               x: Math.round(r.left + r.width / 2),
               y: Math.round(r.top + r.height / 2),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
             };
-          };
-          const cards = [...document.querySelectorAll("img")]
-            .filter((img) => {
-              if (!visible(img) || !img.complete) return false;
-              if (img.naturalWidth < 180 || img.naturalHeight < 220) return false;
-              if (promptContainer().contains(img)) return false;
-              const r = img.getBoundingClientRect();
-              if (r.width < 100 || r.height < 140 || r.left < 120) return false;
-              return true;
-            })
-            .slice(0, 4)
-            .map((img) => {
-              const r = img.getBoundingClientRect();
-              return {
-                x: Math.round(r.left + r.width / 2),
-                y: Math.round(r.top + r.height / 2),
-                w: Math.round(r.width),
-                h: Math.round(r.height),
-              };
-            });
-          return {
-            ok: true,
-            videosTab: videosTab ? rectOf(videosTab) : null,
-            cards,
-          };
+          });
+          return { ok: true, videosTab: null, cards };
         }
         if (action === "extract-active-video") {
           const urls = allVideoUrls();
