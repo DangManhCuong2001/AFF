@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import type {
   AdCampaign,
   ChannelConnection,
@@ -59,14 +61,31 @@ export class TikTokAdapter implements ChannelAdapter {
         await refreshAccessToken(connection.credentials.accessToken);
       }
 
-      const videoRes = await fetch(item.videoUrl);
-      if (!videoRes.ok) {
-        return {
-          ok: false,
-          log: `[LIVE ERROR] Không tải được file MP4 từ ${item.videoUrl} (HTTP ${videoRes.status}).`,
-        };
+      let buffer: Buffer;
+      if (item.videoUrl.startsWith("/")) {
+        const localPath = path.join(
+          process.cwd(),
+          "public",
+          item.videoUrl.replace(/^\/+/, ""),
+        );
+        try {
+          buffer = await readFile(localPath);
+        } catch {
+          return {
+            ok: false,
+            log: `[LIVE ERROR] Video đang lưu dạng đường dẫn cục bộ (${item.videoUrl}) nên không thể đăng từ Cloud/Vercel. Hãy tải video lên Supabase Storage trước.`,
+          };
+        }
+      } else {
+        const videoRes = await fetch(item.videoUrl);
+        if (!videoRes.ok) {
+          return {
+            ok: false,
+            log: `[LIVE ERROR] Không tải được file MP4 từ ${item.videoUrl} (HTTP ${videoRes.status}).`,
+          };
+        }
+        buffer = Buffer.from(await videoRes.arrayBuffer());
       }
-      const buffer = Buffer.from(await videoRes.arrayBuffer());
       const cleanTitle = (item.title || "")
         .replace(/^\[(Việt hóa|Remix|Video AI)[^\]]*\]\s*/i, "")
         .trim();
