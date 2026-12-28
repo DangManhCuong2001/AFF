@@ -469,12 +469,12 @@ async function processFinalVideo(params: {
         `[0:v]trim=start=0.4,setpts=PTS-STARTPTS,${normExpr}[vbase]`,
       );
     } else if (clipPaths.length === 2) {
-      // Clean 2-shot tripod stitch (fixed camera, zero artificial zoom/pan, smooth crossfade)
+      // Clean 2-shot fixed-camera cut (zero artificial zoom/pan, crisp natural cut instead of ghostly fade)
       if (params.checkFashionQuality) {
         filterParts.push(
-          `[0:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s0]`,
-          `[1:v]trim=start=0.5:end=7.8,setpts=PTS-STARTPTS,${normExpr}[s1]`,
-          `[s0][s1]xfade=transition=fade:duration=0.25:offset=7.05,format=yuv420p[vbase]`,
+          `[0:v]trim=start=0.5:end=7.6,setpts=PTS-STARTPTS,${normExpr}[s0]`,
+          `[1:v]trim=start=0.5:end=7.6,setpts=PTS-STARTPTS,${normExpr}[s1]`,
+          `[s0][s1]concat=n=2:v=1:a=0,format=yuv420p[vbase]`,
         );
       } else {
         filterParts.push(
@@ -1037,8 +1037,8 @@ async function handleBridgePost(req: NextRequest) {
       }
 
       const garmentCue = garment ? ` Outfit: ${garment}.` : "";
-      const prompt = `${shared}${garmentCue} Recorded on a 100% locked stationary smartphone tripod (no camera shake, no zoom, no pan; the camera never moves, only the person moves). 0-3s: she stands in the room with a warm smile and turns smoothly to one side to show the full outfit silhouette. 3-6s: she turns smoothly to the other side and back forward so the fabric moves naturally. 6-8s: she pauses facing the fixed camera with a relaxed smile.`;
-      const secondPrompt = `${shared}${garmentCue} Recorded on the exact same 100% locked stationary smartphone tripod (no camera shake, no zoom, no pan; the camera stays fixed in the room, only the person moves). 0-3s: she walks two relaxed, natural steps forward closer toward the stationary camera so viewers can clearly see the outfit details and fabric texture up close. 3-6s: standing closer to the fixed camera, she turns her shoulders gently left and right with a friendly smile so natural room light shows the real fabric drape and fit. 6-8s: she smiles warmly and takes one smooth step back.`;
+      const prompt = `${shared}${garmentCue} Completely fixed static camera position (no camera shake, no zoom, no pan; never show any camera, phone, or stand in the room—only the person moves). 0-3s: she stands in the room with a warm smile and turns smoothly to one side to show the full outfit silhouette. 3-6s: she turns smoothly to the other side and back forward so the fabric moves naturally. 6-8s: she pauses facing forward with a relaxed smile.`;
+      const secondPrompt = `${shared}${garmentCue} Exact same completely fixed static camera position (no camera shake, no zoom, no pan; never show any camera, phone, or stand in the room—only the person moves). 0-3s: she walks two relaxed, natural steps forward closer toward the viewer so the outfit details and fabric texture are clearly visible up close. 3-6s: standing closer, she turns her shoulders gently left and right with a friendly smile so natural room light shows the real fabric drape and fit. 6-8s: she smiles warmly and takes one smooth step back.`;
 
       return NextResponse.json({
         prompt,
