@@ -1131,42 +1131,29 @@
         });
         if (foundImg) {
           let bestSrc = foundImg.currentSrc || foundImg.src;
-          let bestW = foundImg.naturalWidth || 0;
-          let bestH = foundImg.naturalHeight || 0;
+          const bestW = foundImg.naturalWidth || 0;
+          const bestH = foundImg.naturalHeight || 0;
           returnedUrls.add(bestSrc);
-          // Grid thumbnails in Flow are often 288x512 WebP. Click the card to open the
-          // full-resolution viewer so Veo receives a crisp 1K+ start frame instead of 288x512!
-          if (bestW < 640 && bestH < 1000) {
-            const card = foundImg.closest('button,[role="button"],a,div') || foundImg;
-            press(card);
-            const hiEnd = Date.now() + 5000;
-            while (Date.now() < hiEnd) {
-              await pause(400);
-              const hiImg = [...document.querySelectorAll("img")].find((img) => {
-                if (!visible(img) || !img.complete) return false;
-                if (promptContainer().contains(img)) return false;
-                const s = img.currentSrc || img.src || "";
-                if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s)) return false;
-                return img.naturalWidth >= 640 || img.naturalHeight >= 1000;
-              });
-              if (hiImg) {
-                bestSrc = hiImg.currentSrc || hiImg.src;
-                bestW = hiImg.naturalWidth;
-                bestH = hiImg.naturalHeight;
-                returnedUrls.add(bestSrc);
-                break;
-              }
-            }
-            document.dispatchEvent(
-              new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
-            );
-            await pause(500);
-          }
-          // Upgrade Google FIFE thumbnail URLs (=w288-h512 / =s512) to full original (=s0)
           if (/googleusercontent\.com/i.test(bestSrc) && /=[^/?#]+$/.test(bestSrc)) {
             bestSrc = bestSrc.replace(/=[^/?#]+$/, "=s0");
           }
-          await pause(800);
+          // Grid thumbnails in Flow are 288x512 WebP and require a hardware-trusted click
+          // (chrome.debugger) to open the full-resolution viewer!
+          if (bestW < 640 && bestH < 1000) {
+            const rect = foundImg.getBoundingClientRect();
+            return {
+              ok: true,
+              kind: "image",
+              needsTrustedClick: true,
+              clickX: Math.round(rect.left + rect.width / 2),
+              clickY: Math.round(rect.top + rect.height / 2),
+              url: bestSrc,
+              width: bestW,
+              height: bestH,
+              engine: "flow-image",
+            };
+          }
+          await pause(600);
           return {
             ok: true,
             kind: "image",
@@ -1451,42 +1438,29 @@
         });
         if (foundImg) {
           let bestSrc = foundImg.currentSrc || foundImg.src;
-          let bestW = foundImg.naturalWidth || 0;
-          let bestH = foundImg.naturalHeight || 0;
+          const bestW = foundImg.naturalWidth || 0;
+          const bestH = foundImg.naturalHeight || 0;
           returnedUrls.add(bestSrc);
-          // Grid thumbnails in Flow are often 288x512 WebP. Click the card to open the
-          // full-resolution viewer so Veo receives a crisp 1K+ start frame instead of 288x512!
-          if (bestW < 640 && bestH < 1000) {
-            const card = foundImg.closest('button,[role="button"],a,div') || foundImg;
-            press(card);
-            const hiEnd = Date.now() + 5000;
-            while (Date.now() < hiEnd) {
-              await pause(400);
-              const hiImg = [...document.querySelectorAll("img")].find((img) => {
-                if (!visible(img) || !img.complete) return false;
-                if (promptContainer().contains(img)) return false;
-                const s = img.currentSrc || img.src || "";
-                if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s)) return false;
-                return img.naturalWidth >= 640 || img.naturalHeight >= 1000;
-              });
-              if (hiImg) {
-                bestSrc = hiImg.currentSrc || hiImg.src;
-                bestW = hiImg.naturalWidth;
-                bestH = hiImg.naturalHeight;
-                returnedUrls.add(bestSrc);
-                break;
-              }
-            }
-            document.dispatchEvent(
-              new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
-            );
-            await pause(500);
-          }
-          // Upgrade Google FIFE thumbnail URLs (=w288-h512 / =s512) to full original (=s0)
           if (/googleusercontent\.com/i.test(bestSrc) && /=[^/?#]+$/.test(bestSrc)) {
             bestSrc = bestSrc.replace(/=[^/?#]+$/, "=s0");
           }
-          await pause(800);
+          // Grid thumbnails in Flow are 288x512 WebP and require a hardware-trusted click
+          // (chrome.debugger) to open the full-resolution viewer!
+          if (bestW < 640 && bestH < 1000) {
+            const rect = foundImg.getBoundingClientRect();
+            return {
+              ok: true,
+              kind: "image",
+              needsTrustedClick: true,
+              clickX: Math.round(rect.left + rect.width / 2),
+              clickY: Math.round(rect.top + rect.height / 2),
+              url: bestSrc,
+              width: bestW,
+              height: bestH,
+              engine: "flow-image",
+            };
+          }
+          await pause(600);
           return {
             ok: true,
             kind: "image",
@@ -1685,6 +1659,38 @@
             await pause(400);
           }
           return inspect();
+        }
+        if (action === "extract-fullres-image") {
+          const deadline = Date.now() + 7000;
+          let hiUrl = "";
+          let hiW = 0;
+          let hiH = 0;
+          while (Date.now() < deadline) {
+            const hiImg = [...document.querySelectorAll("img")]
+              .filter((img) => {
+                if (!visible(img) || !img.complete) return false;
+                if (promptContainer().contains(img)) return false;
+                const s = img.currentSrc || img.src || "";
+                if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s)) return false;
+                return img.naturalWidth >= 640 || img.naturalHeight >= 1000;
+              })
+              .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)[0];
+            if (hiImg) {
+              hiUrl = hiImg.currentSrc || hiImg.src;
+              hiW = hiImg.naturalWidth;
+              hiH = hiImg.naturalHeight;
+              if (/googleusercontent\.com/i.test(hiUrl) && /=[^/?#]+$/.test(hiUrl)) {
+                hiUrl = hiUrl.replace(/=[^/?#]+$/, "=s0");
+              }
+              break;
+            }
+            await pause(350);
+          }
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+          );
+          await pause(500);
+          return { ok: Boolean(hiUrl), url: hiUrl, width: hiW, height: hiH };
         }
         if (action === "get-video-cards") {
           const videosTab = controls().find((el) => /^Videos$/i.test(label(el)));

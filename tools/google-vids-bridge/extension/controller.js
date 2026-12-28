@@ -448,6 +448,27 @@ async function perform(job) {
         if (!result) {
           result = await flowPage("wait-generate", { flowMode: prep.flowMode });
         }
+        // If Flow returned a 288x512 grid thumbnail for Step 1 Try-On image, use a real
+        // hardware-trusted click (chrome.debugger) to open the lightbox and capture Full-Res!
+        if (
+          result?.ok &&
+          result.kind === "image" &&
+          result.needsTrustedClick &&
+          result.clickX &&
+          result.clickY
+        ) {
+          try {
+            await chrome.tabs.update(selectedTab, { active: true });
+            await new Promise((r) => setTimeout(r, 300));
+            await trustedClick(selectedTab, result.clickX, result.clickY);
+            const full = await flowPage("extract-fullres-image", {});
+            if (full?.ok && full.url) {
+              result.url = full.url;
+              result.width = full.width || 1080;
+              result.height = full.height || 1920;
+            }
+          } catch {}
+        }
       }
     } else {
       result = ["create-ui", "fashion-ingredients"].includes(job.engine)
@@ -553,6 +574,22 @@ async function perform(job) {
         }
       }
       if (!imgBlob) throw new Error("FLOW_IMAGE_DOWNLOAD_FAILED");
+      // Verify decoded pixel dimensions so we NEVER feed a blurry 288x512 thumbnail into Veo/Omni!
+      try {
+        const bmp = await createImageBitmap(imgBlob);
+        const bw = bmp.width;
+        const bh = bmp.height;
+        bmp.close();
+        if (bw < 600 && bh < 900) {
+          await reportFailure(
+            job.id,
+            "FLOW_IMAGE_LOW_RES_THUMBNAIL",
+            false,
+            `Ảnh thử đồ lấy về chỉ có ${bw}x${bh} (thumbnail mờ), đã tự dừng trước khi tạo video để tránh mất mặt mẫu & tốn credit oan.`,
+          );
+          return;
+        }
+      } catch {}
       const contentType = /^image\/(jpeg|png|webp)/i.test(imgBlob.type)
         ? imgBlob.type
         : "image/jpeg";
