@@ -142,6 +142,77 @@ async function performUiCheck(check) {
       world: "MAIN",
       files: ["flow-ui.js"],
     });
+    if (check.action === "harvest-videos") {
+      // Use real hardware-trusted clicks (chrome.debugger) so Flow mounts <video> cleanly!
+      const flowRun = async (act, inp) => {
+        const r = await chrome.scripting.executeScript({
+          target: { tabId: selectedTab },
+          world: "MAIN",
+          func: (a, i) => window.__affFlowUIV1.run(a, i),
+          args: [act, inp || null],
+        });
+        return r[0]?.result || { ok: false };
+      };
+      const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+      try {
+        await chrome.tabs.update(selectedTab, { active: true });
+      } catch {}
+      await sleepMs(400);
+      let info = await flowRun("get-video-cards");
+      if (info?.videosTab) {
+        try {
+          await trustedClick(selectedTab, info.videosTab.x, info.videosTab.y);
+          await sleepMs(900);
+          info = await flowRun("get-video-cards");
+        } catch {}
+      }
+      const cards = Array.isArray(info?.cards) ? info.cards : [];
+      const foundUrls = [];
+      const seen = new Set();
+      for (let i = 0; i < Math.min(cards.length, 3) && foundUrls.length < 2; i++) {
+        try {
+          await trustedClick(selectedTab, cards[i].x, cards[i].y);
+          await sleepMs(2200);
+          const ext = await flowRun("extract-active-video");
+          const allU = [...(ext?.urls || []), ...(ext?.captured || [])];
+          const picked = allU.find((u) => typeof u === "string" && u.startsWith("https://") && !seen.has(u));
+          if (picked) {
+            seen.add(picked);
+            foundUrls.push(picked);
+          }
+          await flowRun("close-viewer");
+          await sleepMs(700);
+        } catch {}
+      }
+      const saved = [];
+      for (let idx = 0; idx < foundUrls.length; idx++) {
+        try {
+          const r = await fetch(foundUrls[idx], { credentials: "include", signal: AbortSignal.timeout(60_000) });
+          if (r.ok) {
+            const blob = await r.blob();
+            if (blob.size > 50_000) {
+              const up = await api(`/harvest/${idx + 1}`, {
+                method: "POST",
+                headers: { "Content-Type": "video/mp4" },
+                body: blob,
+              });
+              if (up.ok) saved.push(`clip-${idx + 1}:${blob.size}`);
+            }
+          }
+        } catch {}
+      }
+      await api(`/ui/${check.id}/result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ok: saved.length > 0,
+          videoUrl: saved.join(","),
+          controls: [],
+          fields: [],
+        }),
+      });
+      return;
+    }
     const responses = await chrome.scripting.executeScript({
       target: { tabId: selectedTab },
       world: "MAIN",

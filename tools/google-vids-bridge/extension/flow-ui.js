@@ -1686,6 +1686,68 @@
           }
           return inspect();
         }
+        if (action === "get-video-cards") {
+          const videosTab = controls().find((el) => /^Videos$/i.test(label(el)));
+          const rectOf = (el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              x: Math.round(r.left + r.width / 2),
+              y: Math.round(r.top + r.height / 2),
+            };
+          };
+          const cards = [...document.querySelectorAll("img")]
+            .filter((img) => {
+              if (!visible(img) || !img.complete) return false;
+              if (img.naturalWidth < 180 || img.naturalHeight < 220) return false;
+              if (promptContainer().contains(img)) return false;
+              return true;
+            })
+            .slice(0, 4)
+            .map((img) => {
+              const r = img.getBoundingClientRect();
+              return {
+                x: Math.round(r.left + r.width / 2),
+                y: Math.round(r.top + r.height / 2),
+                w: Math.round(r.width),
+                h: Math.round(r.height),
+              };
+            });
+          return {
+            ok: true,
+            videosTab: videosTab ? rectOf(videosTab) : null,
+            cards,
+          };
+        }
+        if (action === "extract-active-video") {
+          const urls = allVideoUrls();
+          const dlBtn = controls().find((el) =>
+            /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
+            /^Download$/i.test(elementText(el)),
+          );
+          const opt1080 = controls().find(
+            (el) => el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
+          );
+          const rectOf = (el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              x: Math.round(r.left + r.width / 2),
+              y: Math.round(r.top + r.height / 2),
+            };
+          };
+          return {
+            ok: true,
+            urls,
+            captured: capturedVideoUrls.slice(-6),
+            dlBtn: dlBtn ? rectOf(dlBtn) : null,
+            opt1080: opt1080 ? rectOf(opt1080) : null,
+          };
+        }
+        if (action === "close-viewer") {
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+          );
+          return { ok: true };
+        }
         if (action === "harvest-videos") {
           const videosTab = controls().find((el) => /^Videos$/i.test(label(el)));
           if (videosTab) {

@@ -381,6 +381,7 @@ export function createBridge({
           }
         }
         if (
+          value.action !== "reload-extension" &&
           [...jobs.values()].some((job) =>
             ["pending", "running"].includes(job.status),
           )
@@ -532,6 +533,7 @@ export function createBridge({
           }
         }
         if (
+          value.action !== "reload-extension" &&
           [...jobs.values()].some((job) =>
             ["pending", "running"].includes(job.status),
           )
