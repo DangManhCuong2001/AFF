@@ -146,9 +146,7 @@ export default function SchedulePage() {
     "inbox",
   );
   const [timeMode, setTimeMode] = useState<"auto" | "custom">("auto");
-  const [customDatetime, setCustomDatetime] = useState(() =>
-    toLocalDatetimeInputValue(nextSlotDate("12:00")),
-  );
+  const [customDatetime, setCustomDatetime] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // Queue state
@@ -157,7 +155,7 @@ export default function SchedulePage() {
   >("all");
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
   const [runningDue, setRunningDue] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(0);
 
   const loadAll = useCallback(async () => {
     try {
@@ -229,8 +227,12 @@ export default function SchedulePage() {
     void loadAll();
   }, [loadAll]);
 
-  // Live clock + 20s read-only queue refresh (server worker / cloud cron handles publishing)
+  // Initialize client-side clock & default slot after hydration (Next.js 16 cacheComponents safe)
   useEffect(() => {
+    setNowMs(Date.now());
+    setCustomDatetime((prev) =>
+      prev || toLocalDatetimeInputValue(nextSlotDate("12:00")),
+    );
     const clock = setInterval(() => setNowMs(Date.now()), 15_000);
     const poller = setInterval(async () => {
       try {
@@ -437,11 +439,13 @@ export default function SchedulePage() {
           <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300 font-medium">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
             Cloud 24/7 (Supabase + Cron) •{" "}
-            {new Date(nowMs).toLocaleTimeString("vi-VN", {
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            })}
+            {nowMs > 0
+              ? new Date(nowMs).toLocaleTimeString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: false,
+                })
+              : "--:--"}
           </div>
           <button
             type="button"
