@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle2,
   Copy,
+  Download,
   Edit3,
   ExternalLink,
   FileText,
@@ -927,12 +928,42 @@ function ContentLibraryInner() {
 
                   {/* Video Player (if Video tab) */}
                   {item.mediaType === "video" && item.videoUrl && (
-                    <div className="flex justify-center bg-black/60 border border-white/10 rounded-xl p-3">
+                    <div className="flex flex-col items-center gap-2.5 bg-black/60 border border-white/10 rounded-xl p-3">
                       <video
                         src={item.videoUrl}
                         controls
                         className="max-h-[300px] rounded-xl border border-pink-500/30"
                       />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(item.videoUrl!);
+                              if (!res.ok) throw new Error("fetch failed");
+                              const blob = await res.blob();
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement("a");
+                              const safeName = (item.title || "vipee-video")
+                                .replace(/[^a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF_-]+/g, "-")
+                                .replace(/^-+|-+$/g, "")
+                                .slice(0, 60);
+                              a.href = url;
+                              a.download = `${safeName || "vipee-video"}.mp4`;
+                              document.body.appendChild(a);
+                              a.click();
+                              a.remove();
+                              setTimeout(() => URL.revokeObjectURL(url), 5000);
+                            } catch {
+                              window.open(item.videoUrl!, "_blank", "noopener,noreferrer");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-pink-500/25 border border-white/15 hover:border-pink-500/40 text-xs font-medium text-zinc-100 transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5 text-pink-400" />
+                          Tải MP4 về máy
+                        </button>
+                      </div>
                     </div>
                   )}
 
