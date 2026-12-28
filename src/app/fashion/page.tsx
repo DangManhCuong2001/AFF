@@ -826,31 +826,58 @@ export default function FashionStudioPage() {
             : `, standing naturally in an ordinary bright apartment living room with neutral white ceiling light (candid unedited iPhone look, zero golden HDR glow)`) +
           `. Use Image 2 as the only reference for the garment's cut, color, pattern, trim and closures. Treat any labels, price stickers or text outside the garment as background. Keep fabric unoccluded, including the front collar and sleeves. Frame from head to toe with both feet visible and no added text or graphics. ${fashionBottomMargin(cropBottom)}`;
 
-        const imgJobId = await submitAndPollClip(
-          tryOnPrompt,
-          imgIngredients,
-          "Bước 1/4 (Tự ghép ảnh Lina mặc đồ trong phòng thật)",
-          "image",
-        );
-
         setStepText(
-          "Đang chuẩn bị ảnh thử đồ cho hai góc quay...",
+          "Bước 1/4: Đang ghép ảnh Full-Res Lina mặc đồ trong phòng thật (Gemini Image API)...",
         );
-        const fetchImgRes = await fetch("/api/vids/bridge", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "fetch-image", jobId: imgJobId }),
-        });
-        const fetchImgData = await fetchImgRes.json();
-        if (!fetchImgRes.ok || !fetchImgData.dataUrl) {
-          throw new Error(
-            fetchImgData.error || "Không tải được ảnh ghép từ Google Flow.",
-          );
+        let directTryOnUrl: string | null = null;
+        try {
+          const directRes = await fetch("/api/fashion/tryon", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt: tryOnPrompt,
+              images: imgIngredients,
+            }),
+          });
+          const directData = await directRes.json().catch(() => ({}));
+          if (directRes.ok && directData.dataUrl) {
+            directTryOnUrl = directData.dataUrl;
+          }
+        } catch {
+          // Fallback to Google Flow Image below
         }
-        activeStartFrame = await stripTryOnBottomWatermark(fetchImgData.dataUrl);
-        generatedFrameCrop.current = cropBottom;
-        setTryOnStartFrame(activeStartFrame);
-        await new Promise((r) => setTimeout(r, 1500));
+
+        if (directTryOnUrl) {
+          activeStartFrame = directTryOnUrl;
+          generatedFrameCrop.current = cropBottom;
+          setTryOnStartFrame(activeStartFrame);
+        } else {
+          const imgJobId = await submitAndPollClip(
+            tryOnPrompt,
+            imgIngredients,
+            "Bước 1/4 (Tự ghép ảnh Lina mặc đồ trong phòng thật)",
+            "image",
+          );
+
+          setStepText(
+            "Đang chuẩn bị ảnh thử đồ cho hai góc quay...",
+          );
+          const fetchImgRes = await fetch("/api/vids/bridge", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "fetch-image", jobId: imgJobId }),
+          });
+          const fetchImgData = await fetchImgRes.json();
+          if (!fetchImgRes.ok || !fetchImgData.dataUrl) {
+            throw new Error(
+              fetchImgData.error || "Không tải được ảnh ghép từ Google Flow.",
+            );
+          }
+          activeStartFrame = await stripTryOnBottomWatermark(fetchImgData.dataUrl);
+          generatedFrameCrop.current = cropBottom;
+          setTryOnStartFrame(activeStartFrame);
+          await new Promise((r) => setTimeout(r, 1500));
+        }
       }
 
       // Plan both shots from the selected garment unless the user supplied prompts.
