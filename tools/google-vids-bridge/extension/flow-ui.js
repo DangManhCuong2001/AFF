@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 35;
+  const BUILD = 38;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -122,9 +122,11 @@
           /\/image\/|googleusercontent\.com|flow\.google\.com\/asb\//i.test(value)
         ) {
           outImages.push(normalizeFullResImageUrl(value));
-        } else if (
-          /\.(?:mp4|webm)(?:\?|$)/i.test(value) ||
-          /video|fifeUrl|media|download|ai-sandbox-videofx/i.test(value)
+        }
+        if (
+          !/\.(?:png|jpe?g|webp)(?:\?|$)/i.test(value) &&
+          (/\.(?:mp4|webm)(?:\?|$)/i.test(value) ||
+            /video|fifeUrl|media|download|ai-sandbox-videofx|googlevideo/i.test(value))
         ) {
           outVideos.push(value);
           if (/ai-sandbox-videofx|fifeUrl|getMediaUrlRedirect/i.test(value)) {
@@ -1587,15 +1589,20 @@
       throw error("FLOW_IMAGE_GENERATE_TIMEOUT", true);
     }
 
-    const warmupEnd = Date.now() + 12000;
-    while (Date.now() < warmupEnd) {
-      for (const u of allVideoUrls()) beforeDomVideos.add(u);
-      for (const u of capturedVideoUrls) beforeNetVideos.add(u);
-      await pause(1000);
+    if (!ctx.warmedUp) {
+      ctx.startedAt = Date.now();
+      const warmupEnd = Date.now() + 12000;
+      while (Date.now() < warmupEnd) {
+        for (const u of allVideoUrls()) beforeDomVideos.add(u);
+        for (const u of capturedVideoUrls) beforeNetVideos.add(u);
+        await pause(1000);
+      }
+      ctx.warmedUp = true;
+      ctx.deadline = Date.now() + 8 * 60 * 1000;
     }
 
-    const end = Date.now() + 8 * 60 * 1000;
-    let lastCardClickAt = 0;
+    const end = ctx.deadline || Date.now() + 8 * 60 * 1000;
+    let lastCardClickAt = ctx.lastCardClickAt || 0;
     let openedNewCard = false;
     while (Date.now() < end) {
       const nowBlockedCount = (
@@ -1692,7 +1699,7 @@
           engine: "flow-ui",
         };
       }
-      if (Date.now() - lastCardClickAt >= 10000) {
+      if (Date.now() - lastCardClickAt >= 12000) {
         const galleryCandidates = [...document.querySelectorAll("img")].filter((img) => {
           if (!visible(img) || !img.complete) return false;
           const w = img.naturalWidth;
@@ -1700,31 +1707,36 @@
           if (w < 180 || h < 220) return false;
           if (w < 400 && Math.abs(w - h) <= 24) return false;
           if (promptContainer().contains(img)) return false;
+          const r = img.getBoundingClientRect();
+          // Exclude tiny left-sidebar thumbnails (e.g. 40px wide at x=40)
+          if (r.width < 100 || r.height < 140 || r.left < 120) return false;
           const src = img.currentSrc || img.src || "";
           if (!src || /spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
           return true;
         });
-        // Pick first unseen thumbnail, OR if gallery grew (Flow puts newest video at index 0!), pick the leftmost card
+        // Pick first unseen thumbnail, OR if gallery grew (Flow puts newest video at index 0!),
+        // OR after 40s elapsed check the leftmost real gallery card in case it replaced a placeholder!
+        const elapsedMs = Date.now() - (ctx.startedAt || 0);
         const newImg =
           galleryCandidates.find((img) => !beforeGalleryImgs.has(img.currentSrc || img.src || "")) ||
-          (galleryCandidates.length > beforeGalleryCount ? galleryCandidates[0] : null);
+          (galleryCandidates.length > beforeGalleryCount ? galleryCandidates[0] : null) ||
+          (elapsedMs >= 40_000 ? galleryCandidates[0] : null);
         if (newImg) {
           lastCardClickAt = Date.now();
-          const card = newImg.closest('button,[role="button"],a,div') || newImg;
-          card.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-          card.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-          await pause(800);
-          if (!allVideoUrls().some((u) => !beforeDomVideos.has(u) && !returnedUrls.has(u))) {
-            press(card);
-            openedNewCard = true;
-            await pause(1800);
-            if (!allVideoUrls().some((u) => !beforeDomVideos.has(u) && !returnedUrls.has(u))) {
-              document.dispatchEvent(
-                new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
-              );
-              openedNewCard = false;
-              await pause(600);
-            }
+          ctx.lastCardClickAt = lastCardClickAt;
+          newImg.scrollIntoView?.({ block: "center" });
+          await pause(250);
+          const rect = newImg.getBoundingClientRect();
+          if (rect.width >= 100 && rect.height >= 140) {
+            return {
+              ok: true,
+              kind: "video-card",
+              needsTrustedClick: true,
+              clickX: Math.round(rect.left + rect.width / 2),
+              clickY: Math.round(rect.top + rect.height / 2),
+              knownUrls: [...beforeDomVideos, ...beforeNetVideos, ...returnedUrls].slice(-40),
+              engine: "flow-ui",
+            };
           }
         }
       }
@@ -1875,6 +1887,8 @@
               if (!visible(img) || !img.complete) return false;
               if (img.naturalWidth < 180 || img.naturalHeight < 220) return false;
               if (promptContainer().contains(img)) return false;
+              const r = img.getBoundingClientRect();
+              if (r.width < 100 || r.height < 140 || r.left < 120) return false;
               return true;
             })
             .slice(0, 4)

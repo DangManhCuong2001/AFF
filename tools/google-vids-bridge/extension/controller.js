@@ -450,6 +450,63 @@ async function perform(job) {
         if (!result) {
           result = await flowPage("wait-generate", { flowMode: prep.flowMode });
         }
+        // When Flow renders a newly finished video as a gallery thumbnail card, synthetic
+        // clicks do not mount <video>. Use a real hardware-trusted click (chrome.debugger)
+        // to open the card, extract the active <video> URL, and close the viewer!
+        let cardAttempts = 0;
+        while (
+          result?.ok &&
+          result.kind === "video-card" &&
+          result.needsTrustedClick &&
+          result.clickX &&
+          result.clickY &&
+          cardAttempts < 15
+        ) {
+          cardAttempts++;
+          const known = new Set(Array.isArray(result.knownUrls) ? result.knownUrls : []);
+          let foundVideoUrl = "";
+          try {
+            const tabInfo = await chrome.tabs.update(selectedTab, { active: true });
+            if (tabInfo?.windowId) {
+              await chrome.windows.update(tabInfo.windowId, { focused: true }).catch(() => {});
+            }
+            await new Promise((r) => setTimeout(r, 300));
+            await trustedClick(selectedTab, result.clickX, result.clickY, 1);
+            const pollEnd = Date.now() + 5500;
+            while (Date.now() < pollEnd) {
+              await new Promise((r) => setTimeout(r, 650));
+              const ext = await flowPage("extract-active-video", {});
+              const allU = [
+                ...(Array.isArray(ext?.urls) ? ext.urls : []),
+                ...(Array.isArray(ext?.captured) ? ext.captured : []),
+              ];
+              const picked = allU.find(
+                (u) =>
+                  typeof u === "string" &&
+                  (u.startsWith("https://") || u.startsWith("blob:")) &&
+                  !known.has(u),
+              );
+              if (picked) {
+                foundVideoUrl = picked;
+                break;
+              }
+            }
+            await flowPage("close-viewer", {}).catch(() => {});
+            await new Promise((r) => setTimeout(r, 500));
+          } catch {}
+          if (foundVideoUrl) {
+            result = {
+              ok: true,
+              url: foundVideoUrl,
+              width: 720,
+              height: 1280,
+              engine: "flow-ui",
+            };
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 6000));
+          result = await flowPage("wait-generate", { flowMode: prep.flowMode, resume: true });
+        }
         // If Flow returned a 288x512 grid thumbnail for Step 1 Try-On image, use a real
         // hardware-trusted click (chrome.debugger) to open the lightbox and capture Full-Res!
         if (
