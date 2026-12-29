@@ -961,7 +961,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const sampleCount = needsContentTrim ? 8 : 6;
+    const sampleCount = Math.min(14, Math.max(8, Math.round(targetDur / 4)));
     const frameBuffers: { timeSec: number; data: Buffer }[] = [];
     for (let i = 0; i < sampleCount; i++) {
       const t = Number(
