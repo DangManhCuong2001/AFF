@@ -1173,10 +1173,9 @@ export async function POST(req: NextRequest) {
             0.7,
             Math.min(targetDur - actualStart, nextStart - actualStart - 0.06),
           );
-          const tempo =
-            seg.rawDur > slotDur
-              ? Math.min(1.24, Math.max(1.0, seg.rawDur / slotDur))
-              : 1.0;
+          const BASE_TEMPO = 1.2;
+          const neededTempo = seg.rawDur / slotDur;
+          const tempo = Math.min(1.35, Math.max(BASE_TEMPO, neededTempo));
           const actualDur = Math.min(
             targetDur - actualStart,
             seg.rawDur / tempo,
@@ -1263,21 +1262,19 @@ export async function POST(req: NextRequest) {
         tmpVoiceWav,
       );
 
-      // 4. Compute EXACT audio tempo & spoken duration FIRST so subtitles match the voice 1:1!
+      // 4. Compute EXACT audio tempo (base 1.2x for snappy TikTok/Reels KOC pacing) so subtitles match 1:1!
       let audioStartSec = 0.2;
-      let appliedTempo = 1.0;
-      audioFilter = "adelay=200|200,apad,volume=1.15";
+      let appliedTempo = 1.2;
+      audioFilter = "adelay=200|200,atempo=1.200,apad,volume=1.15";
       if (voiceDur && targetDur) {
         const usable = Math.max(2, targetDur - 0.3);
-        if (voiceDur > usable) {
-          appliedTempo = Math.min(1.18, Math.max(1.02, voiceDur / usable));
+        const speededDur = voiceDur / 1.2;
+        if (speededDur > usable) {
+          appliedTempo = Math.min(1.35, Math.max(1.2, voiceDur / usable));
           audioStartSec = 0.0;
           audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
-        } else if (voiceDur < usable - 0.8) {
-          appliedTempo = Math.max(
-            0.96,
-            Math.min(1.0, voiceDur / (usable - 0.2)),
-          );
+        } else {
+          appliedTempo = 1.2;
           audioStartSec = 0.2;
           audioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
         }
