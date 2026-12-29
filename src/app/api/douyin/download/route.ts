@@ -1,9 +1,110 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  upsertDouyinChannel,
+  type StoredDouyinVideo,
+} from "@/lib/douyin-store";
 
 export const maxDuration = 60;
 
 const ALLOWED_HOST_PATTERN =
   /(?:^|\.)(?:douyinvod\.com|iesdouyin\.com|douyin\.com|douyinpic\.com|snssdk\.com|bytedance\.com|byteimg\.com|zjcdn\.com|amemv\.com|tiktokcdn\.com)$/i;
+
+function extractPlayUrlsFromVideoObj(video: Record<string, unknown>): string[] {
+  const urls: string[] = [];
+  const addList = (arr: unknown) => {
+    if (!Array.isArray(arr)) return;
+    for (const u of arr) {
+      if (typeof u === "string" && /^https?:\/\//.test(u)) {
+        const clean = u.replace("/playwm/", "/play/");
+        if (!urls.includes(clean)) urls.push(clean);
+        if (!urls.includes(u)) urls.push(u);
+      }
+    }
+  };
+  const bitRates = Array.isArray(video.bit_rate) ? video.bit_rate : [];
+  for (const br of bitRates) {
+    addList(
+      ((br as Record<string, unknown>)?.play_addr as Record<string, unknown>)
+        ?.url_list,
+    );
+  }
+  addList((video.play_addr as Record<string, unknown>)?.url_list);
+  addList((video.download_addr as Record<string, unknown>)?.url_list);
+  return urls;
+}
+
+/**
+ * Refresh the ENTIRE channel (~20 videos) in 1 single TikHub request and save fresh URLs
+ * back to .data/douyin-channels.json so subsequent clicks in the same channel cost 0 requests!
+ */
+async function refreshWholeChannelVideos(
+  secUserId: string,
+  targetAwemeId: string,
+): Promise<{ refreshed: boolean; targetUrls: string[] }> {
+  const apiKey = process.env.TIKHUB_API_KEY?.trim();
+  if (!apiKey || !secUserId) return { refreshed: false, targetUrls: [] };
+  try {
+    const ep = `https://api.tikhub.io/api/v1/douyin/web/fetch_user_post_videos?sec_user_id=${encodeURIComponent(secUserId)}&max_cursor=0&count=20`;
+    const r = await fetch(ep, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!r.ok) return { refreshed: false, targetUrls: [] };
+    const json = (await r.json()) as Record<string, unknown>;
+    const data = (json.data ?? {}) as Record<string, unknown>;
+    const list = Array.isArray(data.aweme_list) ? data.aweme_list : [];
+    if (list.length === 0) return { refreshed: false, targetUrls: [] };
+
+    const parsedVideos: StoredDouyinVideo[] = [];
+    let targetUrls: string[] = [];
+
+    for (const raw of list) {
+      const item = raw as Record<string, unknown>;
+      const id = String(item.aweme_id || "").trim();
+      if (!id) continue;
+      const video = (item.video ?? {}) as Record<string, unknown>;
+      const urls = extractPlayUrlsFromVideoObj(video);
+      if (urls.length === 0) continue;
+      if (id === targetAwemeId) targetUrls = urls;
+
+      const coverList =
+        ((video.origin_cover as Record<string, unknown>)?.url_list as string[]) ||
+        ((video.cover as Record<string, unknown>)?.url_list as string[]) ||
+        [];
+      const author = (item.author ?? {}) as Record<string, unknown>;
+      const stats = (item.statistics ?? {}) as Record<string, unknown>;
+      const durMs = Number(video.duration || item.duration || 0);
+      parsedVideos.push({
+        awemeId: id,
+        desc: String(item.desc || "").trim(),
+        createTime: Number(item.create_time || 0),
+        durationSec: durMs > 1000 ? Math.round(durMs / 1000) : Math.round(durMs),
+        coverUrl: coverList[0] || "",
+        playUrl: urls[0],
+        shareUrl: `https://www.douyin.com/video/${id}`,
+        diggCount: Number(stats.digg_count || 0),
+        authorName: String(author.nickname || "").trim(),
+      });
+    }
+
+    if (parsedVideos.length > 0) {
+      await upsertDouyinChannel({
+        secUserId,
+        videos: parsedVideos,
+        hasMore: Boolean(data.has_more),
+        nextCursor: String(data.max_cursor || "0"),
+        append: true,
+      });
+      return { refreshed: true, targetUrls };
+    }
+  } catch {
+    // fall through
+  }
+  return { refreshed: false, targetUrls: [] };
+}
 
 async function fetchFreshDouyinPlayUrls(awemeId: string): Promise<string[]> {
   const apiKey = process.env.TIKHUB_API_KEY?.trim();
@@ -26,23 +127,7 @@ async function fetchFreshDouyinPlayUrls(awemeId: string): Promise<string[]> {
       const data = (json.data ?? {}) as Record<string, unknown>;
       const detail = (data.aweme_detail ?? data) as Record<string, unknown>;
       const video = (detail.video ?? {}) as Record<string, unknown>;
-      const urls: string[] = [];
-      const addList = (arr: unknown) => {
-        if (!Array.isArray(arr)) return;
-        for (const u of arr) {
-          if (typeof u === "string" && /^https?:\/\//.test(u)) {
-            const clean = u.replace("/playwm/", "/play/");
-            if (!urls.includes(clean)) urls.push(clean);
-            if (!urls.includes(u)) urls.push(u);
-          }
-        }
-      };
-      const bitRates = Array.isArray(video.bit_rate) ? video.bit_rate : [];
-      for (const br of bitRates) {
-        addList(((br as Record<string, unknown>)?.play_addr as Record<string, unknown>)?.url_list);
-      }
-      addList((video.play_addr as Record<string, unknown>)?.url_list);
-      addList((video.download_addr as Record<string, unknown>)?.url_list);
+      const urls = extractPlayUrlsFromVideoObj(video);
       if (urls.length > 0) return urls;
     } catch {
       continue;
@@ -66,6 +151,7 @@ async function fetchDouyinCdn(targetUrl: string): Promise<Response> {
 export async function GET(req: NextRequest) {
   const rawUrl = req.nextUrl.searchParams.get("url")?.trim() || "";
   const awemeId = req.nextUrl.searchParams.get("awemeId")?.trim() || "";
+  const secUserId = req.nextUrl.searchParams.get("secUserId")?.trim() || "";
   const filename =
     req.nextUrl.searchParams.get("name")?.replace(/[^a-zA-Z0-9._-]/g, "") ||
     "douyin-video.mp4";
@@ -94,15 +180,25 @@ export async function GET(req: NextRequest) {
 
   try {
     let upstream = await fetchDouyinCdn(parsed.toString());
+    let channelRefreshed = false;
 
     // Douyin CDN signed MP4 URLs expire after ~2-6 hours (HTTP 403/404/410).
-    // Automatically refresh this single video's fresh MP4 URL via TikHub when awemeId is provided!
+    // Refresh the ENTIRE channel (~20 videos) in 1 single TikHub request when secUserId is provided,
+    // so subsequent clicks in the same channel cost 0 extra requests!
     if (
       (!upstream.ok || !upstream.body) &&
       [403, 404, 410].includes(upstream.status) &&
       awemeId
     ) {
-      const freshUrls = await fetchFreshDouyinPlayUrls(awemeId);
+      let freshUrls: string[] = [];
+      if (secUserId) {
+        const batch = await refreshWholeChannelVideos(secUserId, awemeId);
+        channelRefreshed = batch.refreshed;
+        freshUrls = batch.targetUrls;
+      }
+      if (freshUrls.length === 0) {
+        freshUrls = await fetchFreshDouyinPlayUrls(awemeId);
+      }
       for (const candidate of freshUrls) {
         try {
           const u = new URL(candidate);
@@ -137,6 +233,9 @@ export async function GET(req: NextRequest) {
       "Content-Type": contentType,
       "Cache-Control": "private, max-age=3600",
     });
+    if (channelRefreshed) {
+      headers.set("X-Douyin-Channel-Refreshed", "1");
+    }
     if (download) {
       headers.set("Content-Disposition", `attachment; filename="${filename}"`);
     }
