@@ -64,10 +64,76 @@ export class FileTokenStore<T> implements TokenStore<T> {
   }
 }
 
+const CLOUD_BUCKET = 'vipee-system'
+const CLOUD_TOKEN_OBJECT = 'tiktok-token.json'
+
+function getSupabaseCloudConfig(): { url: string; key: string } | null {
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '')
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+  if (!url || !key) return null
+  return { url, key }
+}
+
+async function readCloudToken(): Promise<TikTokTokenData | null> {
+  const cfg = getSupabaseCloudConfig()
+  if (!cfg) return null
+  try {
+    const res = await fetch(`${cfg.url}/storage/v1/object/${CLOUD_BUCKET}/${CLOUD_TOKEN_OBJECT}`, {
+      headers: { Authorization: `Bearer ${cfg.key}`, apikey: cfg.key },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!res.ok) return null
+    const parsed = (await res.json()) as TikTokTokenData
+    return parsed?.accessToken ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+async function writeCloudToken(data: TikTokTokenData): Promise<void> {
+  const cfg = getSupabaseCloudConfig()
+  if (!cfg) return
+  try {
+    await fetch(`${cfg.url}/storage/v1/object/${CLOUD_BUCKET}/${CLOUD_TOKEN_OBJECT}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.key}`,
+        apikey: cfg.key,
+        'Content-Type': 'application/json',
+        'x-upsert': 'true',
+      },
+      body: JSON.stringify(data),
+      signal: AbortSignal.timeout(8_000),
+    })
+  } catch {
+    // non-fatal
+  }
+}
+
+async function clearCloudToken(): Promise<void> {
+  const cfg = getSupabaseCloudConfig()
+  if (!cfg) return
+  try {
+    await fetch(`${cfg.url}/storage/v1/object/${CLOUD_BUCKET}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${cfg.key}`,
+        apikey: cfg.key,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ prefixes: [CLOUD_TOKEN_OBJECT] }),
+      signal: AbortSignal.timeout(8_000),
+    })
+  } catch {
+    // non-fatal
+  }
+}
+
 /**
- * Hybrid token store for Serverless (Vercel) & local development.
- * Combines httpOnly session cookie with file/memory storage so all serverless instances
- * share the active authorized token seamlessly.
+ * Hybrid token store for Serverless (Vercel), 24/7 Cloud Cron & local development.
+ * Combines httpOnly session cookie, local file, and private Supabase Storage (`vipee-system/tiktok-token.json`)
+ * so scheduled TikTok jobs keep working even when vipee.io.vn is closed and the Mac is off!
  */
 export class HybridTokenStore implements TokenStore<TikTokTokenData> {
   private fileStore = new FileTokenStore<TikTokTokenData>('tiktok-token.json')
@@ -82,7 +148,6 @@ export class HybridTokenStore implements TokenStore<TikTokTokenData> {
         const decoded = Buffer.from(raw, 'base64').toString('utf-8')
         const parsed = JSON.parse(decoded) as TikTokTokenData
         if (parsed?.accessToken) {
-          // Sync with file/memory
           void this.fileStore.set(parsed)
           return parsed
         }
@@ -92,12 +157,25 @@ export class HybridTokenStore implements TokenStore<TikTokTokenData> {
     }
 
     // 2. Fallback to file/memory storage
-    return this.fileStore.get()
+    const local = await this.fileStore.get()
+    if (local?.accessToken) return local
+
+    // 3. Fallback to private Supabase Storage (for Vercel cold starts & 24/7 GitHub Actions Cron!)
+    const cloud = await readCloudToken()
+    if (cloud?.accessToken) {
+      void this.fileStore.set(cloud)
+      return cloud
+    }
+
+    return null
   }
 
   async set(data: TikTokTokenData): Promise<void> {
-    // Save to file & memory
-    await this.fileStore.set(data)
+    // Save to file & memory + private Supabase Storage in parallel
+    await Promise.all([
+      this.fileStore.set(data),
+      writeCloudToken(data),
+    ])
 
     // Save to httpOnly cookie if inside request context
     try {
@@ -117,7 +195,10 @@ export class HybridTokenStore implements TokenStore<TikTokTokenData> {
   }
 
   async clear(): Promise<void> {
-    await this.fileStore.clear()
+    await Promise.all([
+      this.fileStore.clear(),
+      clearCloudToken(),
+    ])
 
     try {
       const { cookies } = await import('next/headers')
