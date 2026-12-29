@@ -364,7 +364,7 @@ CRITICAL RULES for "narrationSegments" (FULL TRANSLATION + SCENE-BY-SCENE SYNC):
 - Listen carefully to EVERY Chinese spoken sentence in the audio AND inspect every [Frame at Xs] timestamp.
 - DO NOT summarize or skip sentences! Translate and adapt 100% of the Chinese narration into lively Vietnamese KOC review voiceover covering the ENTIRE video from 0.0s to ${shouldAutoTrim ? "recommendedEndSec" : `${durationSec.toFixed(1)}s`}.
 - Group the narration into 5 to 8 well-paced chronological scene segments (each ~5s to 9s long) synced 1:1 to what is shown & spoken during [startSec, endSec]. NEVER talk about product B while product A is still on screen!
-- LENGTH REQUIREMENT: Voiceover is played at 1.2x speed (~5.2 Vietnamese words/second), so each segment MUST contain roughly ((endSec - startSec) * 4.6) Vietnamese words — for example, a 7-second segment should have ~32 Vietnamese words, and a 45-second video MUST total ~190-220 Vietnamese words across all segments (NEVER write a short 70-100 word summary!).
+- LENGTH REQUIREMENT: Voiceover is played at 1.16x speed (~4.9 Vietnamese words/second), so each segment MUST contain roughly ((endSec - startSec) * 4.4) Vietnamese words — for example, a 7-second segment should have ~30 Vietnamese words, and a 45-second video MUST total ~180-210 Vietnamese words across all segments (NEVER write a short 70-100 word summary!).
 - If a segment is a visual demo without speech, still briefly narrate the exact visual action/feature shown on screen during [startSec, endSec] so there are NO long awkward silences!
 - ${shouldAutoTrim ? "ALL segments MUST have endSec <= recommendedEndSec." : `ALL segments MUST have endSec <= ${durationSec.toFixed(1)}.`}
 - End the last segment with a natural Vietnamese CTA (e.g. bấm giỏ hàng bên dưới chốt ngay nha). NO Chinese characters anywhere!
@@ -1195,9 +1195,9 @@ export async function POST(req: NextRequest) {
             0.7,
             Math.min(targetDur - actualStart, nextStart - actualStart - 0.06),
           );
-          const BASE_TEMPO = 1.2;
+          const BASE_TEMPO = 1.16;
           const neededTempo = seg.rawDur / slotDur;
-          const tempo = Math.min(1.35, Math.max(BASE_TEMPO, neededTempo));
+          const tempo = Math.min(1.3, Math.max(BASE_TEMPO, neededTempo));
           const actualDur = Math.min(
             targetDur - actualStart,
             seg.rawDur / tempo,
@@ -1284,19 +1284,19 @@ export async function POST(req: NextRequest) {
         tmpVoiceWav,
       );
 
-      // 4. Compute EXACT audio tempo (base 1.2x for snappy TikTok/Reels KOC pacing) so subtitles match 1:1!
+      // 4. Compute EXACT audio tempo (base 1.16x for natural snappy TikTok/Reels KOC pacing) so subtitles match 1:1!
       let audioStartSec = 0.2;
-      let appliedTempo = 1.2;
-      audioFilter = "adelay=200|200,atempo=1.200,apad,volume=1.15";
+      let appliedTempo = 1.16;
+      audioFilter = "adelay=200|200,atempo=1.160,apad,volume=1.15";
       if (voiceDur && targetDur) {
         const usable = Math.max(2, targetDur - 0.3);
-        const speededDur = voiceDur / 1.2;
+        const speededDur = voiceDur / 1.16;
         if (speededDur > usable) {
-          appliedTempo = Math.min(1.35, Math.max(1.2, voiceDur / usable));
+          appliedTempo = Math.min(1.3, Math.max(1.16, voiceDur / usable));
           audioStartSec = 0.0;
           audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
         } else {
-          appliedTempo = 1.2;
+          appliedTempo = 1.16;
           audioStartSec = 0.2;
           audioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
         }
