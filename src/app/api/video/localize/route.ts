@@ -1135,7 +1135,7 @@ export async function POST(req: NextRequest) {
     const OUT_W = 1080;
     const OUT_H = 1920;
     const filterParts: string[] = [
-      `[0:v]scale=${OUT_W}:${OUT_H}:flags=lanczos:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},fps=30,format=yuv420p,setsar=1[vbase]`,
+      `[0:v]scale=${OUT_W}:${OUT_H}:flags=lanczos:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},unsharp=3:3:0.35:3:3:0.0,fps=30,format=yuv420p,setsar=1[vbase]`,
     ];
     let currentVideoLabel = "[vbase]";
 
@@ -1339,6 +1339,16 @@ export async function POST(req: NextRequest) {
         "4.2",
         "-crf",
         "20",
+        "-maxrate",
+        "6M",
+        "-bufsize",
+        "12M",
+        "-g",
+        "60",
+        "-keyint_min",
+        "60",
+        "-sc_threshold",
+        "0",
         "-preset",
         "medium",
         "-pix_fmt",
@@ -1351,6 +1361,8 @@ export async function POST(req: NextRequest) {
         "bt709",
         "-c:a",
         "aac",
+        "-ar",
+        "48000",
         "-b:a",
         "192k",
         "-shortest",
