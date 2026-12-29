@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import {
+  listDouyinChannels,
   upsertDouyinChannel,
   type StoredDouyinVideo,
 } from "@/lib/douyin-store";
+
+const VIDEO_CACHE_DIR = path.join(process.cwd(), ".data", "douyin-videos");
 
 export const maxDuration = 60;
 
@@ -96,7 +101,7 @@ async function refreshWholeChannelVideos(
         videos: parsedVideos,
         hasMore: Boolean(data.has_more),
         nextCursor: String(data.max_cursor || "0"),
-        append: true,
+        append: false,
       });
       return { refreshed: true, targetUrls };
     }
@@ -178,26 +183,75 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // 0. Check local MP4 cache first (0 TikHub requests & instant re-remix!)
+  const safeAwemeId = /^\d{10,25}$/.test(awemeId) ? awemeId : "";
+  const cachedMp4Path = safeAwemeId
+    ? path.join(VIDEO_CACHE_DIR, `${safeAwemeId}.mp4`)
+    : "";
+  if (cachedMp4Path) {
+    try {
+      const cachedBuf = await readFile(cachedMp4Path);
+      if (cachedBuf.length > 50_000) {
+        const headers = new Headers({
+          "Content-Type": "video/mp4",
+          "Content-Length": String(cachedBuf.length),
+          "Cache-Control": "private, max-age=3600",
+          "X-Douyin-Cache": "local-disk",
+        });
+        if (download) {
+          headers.set("Content-Disposition", `attachment; filename="${filename}"`);
+        }
+        return new NextResponse(cachedBuf, { status: 200, headers });
+      }
+    } catch {
+      // cache miss
+    }
+  }
+
   try {
     let upstream = await fetchDouyinCdn(parsed.toString());
     let channelRefreshed = false;
 
-    // Douyin CDN signed MP4 URLs expire after ~2-6 hours (HTTP 403/404/410).
-    // Refresh the ENTIRE channel (~20 videos) in 1 single TikHub request when secUserId is provided,
-    // so subsequent clicks in the same channel cost 0 extra requests!
+    // 1. Before spending ANY TikHub credit on 403, check if .data/douyin-channels.json
+    //    already has a newer playUrl for this awemeId (from an earlier channel refresh)!
     if (
       (!upstream.ok || !upstream.body) &&
       [403, 404, 410].includes(upstream.status) &&
-      awemeId
+      safeAwemeId
+    ) {
+      try {
+        const saved = await listDouyinChannels();
+        for (const ch of saved) {
+          const hit = ch.videos.find((v) => v.awemeId === safeAwemeId);
+          if (hit?.playUrl && hit.playUrl !== parsed.toString()) {
+            const retrySaved = await fetchDouyinCdn(hit.playUrl);
+            if (retrySaved.ok && retrySaved.body) {
+              upstream = retrySaved;
+              break;
+            }
+          }
+        }
+      } catch {
+        // ignore store read error
+      }
+    }
+
+    // 2. Douyin CDN signed MP4 URLs expire after ~2-6 hours (HTTP 403/404/410).
+    //    Refresh the ENTIRE channel (~20 videos) in 1 single TikHub request when secUserId is provided,
+    //    so subsequent clicks in the same channel cost 0 extra requests!
+    if (
+      (!upstream.ok || !upstream.body) &&
+      [403, 404, 410].includes(upstream.status) &&
+      safeAwemeId
     ) {
       let freshUrls: string[] = [];
       if (secUserId) {
-        const batch = await refreshWholeChannelVideos(secUserId, awemeId);
+        const batch = await refreshWholeChannelVideos(secUserId, safeAwemeId);
         channelRefreshed = batch.refreshed;
         freshUrls = batch.targetUrls;
       }
       if (freshUrls.length === 0) {
-        freshUrls = await fetchFreshDouyinPlayUrls(awemeId);
+        freshUrls = await fetchFreshDouyinPlayUrls(safeAwemeId);
       }
       for (const candidate of freshUrls) {
         try {
@@ -239,6 +293,19 @@ export async function GET(req: NextRequest) {
     if (download) {
       headers.set("Content-Disposition", `attachment; filename="${filename}"`);
     }
+
+    // Cache MP4 to local disk when awemeId is present so re-remixing costs 0 TikHub requests forever!
+    if (cachedMp4Path && /video|octet-stream/i.test(contentType)) {
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > 50_000) {
+        void mkdir(VIDEO_CACHE_DIR, { recursive: true })
+          .then(() => writeFile(cachedMp4Path, buf))
+          .catch(() => {});
+      }
+      headers.set("Content-Length", String(buf.length));
+      return new NextResponse(buf, { status: 200, headers });
+    }
+
     const len = upstream.headers.get("content-length");
     if (len) headers.set("Content-Length", len);
 

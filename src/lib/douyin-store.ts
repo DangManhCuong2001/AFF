@@ -122,10 +122,14 @@ export async function upsertDouyinChannel(params: {
   const idx = channels.findIndex((c) => c.secUserId === params.secUserId);
   const existing = idx >= 0 ? channels[idx] : null;
 
-  // Preserve remixed status from existing videos
+  // Preserve remixed status from existing videos, and always prefer fresh playUrl/coverUrl from params.videos
   const existingById = new Map<string, StoredDouyinVideo>();
   for (const v of existing?.videos || []) {
     existingById.set(v.awemeId, v);
+  }
+  const freshById = new Map<string, StoredDouyinVideo>();
+  for (const v of params.videos) {
+    freshById.set(v.awemeId, v);
   }
 
   const mergedOrder: StoredDouyinVideo[] = [];
@@ -135,8 +139,10 @@ export async function upsertDouyinChannel(params: {
     if (seen.has(v.awemeId)) return;
     seen.add(v.awemeId);
     const old = existingById.get(v.awemeId);
+    const fresh = freshById.get(v.awemeId);
     mergedOrder.push({
-      ...v,
+      ...(old || v),
+      ...(fresh || v),
       remixed: old?.remixed ?? v.remixed ?? false,
       remixedAt: old?.remixedAt ?? v.remixedAt,
       remixedContentId: old?.remixedContentId ?? v.remixedContentId ?? null,
