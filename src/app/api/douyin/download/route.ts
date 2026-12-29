@@ -49,7 +49,17 @@ async function refreshWholeChannelVideos(
   const apiKey = process.env.TIKHUB_API_KEY?.trim();
   if (!apiKey || !secUserId) return { refreshed: false, targetUrls: [] };
   try {
-    const ep = `https://api.tikhub.io/api/v1/douyin/web/fetch_user_post_videos?sec_user_id=${encodeURIComponent(secUserId)}&max_cursor=0&count=20`;
+    // Skip re-fetching the whole channel if we ALREADY refreshed it within the last 90 minutes
+    const existingChannels = await listDouyinChannels();
+    const existingCh = existingChannels.find((c) => c.secUserId === secUserId);
+    if (
+      existingCh?.updatedAt &&
+      Date.now() - Date.parse(existingCh.updatedAt) < 90 * 60 * 1000
+    ) {
+      return { refreshed: false, targetUrls: [] };
+    }
+
+    const ep = `https://api.tikhub.io/api/v1/douyin/web/fetch_user_post_videos?sec_user_id=${encodeURIComponent(secUserId)}&max_cursor=0&count=35`;
     const r = await fetch(ep, {
       headers: {
         Authorization: `Bearer ${apiKey}`,
