@@ -1,7 +1,7 @@
 /* Native Google Flow (labs.google/fx/tools/flow) automation. Auth stays in this tab. */
 (function () {
   "use strict";
-  const BUILD = 54;
+  const BUILD = 55;
   if (window.__affFlowUIV1?.status().busy) return;
   if (window.__affFlowUIV1?.build === BUILD) return;
   window.__affFlowUIV1?.dispose();
@@ -73,7 +73,10 @@
         out = out.replace(/=[^/?#]+(?=[?#]|$)/, "=s0");
       } else {
         const qIdx = out.search(/[?#]/);
-        out = qIdx >= 0 ? `${out.slice(0, qIdx)}=s0${out.slice(qIdx)}` : `${out}=s0`;
+        out =
+          qIdx >= 0
+            ? `${out.slice(0, qIdx)}=s0${out.slice(qIdx)}`
+            : `${out}=s0`;
       }
     }
     return out;
@@ -119,14 +122,18 @@
       ) {
         if (
           /\.(?:png|jpe?g|webp)(?:\?|$)/i.test(value) ||
-          /\/image\/|googleusercontent\.com|flow\.google\.com\/asb\//i.test(value)
+          /\/image\/|googleusercontent\.com|flow\.google\.com\/asb\//i.test(
+            value,
+          )
         ) {
           outImages.push(normalizeFullResImageUrl(value));
         }
         if (
           !/\.(?:png|jpe?g|webp)(?:\?|$)/i.test(value) &&
           (/\.(?:mp4|webm)(?:\?|$)/i.test(value) ||
-            /video|fifeUrl|media|download|ai-sandbox-videofx|googlevideo/i.test(value))
+            /video|fifeUrl|media|download|ai-sandbox-videofx|googlevideo/i.test(
+              value,
+            ))
         ) {
           outVideos.push(value);
           if (/ai-sandbox-videofx|fifeUrl|getMediaUrlRedirect/i.test(value)) {
@@ -137,7 +144,8 @@
       return;
     }
     if (Array.isArray(value)) {
-      for (const item of value) scanJsonForMediaUrls(item, outVideos, outImages);
+      for (const item of value)
+        scanJsonForMediaUrls(item, outVideos, outImages);
       return;
     }
     if (typeof value === "object") {
@@ -171,7 +179,9 @@
             outImages.push(normalizeFullResImageUrl(v));
           } else {
             outVideos.push(v);
-            if (/fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl/i.test(key)) {
+            if (
+              /fifeUrl|servingUrl|mediaUrl|downloadUrl|signedUrl/i.test(key)
+            ) {
               outImages.push(normalizeFullResImageUrl(v));
             }
           }
@@ -553,7 +563,8 @@
           await pause(300);
           const pOpt = controls().find(
             (el) =>
-              el !== aspectTrigger && /(?:9:16|Portrait)/i.test(elementText(el)),
+              el !== aspectTrigger &&
+              /(?:9:16|Portrait)/i.test(elementText(el)),
           );
           if (pOpt) {
             press(pOpt);
@@ -638,10 +649,12 @@
     // 1.5. Prefer 1080p if available, else 720p (never 360p)
     const hdRadio =
       controls().find(
-        (el) => el.getAttribute("role") === "radio" && /^1080p$/i.test(label(el)),
+        (el) =>
+          el.getAttribute("role") === "radio" && /^1080p$/i.test(label(el)),
       ) ||
       controls().find(
-        (el) => el.getAttribute("role") === "radio" && /^720p$/i.test(label(el)),
+        (el) =>
+          el.getAttribute("role") === "radio" && /^720p$/i.test(label(el)),
       );
     if (
       hdRadio &&
@@ -666,9 +679,11 @@
     }
 
     // 3. Prefer Omni 1.2 Flash for realistic human motion & sharpness, fallback to Veo 3.1 - Lite / Fast
-    const modelTrigger = controls().find((el) =>
-      /^Select model/i.test(label(el)) ||
-      (/\b(?:Omni|Veo)\b/i.test(elementText(el)) && el.getAttribute("aria-haspopup") !== null),
+    const modelTrigger = controls().find(
+      (el) =>
+        /^Select model/i.test(label(el)) ||
+        (/\b(?:Omni|Veo)\b/i.test(elementText(el)) &&
+          el.getAttribute("aria-haspopup") !== null),
     );
     if (modelTrigger && !/Omni/i.test(elementText(modelTrigger))) {
       press(modelTrigger);
@@ -747,7 +762,8 @@
     }
 
     const countIngredientChips = () =>
-      controls().filter((el) => /^(?:Image\s+)?Ingredient$/i.test(label(el))).length;
+      controls().filter((el) => /^(?:Image\s+)?Ingredient$/i.test(label(el)))
+        .length;
 
     const stamp = Date.now().toString(36).slice(-5);
     for (let i = 0; i < images.length; i++) {
@@ -999,7 +1015,11 @@
         }
         await pause(400);
       }
-      if (!attached && countAttachedImages() <= beforeImgs && countIngredientChips() <= beforeChips) {
+      if (
+        !attached &&
+        countAttachedImages() <= beforeImgs &&
+        countIngredientChips() <= beforeChips
+      ) {
         throw error("FLOW_INGREDIENT_NOT_ATTACHED");
       }
       await pause(500);
@@ -1025,7 +1045,12 @@
         : null,
       attachedImages: countAttachedImages(),
       galleryImages: [...document.querySelectorAll("img")]
-        .filter((img) => visible(img) && !promptContainer().contains(img) && img.naturalWidth >= 80)
+        .filter(
+          (img) =>
+            visible(img) &&
+            !promptContainer().contains(img) &&
+            img.naturalWidth >= 80,
+        )
         .slice(0, 8)
         .map((img) => ({
           w: img.naturalWidth,
@@ -1117,7 +1142,12 @@
     // Close any open asset/settings popover before clicking Start generation so first click isn't swallowed
     if (controls().some((el) => /^Add to prompt$/i.test(label(el)))) {
       document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          keyCode: 27,
+          bubbles: true,
+        }),
       );
       await pause(300);
     }
@@ -1130,7 +1160,11 @@
     // Click Start generation and verify submission actually started (retry up to 3x if swallowed by focus/popover)
     for (let submitTry = 0; submitTry < 3; submitTry++) {
       const btn = findGenerateButton();
-      if (!btn || btn.disabled || btn.getAttribute("aria-disabled") === "true") {
+      if (
+        !btn ||
+        btn.disabled ||
+        btn.getAttribute("aria-disabled") === "true"
+      ) {
         break;
       }
       if (submitTry === 0) {
@@ -1193,7 +1227,8 @@
           if (isSmallSquare || w < 180 || h < 220) return false;
           if (promptContainer().contains(img)) return false;
           const src = img.currentSrc || img.src || "";
-          if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src)) return false;
+          if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src))
+            return false;
           if (/spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
           return true;
         });
@@ -1211,19 +1246,25 @@
           const candidateUrls = [
             ...netImages.filter((u) => u.startsWith("data:image/")),
             ...netImages.filter(
-              (u) => !u.startsWith("data:image/") && /storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+              (u) =>
+                !u.startsWith("data:image/") &&
+                /storage\.googleapis\.com|googleusercontent\.com/i.test(u),
             ),
             ...netImages.filter(
-              (u) => !u.startsWith("data:image/") && !/storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+              (u) =>
+                !u.startsWith("data:image/") &&
+                !/storage\.googleapis\.com|googleusercontent\.com/i.test(u),
             ),
             bestSrc,
             rawDomSrc,
           ].filter((u, i, arr) => Boolean(u) && arr.indexOf(u) === i);
           // Grid thumbnails in Flow are 288x512 WebP, but FIFE URLs (flow.google.com/asb/...=s0
           // or googleusercontent.com/...=s0) serve Full-Res directly without needing a lightbox click!
-          const hasDirectFullResUrl = candidateUrls.some((u) =>
-            /^data:image\//i.test(u) ||
-            (/(?:flow\.google\.com\/asb\/|googleusercontent\.com)/i.test(u) && /=s0(?=[?#]|$)/.test(u)),
+          const hasDirectFullResUrl = candidateUrls.some(
+            (u) =>
+              /^data:image\//i.test(u) ||
+              (/(?:flow\.google\.com\/asb\/|googleusercontent\.com)/i.test(u) &&
+                /=s0(?=[?#]|$)/.test(u)),
           );
           if (bestW < 640 && bestH < 1000 && !hasDirectFullResUrl) {
             foundImg.scrollIntoView?.({ block: "center" });
@@ -1289,22 +1330,28 @@
         let outW = 720;
         let outH = 1280;
         // Attempt true 1080p download/upscale from Flow's Download menu
-        const dlBtn = controls().find((el) =>
-          /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
-          /^Download$/i.test(elementText(el)),
+        const dlBtn = controls().find(
+          (el) =>
+            /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
+            /^Download$/i.test(elementText(el)),
         );
         if (dlBtn) {
           press(dlBtn);
           await pause(500);
           const opt1080 = controls().find(
-            (el) => el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
+            (el) =>
+              el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
           );
           if (opt1080) {
             const seenNetBefore1080 = new Set(capturedVideoUrls);
             let interceptedUrl = "";
             const origAnchorClick = HTMLAnchorElement.prototype.click;
             HTMLAnchorElement.prototype.click = function () {
-              if (this.href && (this.href.startsWith("https://") || this.href.startsWith("blob:"))) {
+              if (
+                this.href &&
+                (this.href.startsWith("https://") ||
+                  this.href.startsWith("blob:"))
+              ) {
                 interceptedUrl = this.href;
                 return; // Capture URL without triggering a duplicate browser download
               }
@@ -1322,7 +1369,10 @@
                   break;
                 }
                 const net1080 = capturedVideoUrls.find(
-                  (u) => !seenNetBefore1080.has(u) && u !== domNew && !returnedUrls.has(u),
+                  (u) =>
+                    !seenNetBefore1080.has(u) &&
+                    u !== domNew &&
+                    !returnedUrls.has(u),
                 );
                 if (net1080) {
                   finalUrl = net1080;
@@ -1340,7 +1390,12 @@
         }
         if (openedNewCard) {
           document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+            new KeyboardEvent("keydown", {
+              key: "Escape",
+              code: "Escape",
+              keyCode: 27,
+              bubbles: true,
+            }),
           );
         }
         return {
@@ -1448,7 +1503,12 @@
 
     if (controls().some((el) => /^Add to prompt$/i.test(label(el)))) {
       document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          keyCode: 27,
+          bubbles: true,
+        }),
       );
       await pause(300);
     }
@@ -1524,7 +1584,8 @@
           if (isSmallSquare || w < 180 || h < 220) return false;
           if (promptContainer().contains(img)) return false;
           const src = img.currentSrc || img.src || "";
-          if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src)) return false;
+          if (!src || beforeGalleryImgs.has(src) || returnedUrls.has(src))
+            return false;
           if (/spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
           return true;
         });
@@ -1542,19 +1603,25 @@
           const candidateUrls = [
             ...netImages.filter((u) => u.startsWith("data:image/")),
             ...netImages.filter(
-              (u) => !u.startsWith("data:image/") && /storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+              (u) =>
+                !u.startsWith("data:image/") &&
+                /storage\.googleapis\.com|googleusercontent\.com/i.test(u),
             ),
             ...netImages.filter(
-              (u) => !u.startsWith("data:image/") && !/storage\.googleapis\.com|googleusercontent\.com/i.test(u),
+              (u) =>
+                !u.startsWith("data:image/") &&
+                !/storage\.googleapis\.com|googleusercontent\.com/i.test(u),
             ),
             bestSrc,
             rawDomSrc,
           ].filter((u, i, arr) => Boolean(u) && arr.indexOf(u) === i);
           // Grid thumbnails in Flow are 288x512 WebP, but FIFE URLs (flow.google.com/asb/...=s0
           // or googleusercontent.com/...=s0) serve Full-Res directly without needing a lightbox click!
-          const hasDirectFullResUrl = candidateUrls.some((u) =>
-            /^data:image\//i.test(u) ||
-            (/(?:flow\.google\.com\/asb\/|googleusercontent\.com)/i.test(u) && /=s0(?=[?#]|$)/.test(u)),
+          const hasDirectFullResUrl = candidateUrls.some(
+            (u) =>
+              /^data:image\//i.test(u) ||
+              (/(?:flow\.google\.com\/asb\/|googleusercontent\.com)/i.test(u) &&
+                /=s0(?=[?#]|$)/.test(u)),
           );
           if (bestW < 640 && bestH < 1000 && !hasDirectFullResUrl) {
             foundImg.scrollIntoView?.({ block: "center" });
@@ -1623,22 +1690,28 @@
         let outW = 720;
         let outH = 1280;
         // Attempt true 1080p download/upscale from Flow's Download menu
-        const dlBtn = controls().find((el) =>
-          /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
-          /^Download$/i.test(elementText(el)),
+        const dlBtn = controls().find(
+          (el) =>
+            /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
+            /^Download$/i.test(elementText(el)),
         );
         if (dlBtn) {
           press(dlBtn);
           await pause(500);
           const opt1080 = controls().find(
-            (el) => el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
+            (el) =>
+              el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
           );
           if (opt1080) {
             const seenNetBefore1080 = new Set(capturedVideoUrls);
             let interceptedUrl = "";
             const origAnchorClick = HTMLAnchorElement.prototype.click;
             HTMLAnchorElement.prototype.click = function () {
-              if (this.href && (this.href.startsWith("https://") || this.href.startsWith("blob:"))) {
+              if (
+                this.href &&
+                (this.href.startsWith("https://") ||
+                  this.href.startsWith("blob:"))
+              ) {
                 interceptedUrl = this.href;
                 return; // Capture URL without triggering a duplicate browser download
               }
@@ -1656,7 +1729,10 @@
                   break;
                 }
                 const net1080 = capturedVideoUrls.find(
-                  (u) => !seenNetBefore1080.has(u) && u !== domNew && !returnedUrls.has(u),
+                  (u) =>
+                    !seenNetBefore1080.has(u) &&
+                    u !== domNew &&
+                    !returnedUrls.has(u),
                 );
                 if (net1080) {
                   finalUrl = net1080;
@@ -1674,7 +1750,12 @@
         }
         if (openedNewCard) {
           document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+            new KeyboardEvent("keydown", {
+              key: "Escape",
+              code: "Escape",
+              keyCode: 27,
+              bubbles: true,
+            }),
           );
         }
         return {
@@ -1700,26 +1781,33 @@
         };
       }
       if (Date.now() - lastCardClickAt >= 12000) {
-        const galleryCandidates = [...document.querySelectorAll("img")].filter((img) => {
-          if (!visible(img) || !img.complete) return false;
-          const w = img.naturalWidth;
-          const h = img.naturalHeight;
-          if (w < 180 || h < 220) return false;
-          if (w < 400 && Math.abs(w - h) <= 24) return false;
-          if (promptContainer().contains(img)) return false;
-          const r = img.getBoundingClientRect();
-          // Exclude tiny left-sidebar thumbnails (e.g. 40px wide at x=40)
-          if (r.width < 100 || r.height < 140 || r.left < 120) return false;
-          const src = img.currentSrc || img.src || "";
-          if (!src || /spinner|loading|loader|\.svg(?:\?|$)/i.test(src)) return false;
-          return true;
-        });
+        const galleryCandidates = [...document.querySelectorAll("img")].filter(
+          (img) => {
+            if (!visible(img) || !img.complete) return false;
+            const w = img.naturalWidth;
+            const h = img.naturalHeight;
+            if (w < 180 || h < 220) return false;
+            if (w < 400 && Math.abs(w - h) <= 24) return false;
+            if (promptContainer().contains(img)) return false;
+            const r = img.getBoundingClientRect();
+            // Exclude tiny left-sidebar thumbnails (e.g. 40px wide at x=40)
+            if (r.width < 100 || r.height < 140 || r.left < 120) return false;
+            const src = img.currentSrc || img.src || "";
+            if (!src || /spinner|loading|loader|\.svg(?:\?|$)/i.test(src))
+              return false;
+            return true;
+          },
+        );
         // Pick first unseen thumbnail, OR if gallery grew (Flow puts newest video at index 0!),
         // OR after 40s elapsed check the leftmost real gallery card in case it replaced a placeholder!
         const elapsedMs = Date.now() - (ctx.startedAt || 0);
         const newImg =
-          galleryCandidates.find((img) => !beforeGalleryImgs.has(img.currentSrc || img.src || "")) ||
-          (galleryCandidates.length > beforeGalleryCount ? galleryCandidates[0] : null) ||
+          galleryCandidates.find(
+            (img) => !beforeGalleryImgs.has(img.currentSrc || img.src || ""),
+          ) ||
+          (galleryCandidates.length > beforeGalleryCount
+            ? galleryCandidates[0]
+            : null) ||
           (elapsedMs >= 40_000 ? galleryCandidates[0] : null);
         if (newImg) {
           lastCardClickAt = Date.now();
@@ -1734,6 +1822,25 @@
           const hoveredNew = allVideoUrls().find(
             (u) => !beforeDomVideos.has(u) && !returnedUrls.has(u),
           );
+          const rect = newImg.getBoundingClientRect();
+          if (rect.width >= 100 && rect.height >= 140) {
+            // Always hand off to controller.js so trustedClick can open the detail viewer
+            // and trigger Google Flow's native Download -> 1080p upscale automatically!
+            return {
+              ok: true,
+              kind: "video-card",
+              needsTrustedClick: true,
+              clickX: Math.round(rect.left + rect.width / 2),
+              clickY: Math.round(rect.top + rect.height / 2),
+              fallbackUrl: hoveredNew || "",
+              knownUrls: [
+                ...beforeDomVideos,
+                ...beforeNetVideos,
+                ...returnedUrls,
+              ].slice(-40),
+              engine: "flow-ui",
+            };
+          }
           if (hoveredNew) {
             returnedUrls.add(hoveredNew);
             return {
@@ -1741,18 +1848,6 @@
               url: hoveredNew,
               width: 720,
               height: 1280,
-              engine: "flow-ui",
-            };
-          }
-          const rect = newImg.getBoundingClientRect();
-          if (rect.width >= 100 && rect.height >= 140) {
-            return {
-              ok: true,
-              kind: "video-card",
-              needsTrustedClick: true,
-              clickX: Math.round(rect.left + rect.width / 2),
-              clickY: Math.round(rect.top + rect.height / 2),
-              knownUrls: [...beforeDomVideos, ...beforeNetVideos, ...returnedUrls].slice(-40),
               engine: "flow-ui",
             };
           }
@@ -1811,7 +1906,9 @@
           let triedDownload = false;
           const extraUrls = [];
           while (Date.now() < deadline) {
-            const freshNet = capturedImageUrls.filter((u) => !beforeNetSnapshot.has(u));
+            const freshNet = capturedImageUrls.filter(
+              (u) => !beforeNetSnapshot.has(u),
+            );
             for (const u of freshNet) {
               if (!extraUrls.includes(u)) extraUrls.push(u);
             }
@@ -1820,10 +1917,15 @@
                 if (!visible(img) || !img.complete) return false;
                 if (promptContainer().contains(img)) return false;
                 const s = img.currentSrc || img.src || "";
-                if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s)) return false;
+                if (!s || /spinner|loading|loader|\.svg(?:\?|$)/i.test(s))
+                  return false;
                 return img.naturalWidth >= 500 || img.naturalHeight >= 800;
               })
-              .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)[0];
+              .sort(
+                (a, b) =>
+                  b.naturalWidth * b.naturalHeight -
+                  a.naturalWidth * a.naturalHeight,
+              )[0];
             if (hiImg) {
               hiUrl = normalizeFullResImageUrl(hiImg.currentSrc || hiImg.src);
               hiW = hiImg.naturalWidth;
@@ -1833,15 +1935,19 @@
             if (!triedDownload && Date.now() > deadline - 5000) {
               const dlBtn = controls().find(
                 (el) =>
-                  /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
-                  /^Download$/i.test(elementText(el)),
+                  /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(
+                    label(el),
+                  ) || /^Download$/i.test(elementText(el)),
               );
               if (dlBtn) {
                 triedDownload = true;
                 const origAnchorClick = HTMLAnchorElement.prototype.click;
                 let capturedHref = "";
                 HTMLAnchorElement.prototype.click = function () {
-                  if (this.href && /^https?:|^blob:|^data:image\//i.test(this.href)) {
+                  if (
+                    this.href &&
+                    /^https?:|^blob:|^data:image\//i.test(this.href)
+                  ) {
                     capturedHref = this.href;
                     return;
                   }
@@ -1880,7 +1986,12 @@
             hiUrl = extraUrls[extraUrls.length - 1];
           }
           document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+            new KeyboardEvent("keydown", {
+              key: "Escape",
+              code: "Escape",
+              keyCode: 27,
+              bubbles: true,
+            }),
           );
           await pause(500);
           return {
@@ -1892,15 +2003,16 @@
           };
         }
         if (action === "get-video-cards") {
-          const imgs = [...document.querySelectorAll("img")]
-            .filter((img) => {
-              if (!visible(img) || !img.complete || img.naturalWidth < 150) return false;
-              if (promptContainer().contains(img)) return false;
-              const r = img.getBoundingClientRect();
-              return r.width >= 100 && r.height >= 140 && r.left >= 120;
-            });
+          const imgs = [...document.querySelectorAll("img")].filter((img) => {
+            if (!visible(img) || !img.complete || img.naturalWidth < 150)
+              return false;
+            if (promptContainer().contains(img)) return false;
+            const r = img.getBoundingClientRect();
+            return r.width >= 100 && r.height >= 140 && r.left >= 120;
+          });
           for (let i = 0; i < Math.min(imgs.length, 3); i++) {
-            const c = imgs[i].closest('button,[role="button"],a,div') || imgs[i];
+            const c =
+              imgs[i].closest('button,[role="button"],a,div') || imgs[i];
             c.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
             c.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
             await pause(900);
@@ -1916,14 +2028,71 @@
           });
           return { ok: true, videosTab: null, cards };
         }
+        if (action === "prepare-1080p-capture") {
+          const origClick =
+            window.__affOrigAnchorClick || HTMLAnchorElement.prototype.click;
+          window.__affOrigAnchorClick = origClick;
+          window.__affIntercepted1080Url = "";
+          window.__affNetBefore1080 = new Set(capturedVideoUrls);
+          HTMLAnchorElement.prototype.click = function () {
+            if (
+              this.href &&
+              (this.href.startsWith("https://") || this.href.startsWith("blob:"))
+            ) {
+              window.__affIntercepted1080Url = this.href;
+              return;
+            }
+            return origClick.apply(this, arguments);
+          };
+          return { ok: true };
+        }
+        if (action === "wait-1080p-capture") {
+          const fallbackUrl = String(job?.fallbackUrl || "");
+          const timeoutMs = Number(job?.timeoutMs || 45_000);
+          const beforeSet =
+            window.__affNetBefore1080 instanceof Set
+              ? window.__affNetBefore1080
+              : new Set();
+          const deadline = Date.now() + timeoutMs;
+          let url1080 = "";
+          try {
+            while (Date.now() < deadline) {
+              const intercepted = String(window.__affIntercepted1080Url || "");
+              if (intercepted && intercepted !== fallbackUrl) {
+                url1080 = intercepted;
+                break;
+              }
+              const net1080 = capturedVideoUrls.find(
+                (u) =>
+                  !beforeSet.has(u) &&
+                  u !== fallbackUrl &&
+                  !returnedUrls.has(u),
+              );
+              if (net1080) {
+                url1080 = net1080;
+                break;
+              }
+              await pause(650);
+            }
+          } finally {
+            if (window.__affOrigAnchorClick) {
+              HTMLAnchorElement.prototype.click = window.__affOrigAnchorClick;
+            }
+            window.__affIntercepted1080Url = "";
+          }
+          if (url1080) returnedUrls.add(url1080);
+          return { ok: Boolean(url1080), url: url1080 };
+        }
         if (action === "extract-active-video") {
           const urls = allVideoUrls();
-          const dlBtn = controls().find((el) =>
-            /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
-            /^Download$/i.test(elementText(el)),
+          const dlBtn = controls().find(
+            (el) =>
+              /^(?:download\s*)?Download(?:\s|$)|Tải xuống/i.test(label(el)) ||
+              /^Download$/i.test(elementText(el)),
           );
           const opt1080 = controls().find(
-            (el) => el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
+            (el) =>
+              el !== dlBtn && /1080p/i.test(`${label(el)} ${elementText(el)}`),
           );
           const rectOf = (el) => {
             const r = el.getBoundingClientRect();
@@ -1942,12 +2111,19 @@
         }
         if (action === "close-viewer") {
           document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+            new KeyboardEvent("keydown", {
+              key: "Escape",
+              code: "Escape",
+              keyCode: 27,
+              bubbles: true,
+            }),
           );
           return { ok: true };
         }
         if (action === "harvest-videos") {
-          const videosTab = controls().find((el) => /^Videos$/i.test(label(el)));
+          const videosTab = controls().find((el) =>
+            /^Videos$/i.test(label(el)),
+          );
           if (videosTab) {
             press(videosTab);
             await pause(800);
@@ -1958,7 +2134,8 @@
             [...document.querySelectorAll("img")]
               .filter((img) => {
                 if (!visible(img) || !img.complete) return false;
-                if (img.naturalWidth < 180 || img.naturalHeight < 220) return false;
+                if (img.naturalWidth < 180 || img.naturalHeight < 220)
+                  return false;
                 if (promptContainer().contains(img)) return false;
                 return true;
               })
@@ -1980,17 +2157,26 @@
                 break;
               }
             }
-            const backBtn = controls().find((el) => /Back button|Close/i.test(label(el)));
+            const backBtn = controls().find((el) =>
+              /Back button|Close/i.test(label(el)),
+            );
             if (backBtn && document.querySelectorAll("video").length > 0) {
               press(backBtn);
             } else {
               document.dispatchEvent(
-                new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }),
+                new KeyboardEvent("keydown", {
+                  key: "Escape",
+                  code: "Escape",
+                  keyCode: 27,
+                  bubbles: true,
+                }),
               );
             }
             await pause(800);
           }
-          const allMediaTab = controls().find((el) => /^All media$/i.test(label(el)));
+          const allMediaTab = controls().find((el) =>
+            /^All media$/i.test(label(el)),
+          );
           if (allMediaTab) {
             press(allMediaTab);
             await pause(400);

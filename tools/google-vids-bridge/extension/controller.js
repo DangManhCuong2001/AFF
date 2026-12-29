@@ -464,7 +464,9 @@ async function perform(job) {
         ) {
           cardAttempts++;
           const known = new Set(Array.isArray(result.knownUrls) ? result.knownUrls : []);
-          let foundVideoUrl = "";
+          let foundVideoUrl = String(result.fallbackUrl || "");
+          let outW = 720;
+          let outH = 1280;
           try {
             const tabInfo = await chrome.tabs.update(selectedTab, { active: true });
             if (tabInfo?.windowId) {
@@ -473,9 +475,11 @@ async function perform(job) {
             await new Promise((r) => setTimeout(r, 300));
             await trustedClick(selectedTab, result.clickX, result.clickY, 1);
             const pollEnd = Date.now() + 5500;
+            let activeExt = null;
             while (Date.now() < pollEnd) {
               await new Promise((r) => setTimeout(r, 650));
               const ext = await flowPage("extract-active-video", {});
+              activeExt = ext;
               const allU = [
                 ...(Array.isArray(ext?.urls) ? ext.urls : []),
                 ...(Array.isArray(ext?.captured) ? ext.captured : []),
@@ -488,8 +492,35 @@ async function perform(job) {
               );
               if (picked) {
                 foundVideoUrl = picked;
-                break;
               }
+              if (foundVideoUrl && ext?.dlBtn) break;
+            }
+            // Automatically click Download -> 1080p in Google Flow so every clip is Full HD 1080p!
+            if (foundVideoUrl && activeExt?.dlBtn) {
+              try {
+                await flowPage("prepare-1080p-capture", {});
+                await trustedClick(selectedTab, activeExt.dlBtn.x, activeExt.dlBtn.y, 1);
+                await new Promise((r) => setTimeout(r, 650));
+                const menuExt = await flowPage("extract-active-video", {});
+                if (menuExt?.opt1080) {
+                  show("Đang yêu cầu Google Flow xuất bản Full HD 1080p (tự động)…");
+                  await trustedClick(selectedTab, menuExt.opt1080.x, menuExt.opt1080.y, 1);
+                  const cap1080 = await flowPage("wait-1080p-capture", {
+                    fallbackUrl: foundVideoUrl,
+                    timeoutMs: 45_000,
+                  });
+                  if (cap1080?.ok && cap1080.url) {
+                    foundVideoUrl = cap1080.url;
+                    outW = 1080;
+                    outH = 1920;
+                  }
+                } else {
+                  await flowPage("wait-1080p-capture", {
+                    fallbackUrl: foundVideoUrl,
+                    timeoutMs: 100,
+                  });
+                }
+              } catch {}
             }
             await flowPage("close-viewer", {}).catch(() => {});
             await new Promise((r) => setTimeout(r, 500));
@@ -498,8 +529,8 @@ async function perform(job) {
             result = {
               ok: true,
               url: foundVideoUrl,
-              width: 720,
-              height: 1280,
+              width: outW,
+              height: outH,
               engine: "flow-ui",
             };
             break;
