@@ -360,12 +360,12 @@ CRITICAL RULE for "recommendedEndSec":
 `
         : ""
     }
-CRITICAL RULES for "narrationSegments" (SCENE-BY-SCENE SYNC):
-- Listen carefully to the Chinese audio AND inspect every [Frame at Xs] timestamp.
-- Break the Vietnamese voiceover into chronological segments (typically 2.5s to 8s each) synced 1:1 to each Chinese spoken phrase and visual scene change!
-- Each segment's "text" MUST faithfully describe ONLY the product/feature/action visible & spoken during [startSec, endSec]. NEVER talk about product B while product A is still on screen!
-- Pace each segment at ~3.6 to 4.3 Vietnamese words per second of (endSec - startSec) so the voice fits comfortably without rushing.
-- If there is a music-only / silent demonstration pause (> 2.5s with no Chinese speech), leave a natural gap between segments instead of inventing generic filler!
+CRITICAL RULES for "narrationSegments" (FULL TRANSLATION + SCENE-BY-SCENE SYNC):
+- Listen carefully to EVERY Chinese spoken sentence in the audio AND inspect every [Frame at Xs] timestamp.
+- DO NOT summarize or skip sentences! Translate and adapt 100% of the Chinese narration into lively Vietnamese KOC review voiceover covering the ENTIRE video from 0.0s to ${shouldAutoTrim ? "recommendedEndSec" : `${durationSec.toFixed(1)}s`}.
+- Group the narration into 5 to 8 well-paced chronological scene segments (each ~5s to 9s long) synced 1:1 to what is shown & spoken during [startSec, endSec]. NEVER talk about product B while product A is still on screen!
+- LENGTH REQUIREMENT: Voiceover is played at 1.2x speed (~5.2 Vietnamese words/second), so each segment MUST contain roughly ((endSec - startSec) * 4.6) Vietnamese words — for example, a 7-second segment should have ~32 Vietnamese words, and a 45-second video MUST total ~190-220 Vietnamese words across all segments (NEVER write a short 70-100 word summary!).
+- If a segment is a visual demo without speech, still briefly narrate the exact visual action/feature shown on screen during [startSec, endSec] so there are NO long awkward silences!
 - ${shouldAutoTrim ? "ALL segments MUST have endSec <= recommendedEndSec." : `ALL segments MUST have endSec <= ${durationSec.toFixed(1)}.`}
 - End the last segment with a natural Vietnamese CTA (e.g. bấm giỏ hàng bên dưới chốt ngay nha). NO Chinese characters anywhere!
 
@@ -1073,7 +1073,7 @@ export async function POST(req: NextRequest) {
       return Math.max(0, (wavStat.length - 44) / 176400);
     };
 
-    const rawSegments =
+    const sortedRaw =
       !customNarration &&
       recutSegments.length === 0 &&
       Array.isArray(plan.narrationSegments) &&
@@ -1090,8 +1090,27 @@ export async function POST(req: NextRequest) {
             .sort((a, b) => a.scaledStart - b.scaledStart)
         : [];
 
+    // Merge tiny adjacent segments (< 4s) into clean ~6-9s scene blocks so Vibi queue
+    // only gets 4-7 calls (2x faster, zero timeout drops, smoother speech flow!)
+    const rawSegments: typeof sortedRaw = [];
+    for (const seg of sortedRaw) {
+      const prev = rawSegments[rawSegments.length - 1];
+      if (
+        prev &&
+        seg.scaledStart - prev.scaledEnd <= 1.2 &&
+        prev.scaledEnd - prev.scaledStart < 4.5 &&
+        seg.scaledEnd - prev.scaledStart <= 10.5
+      ) {
+        prev.scaledEnd = Math.max(prev.scaledEnd, seg.scaledEnd);
+        prev.text = `${prev.text.replace(/[.,;!?]*$/, ".")} ${seg.text}`;
+      } else {
+        rawSegments.push({ ...seg });
+      }
+    }
+
     let voiceResult: Awaited<ReturnType<typeof generateSmartVietnameseVoice>> | null =
       null;
+    let usedProvider = "unknown";
     let audioFilter = "adelay=200|200,apad,volume=1.15";
     let timedSubs: SubtitleLine[] = [];
     let usedSyncedSegments = false;
@@ -1105,19 +1124,22 @@ export async function POST(req: NextRequest) {
         rawDur: number;
       };
       const rendered: RenderedSeg[] = [];
-      // Generate TTS in small parallel batches of 3 to stay fast without rate-limiting
-      for (let i = 0; i < rawSegments.length; i += 3) {
-        const batch = rawSegments.slice(i, i + 3);
+      // Generate TTS in batches of 2 with generous 90s timeout so Vibi never drops a segment!
+      for (let i = 0; i < rawSegments.length; i += 2) {
+        const batch = rawSegments.slice(i, i + 2);
         const batchRes = await Promise.all(
           batch.map(async (seg, bIdx) => {
             const idx = i + bIdx;
             try {
               const vr = await generateSmartVietnameseVoice(seg.text, {
                 provider: voiceProvider,
-                timeoutMs: 45_000,
+                timeoutMs: 90_000,
                 fallbackGoogle: true,
               });
-              if (!voiceResult) voiceResult = vr;
+              if (!voiceResult) {
+                voiceResult = vr;
+                usedProvider = vr.providerUsed;
+              }
               const segMp3 = path.join(
                 os.tmpdir(),
                 `mkt-loc-seg-${id}-${idx}.mp3`,
@@ -1243,7 +1265,7 @@ export async function POST(req: NextRequest) {
             buildTimedSubtitlesFromNarration(p.text, p.actualStart, p.actualDur),
           );
           console.log(
-            `[localize] scene-synced segments=${placed.length} targetDur=${targetDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length}`,
+            `[localize] scene-synced raw=${rawSegments.length} rendered=${rendered.length} placed=${placed.length} provider=${usedProvider} targetDur=${targetDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length}`,
           );
         }
       }
