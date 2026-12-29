@@ -148,6 +148,8 @@ export default function SchedulePage() {
 
   // Composer state
   const [selectedContentId, setSelectedContentId] = useState("");
+  const [videoSearch, setVideoSearch] = useState("");
+  const [onlyUnscheduled, setOnlyUnscheduled] = useState(false);
   const [useFacebook, setUseFacebook] = useState(true);
   const [useTikTok, setUseTikTok] = useState(true);
   const [selectedFbPageId, setSelectedFbPageId] = useState("");
@@ -286,6 +288,36 @@ export default function SchedulePage() {
       failed: jobs.filter((j) => j.status === "failed").length,
     };
   }, [jobs]);
+
+  const scheduledContentMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const j of jobs) {
+      if (j.status === "pending" || j.status === "running") {
+        const list = map.get(j.contentId) || [];
+        const label =
+          j.platform === "facebook"
+            ? `FB${j.facebookPageName ? ` (${j.facebookPageName})` : ""}`
+            : `TT${j.tiktokAccountName ? ` (${j.tiktokAccountName})` : ""}`;
+        if (!list.includes(label)) list.push(label);
+        map.set(j.contentId, list);
+      }
+    }
+    return map;
+  }, [jobs]);
+
+  const pickerContents = useMemo(() => {
+    const q = videoSearch.trim().toLowerCase();
+    return contents.filter((c) => {
+      if (!c.videoUrl) return false;
+      if (onlyUnscheduled) {
+        if (scheduledContentMap.has(c.id) || c.status === "published") {
+          return false;
+        }
+      }
+      if (q && !(c.title || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [contents, videoSearch, onlyUnscheduled, scheduledContentMap]);
 
   const filteredJobs = useMemo(() => {
     if (filterStatus === "all") return jobs;
@@ -540,11 +572,11 @@ export default function SchedulePage() {
               Thêm Video vào Hàng đợi
             </h2>
 
-            {/* 1. Pick Video from Library */}
-            <div className="space-y-1.5">
+            {/* 1. Pick Video from Library (Visual Thumbnail Picker) */}
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-zinc-300">
-                  1. Chọn Video từ Kho nội dung
+                  1. Chọn Video từ Kho nội dung ({pickerContents.length})
                 </label>
                 <Link
                   href="/library"
@@ -554,42 +586,138 @@ export default function SchedulePage() {
                 </Link>
               </div>
               {loading ? (
-                <div className="h-10 rounded-xl bg-white/[0.04] animate-pulse" />
+                <div className="h-28 rounded-xl bg-white/[0.04] animate-pulse" />
               ) : contents.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-white/15 p-3 text-xs text-zinc-400">
                   Chưa có video nào trong Kho nội dung. Hãy tạo ở Xào Video TQ hoặc Thời trang AI trước.
                 </div>
               ) : (
-                <select
-                  value={selectedContentId}
-                  onChange={(e) => setSelectedContentId(e.target.value)}
-                  className="w-full rounded-xl bg-black/55 border border-white/15 px-3 py-2.5 text-xs text-white focus:border-pink-500/60 focus:outline-none"
-                >
-                  {contents.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.videoUrl ? "🎬 " : "📝 "}
-                      {c.title.slice(0, 68)}
-                    </option>
-                  ))}
-                </select>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={videoSearch}
+                      onChange={(e) => setVideoSearch(e.target.value)}
+                      placeholder="Tìm theo tên video..."
+                      className="flex-1 rounded-xl bg-black/55 border border-white/15 px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-pink-500/60 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setOnlyUnscheduled((v) => !v)}
+                      className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                        onlyUnscheduled
+                          ? "bg-pink-500/20 border-pink-400/70 text-pink-200"
+                          : "bg-black/45 border-white/15 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {onlyUnscheduled ? "✓ Chưa đăng" : "Lọc chưa đăng"}
+                    </button>
+                  </div>
+
+                  <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+                    {pickerContents.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[11px] text-zinc-500">
+                        Không tìm thấy video phù hợp.
+                      </div>
+                    ) : (
+                      pickerContents.map((c) => {
+                        const isSelected = c.id === selectedContentId;
+                        const queuedOn = scheduledContentMap.get(c.id) || [];
+                        const createdLabel = c.createdAt
+                          ? new Date(c.createdAt).toLocaleString("vi-VN", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              hour12: false,
+                            })
+                          : "";
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setSelectedContentId(c.id)}
+                            className={`w-full text-left flex items-center gap-2.5 rounded-xl border p-2 transition-all ${
+                              isSelected
+                                ? "bg-pink-500/15 border-pink-400/70 ring-1 ring-pink-400/40"
+                                : "bg-black/45 border-white/10 hover:border-white/25"
+                            }`}
+                          >
+                            <div className="w-10 h-14 rounded-lg bg-zinc-900 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                              {c.thumbnailUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={c.thumbnailUrl}
+                                  alt={c.title}
+                                  className="w-full h-full object-cover"
+                                  loading="lazy"
+                                />
+                              ) : c.videoUrl ? (
+                                <video
+                                  src={c.videoUrl}
+                                  className="w-full h-full object-cover"
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                />
+                              ) : (
+                                <Film className="w-4 h-4 text-zinc-600" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                                {c.title}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 mt-1">
+                                {createdLabel && (
+                                  <span className="text-[10px] text-zinc-500">
+                                    {createdLabel}
+                                  </span>
+                                )}
+                                {queuedOn.length > 0 && (
+                                  <span className="rounded-full bg-amber-500/20 border border-amber-400/35 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
+                                    ⏳ Hẹn: {queuedOn.join(", ")}
+                                  </span>
+                                )}
+                                {c.status === "published" && (
+                                  <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
+                                    ✓ Đã đăng
+                                  </span>
+                                )}
+                                {queuedOn.length === 0 &&
+                                  c.status !== "published" && (
+                                    <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[9px] text-zinc-400">
+                                      Mới
+                                    </span>
+                                  )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               )}
 
               {selectedContent?.videoUrl && (
-                <div className="mt-2 flex items-center gap-3 rounded-xl border border-white/10 bg-black/45 p-2.5">
+                <div className="mt-2 flex items-center gap-3 rounded-xl border border-pink-500/30 bg-black/55 p-2.5">
                   <video
+                    key={selectedContent.id}
                     src={selectedContent.videoUrl}
-                    className="w-12 h-20 rounded-lg object-cover bg-black shrink-0"
-                    muted
+                    className="w-16 h-28 rounded-lg object-cover bg-black shrink-0"
+                    controls
                     playsInline
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-white line-clamp-2">
+                    <div className="text-[10px] uppercase tracking-wider text-pink-300 font-semibold">
+                      Đang chọn
+                    </div>
+                    <div className="text-xs font-semibold text-white line-clamp-2 mt-0.5">
                       {selectedContent.title}
                     </div>
-                    <div className="text-[11px] text-zinc-400 mt-0.5">
-                      {selectedContent.durationSec
-                        ? `Thời lượng ${selectedContent.durationSec}s`
-                        : "Video sẵn sàng đăng"}
+                    <div className="text-[11px] text-zinc-400 mt-1">
+                      Bấm phát trực tiếp để kiểm tra đúng video trước khi hẹn lịch.
                     </div>
                   </div>
                 </div>
