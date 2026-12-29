@@ -148,9 +148,8 @@ export default function SchedulePage() {
 
   // Composer state
   const [selectedContentId, setSelectedContentId] = useState("");
-  const [targetPlatform, setTargetPlatform] = useState<"facebook" | "tiktok">(
-    "facebook",
-  );
+  const [useFacebook, setUseFacebook] = useState(true);
+  const [useTikTok, setUseTikTok] = useState(true);
   const [selectedFbPageId, setSelectedFbPageId] = useState("");
   const [tiktokAccounts, setTiktokAccounts] = useState<SavedTikTokAccount[]>([]);
   const [selectedTikTokOpenId, setSelectedTikTokOpenId] = useState("");
@@ -301,54 +300,89 @@ export default function SchedulePage() {
       showToast({ type: "error", text: "Vui lòng chọn 1 video từ Kho nội dung." });
       return;
     }
-    if (targetPlatform === "facebook" && fbPages.length === 0) {
+    if (!useFacebook && !useTikTok) {
+      showToast({
+        type: "error",
+        text: "Vui lòng chọn ít nhất 1 nền tảng (Facebook hoặc TikTok).",
+      });
+      return;
+    }
+    if (useFacebook && fbPages.length === 0) {
       showToast({
         type: "error",
         text: "Chưa kết nối Fanpage Facebook nào. Hãy vào mục Kết nối kênh trước.",
       });
       return;
     }
+    if (useTikTok && tiktokAccounts.length === 0) {
+      showToast({
+        type: "error",
+        text: "Chưa kết nối kênh TikTok nào. Hãy bấm + Thêm kênh TikTok trước.",
+      });
+      return;
+    }
+    let customIso: string | undefined;
+    if (timeMode === "custom") {
+      const dt = new Date(customDatetime);
+      if (Number.isNaN(dt.getTime())) {
+        showToast({ type: "error", text: "Ngày giờ lên lịch không hợp lệ." });
+        return;
+      }
+      customIso = dt.toISOString();
+    }
+
     setSubmitting(true);
     try {
+      const targets: ("facebook" | "tiktok")[] = [
+        ...(useFacebook ? (["facebook"] as const) : []),
+        ...(useTikTok ? (["tiktok"] as const) : []),
+      ];
       const matchedPage = fbPages.find((p) => p.pageId === selectedFbPageId);
       const matchedTikTok = tiktokAccounts.find(
         (a) => a.openId === selectedTikTokOpenId,
       );
-      const payload: Record<string, unknown> = {
-        action: "enqueue",
-        contentId: selectedContentId,
-        platform: targetPlatform,
-        facebookPageId:
-          targetPlatform === "facebook" ? matchedPage?.pageId || null : null,
-        facebookPageName:
-          targetPlatform === "facebook" ? matchedPage?.name || null : null,
-        tiktokOpenId:
-          targetPlatform === "tiktok" ? matchedTikTok?.openId || null : null,
-        tiktokAccountName:
-          targetPlatform === "tiktok"
-            ? matchedTikTok?.displayName || null
-            : null,
-        tiktokPostMode: targetPlatform === "tiktok" ? tiktokPostMode : null,
-        autoNextSlot: timeMode === "auto",
-      };
-      if (timeMode === "custom") {
-        const dt = new Date(customDatetime);
-        if (Number.isNaN(dt.getTime())) {
-          throw new Error("Ngày giờ lên lịch không hợp lệ.");
+
+      let latestJobs: ScheduledPublishJob[] | null = null;
+      const scheduledLabels: string[] = [];
+
+      for (const plat of targets) {
+        const payload: Record<string, unknown> = {
+          action: "enqueue",
+          contentId: selectedContentId,
+          platform: plat,
+          facebookPageId:
+            plat === "facebook" ? matchedPage?.pageId || null : null,
+          facebookPageName:
+            plat === "facebook" ? matchedPage?.name || null : null,
+          tiktokOpenId:
+            plat === "tiktok" ? matchedTikTok?.openId || null : null,
+          tiktokAccountName:
+            plat === "tiktok" ? matchedTikTok?.displayName || null : null,
+          tiktokPostMode: plat === "tiktok" ? tiktokPostMode : null,
+          autoNextSlot: timeMode === "auto",
+          ...(customIso ? { scheduledAt: customIso } : {}),
+        };
+        const res = await fetch("/api/schedule", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `Không thêm được lịch ${plat}.`);
         }
-        payload.scheduledAt = dt.toISOString();
+        if (Array.isArray(data.jobs)) latestJobs = data.jobs;
+        if (data.job?.scheduledAt) {
+          scheduledLabels.push(
+            `${plat === "facebook" ? "FB" : "TikTok"} (${formatScheduledLabel(data.job.scheduledAt)})`,
+          );
+        }
       }
-      const res = await fetch("/api/schedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Không thêm được vào hàng đợi.");
-      if (Array.isArray(data.jobs)) setJobs(data.jobs);
+
+      if (latestJobs) setJobs(latestJobs);
       showToast({
         type: "success",
-        text: `Đã lên lịch đăng lúc ${formatScheduledLabel(data.job?.scheduledAt)}!`,
+        text: `Đã lên lịch ${scheduledLabels.join(" + ")}!`,
       });
     } catch (err) {
       showToast({
@@ -562,37 +596,46 @@ export default function SchedulePage() {
               )}
             </div>
 
-            {/* 2. Target Platform & Page */}
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-zinc-300 block">
-                2. Chọn Kênh đăng
-              </label>
+            {/* 2. Target Platform & Page (Multi-select Facebook + TikTok) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-zinc-300">
+                  2. Chọn Kênh đăng
+                </label>
+                <span className="text-[10px] text-zinc-500">
+                  Có thể chọn cả 2 cùng lúc
+                </span>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setTargetPlatform("facebook")}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-all ${
-                    targetPlatform === "facebook"
+                  onClick={() => setUseFacebook((v) => !v)}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+                    useFacebook
                       ? "bg-blue-500/20 border-blue-400/70 text-blue-200"
                       : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
                   }`}
                 >
-                  Facebook Reels / Page
+                  <span>{useFacebook ? "✓" : "○"}</span>
+                  <span>Facebook Reels</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTargetPlatform("tiktok")}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-all ${
-                    targetPlatform === "tiktok"
+                  onClick={() => setUseTikTok((v) => !v)}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+                    useTikTok
                       ? "bg-pink-500/20 border-pink-400/70 text-pink-200"
                       : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
                   }`}
                 >
-                  TikTok {tiktokConnectedName ? `(${tiktokConnectedName})` : ""}
+                  <span>{useTikTok ? "✓" : "○"}</span>
+                  <span>
+                    TikTok{tiktokAccounts.length > 0 ? ` (${tiktokAccounts.length} kênh)` : ""}
+                  </span>
                 </button>
               </div>
 
-              {targetPlatform === "facebook" && (
+              {useFacebook && (
                 <div className="pt-1">
                   <label className="text-[11px] text-zinc-400 block mb-1">
                     Chọn Fanpage Facebook đích
@@ -621,7 +664,7 @@ export default function SchedulePage() {
                 </div>
               )}
 
-              {targetPlatform === "tiktok" && (
+              {useTikTok && (
                 <div className="pt-1 space-y-3">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
