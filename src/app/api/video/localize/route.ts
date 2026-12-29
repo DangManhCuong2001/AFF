@@ -310,35 +310,27 @@ async function analyzeChineseVideoWithGemini(params: {
   }
 
   parts.push({
-    text: `You are an expert Vietnamese TikTok/Reels localization director.
+    text: `You are a professional Chinese-to-Vietnamese dubbing translator for Douyin/TikTok/Reels product videos.
 I attached the audio track and ${frameBuffers.length} sampled frames from a ${durationSec.toFixed(1)}-second Chinese product video (filename hint: "${fileNameHint}").
 
-Analyze BOTH the Chinese speech in the audio AND any burned-in Chinese text/subtitles/banners visible in the frames, then return STRICT VALID JSON:
+TASK — FAITHFUL 1:1 TRANSLATION (NO SUMMARIZING, NO SKIPPING, NO INVENTING):
+1. Listen to the Chinese speaker in the audio from 0.0s to ${shouldAutoTrim ? `your chosen recommendedEndSec (<= ${autoTrimUnderSec}s)` : `${durationSec.toFixed(1)}s`} and transcribe EVERY SINGLE spoken Chinese sentence faithfully into "chineseTranscript".
+2. Translate "chineseTranscript" SENTENCE BY SENTENCE, IN THE EXACT SAME ORDER, into natural, smooth spoken Vietnamese ("vietnameseNarration") so it syncs naturally with the original speaker's pacing and visuals.
+   - DO NOT summarize or shorten! Translate EVERY product, EVERY feature, and EVERY detail the Chinese speaker mentions.
+   - DO NOT invent unrelated filler or change the order of products.
+   - Keep each Vietnamese sentence concise and conversational like a real Vietnamese reviewer dubbing over the original speaker, with NO Chinese characters, NO pinyin, and NO stage directions.
+   - Only if the video has NO Chinese speech at all (pure music), write a faithful Vietnamese narration describing the products shown across the frames in chronological order.
+
+Return STRICT VALID JSON:
 {
-  "productSummary": "Short Vietnamese description of the product shown",
-  "chineseTranscript": "Original Chinese speech you heard (if any)",${
+  "productSummary": "Short Vietnamese description of the product(s) shown",
+  "chineseTranscript": "Complete, word-for-word Chinese speech you heard from 0s to ${shouldAutoTrim ? "recommendedEndSec" : `${durationSec.toFixed(1)}s`} (empty string if pure music)",${
       shouldAutoTrim
         ? `
   "recommendedEndSec": 48,`
         : ""
     }
-  "vietnameseNarration": "${
-      shouldAutoTrim
-        ? `Natural, engaging Vietnamese KOC review voiceover translating & adapting ONLY the content from 0s up to your chosen recommendedEndSec (DO NOT mention products that appear after recommendedEndSec). NO Chinese words!`
-        : `Natural, engaging Vietnamese KOC review voiceover translating & adapting the Chinese content into natural Vietnamese (aim for ~${minWords}-${maxWords} words). NO Chinese words!`
-    }",
-  "narrationSegments": [
-    {
-      "startSec": 0.0,
-      "endSec": 4.5,
-      "text": "Vietnamese voiceover sentence matching ONLY what is spoken/shown from 0.0s to 4.5s"
-    },
-    {
-      "startSec": 4.8,
-      "endSec": 10.5,
-      "text": "Next Vietnamese voiceover sentence matching ONLY what is spoken/shown from 4.8s to 10.5s"
-    }
-  ],
+  "vietnameseNarration": "Complete, faithful sentence-by-sentence Vietnamese translation of chineseTranscript in the exact same order (natural spoken Vietnamese, NO Chinese words!)",
   "hookTitle": "Catchy Vietnamese title <= 65 chars for TikTok/Reels",
   "chineseTextBands": [
     {
@@ -356,19 +348,11 @@ ${
         ? `
 CRITICAL RULE for "recommendedEndSec":
 - The original video is too long for Reels/TikTok Shorts. Listen carefully to the Chinese narration and inspect the frames between 22s and ${autoTrimUnderSec}s.
-- Pick "recommendedEndSec" (a number strictly between 24 and ${autoTrimUnderSec}) right at the MOST NATURAL ending boundary where a complete product showcase / section finishes — NEVER cut in the middle of explaining a product or mid-sentence!
+- Pick "recommendedEndSec" (a number strictly between 24 and ${autoTrimUnderSec}) right at the MOST NATURAL ending boundary where a complete product showcase / sentence finishes — NEVER cut in the middle of explaining a product or mid-sentence!
+- Both "chineseTranscript" and "vietnameseNarration" MUST cover ONLY 0.0s to recommendedEndSec (stop cleanly at recommendedEndSec).
 `
         : ""
     }
-CRITICAL RULES for "narrationSegments" (FULL TRANSLATION + SCENE-BY-SCENE SYNC):
-- Listen carefully to EVERY Chinese spoken sentence in the audio AND inspect every [Frame at Xs] timestamp.
-- DO NOT summarize or skip sentences! Translate and adapt 100% of the Chinese narration into lively Vietnamese KOC review voiceover covering the ENTIRE video from 0.0s to ${shouldAutoTrim ? "recommendedEndSec" : `${durationSec.toFixed(1)}s`}.
-- Group the narration into 5 to 8 well-paced chronological scene segments (each ~5s to 9s long) synced 1:1 to what is shown & spoken during [startSec, endSec]. NEVER talk about product B while product A is still on screen!
-- LENGTH REQUIREMENT: Voiceover is played at 1.16x speed (~4.9 Vietnamese words/second), so each segment MUST contain roughly ((endSec - startSec) * 4.4) Vietnamese words — for example, a 7-second segment should have ~30 Vietnamese words, and a 45-second video MUST total ~180-210 Vietnamese words across all segments (NEVER write a short 70-100 word summary!).
-- If a segment is a visual demo without speech, still briefly narrate the exact visual action/feature shown on screen during [startSec, endSec] so there are NO long awkward silences!
-- ${shouldAutoTrim ? "ALL segments MUST have endSec <= recommendedEndSec." : `ALL segments MUST have endSec <= ${durationSec.toFixed(1)}.`}
-- End the last segment with a natural Vietnamese CTA (e.g. bấm giỏ hàng bên dưới chốt ngay nha). NO Chinese characters anywhere!
-
 CRITICAL RULES for "chineseTextBands":
 - Inspect EVERY frame carefully for burned-in Chinese subtitles, top titles, or watermarks!
 - Report TIGHT vertical percentage bounds (yStartPct to yEndPct, where 0=top, 100=bottom) covering ONLY the exact text height (typically a slim 4% to 6% band for 1 line of subtitles — do NOT make it tall!).
@@ -1075,262 +1059,55 @@ export async function POST(req: NextRequest) {
       return Math.max(0, (wavStat.length - 44) / 176400);
     };
 
-    const sortedRaw =
-      !customNarration &&
-      recutSegments.length === 0 &&
-      Array.isArray(plan.narrationSegments) &&
-      plan.narrationSegments.length >= 2
-        ? plan.narrationSegments
-            .map((s) => ({
-              scaledStart: Math.max(0, s.startSec / videoSpeedFactor),
-              scaledEnd: Math.min(targetDur, s.endSec / videoSpeedFactor),
-              text: s.text.trim(),
-            }))
-            .filter(
-              (s) => s.scaledStart < targetDur - 0.5 && s.text.length > 0,
-            )
-            .sort((a, b) => a.scaledStart - b.scaledStart)
-        : [];
+    // Use 1 single continuous TTS track from the faithful 1:1 Vietnamese translation
+    // (smooth natural intonation, ZERO chops/gaps between sentences, 3x faster on Vibi!)
+    const voiceResult = await generateSmartVietnameseVoice(finalNarration, {
+      provider: voiceProvider,
+      timeoutMs: 110_000,
+      fallbackGoogle: true,
+    });
 
-    // Merge tiny adjacent segments (< 4s) into clean ~6-9s scene blocks so Vibi queue
-    // only gets 4-7 calls (2x faster, zero timeout drops, smoother speech flow!)
-    const rawSegments: typeof sortedRaw = [];
-    for (const seg of sortedRaw) {
-      const prev = rawSegments[rawSegments.length - 1];
-      if (
-        prev &&
-        seg.scaledStart - prev.scaledEnd <= 1.2 &&
-        prev.scaledEnd - prev.scaledStart < 4.5 &&
-        seg.scaledEnd - prev.scaledStart <= 10.5
-      ) {
-        prev.scaledEnd = Math.max(prev.scaledEnd, seg.scaledEnd);
-        prev.text = `${prev.text.replace(/[.,;!?]*$/, ".")} ${seg.text}`;
+    const voiceDur = await decodeBufToExactWav(
+      voiceResult.audio,
+      tmpVoice,
+      tmpVoiceWav,
+    );
+
+    // 4. Sync continuous voiceover naturally to video duration (target ~1.16x, clamp 1.00x - 1.28x)
+    let audioStartSec = 0.15;
+    let appliedTempo = 1.16;
+    let audioFilter = "adelay=150|150,atempo=1.160,apad,volume=1.15";
+    if (voiceDur && targetDur) {
+      const usable = Math.max(2, targetDur - 0.25);
+      const naturalRatio = voiceDur / usable;
+      if (naturalRatio > 1.16) {
+        appliedTempo = Math.min(1.28, naturalRatio);
+        audioStartSec = 0.0;
+        audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
+      } else if (naturalRatio >= 1.0) {
+        appliedTempo = Number(naturalRatio.toFixed(3));
+        audioStartSec = 0.15;
+        audioFilter = `adelay=150|150,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
       } else {
-        rawSegments.push({ ...seg });
+        // Slightly shorter than video: keep natural 1.04x - 1.12x (no robotic slowdown, no gap chops)
+        appliedTempo = Math.max(1.0, Math.min(1.12, naturalRatio > 0.85 ? 1.04 : 1.12));
+        audioStartSec = 0.15;
+        audioFilter = `adelay=150|150,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
       }
     }
+    const actualSpokenDurSec = voiceDur
+      ? Math.min(targetDur - audioStartSec, voiceDur / appliedTempo)
+      : Math.max(2, targetDur - audioStartSec);
 
-    let voiceResult: Awaited<ReturnType<typeof generateSmartVietnameseVoice>> | null =
-      null;
-    let usedProvider = "unknown";
-    let audioFilter = "adelay=200|200,apad,volume=1.15";
-    let timedSubs: SubtitleLine[] = [];
-    let usedSyncedSegments = false;
+    console.log(
+      `[localize] faithful-dub provider=${voiceResult.providerUsed} targetDur=${targetDur.toFixed(1)}s voiceDur=${voiceDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length} appliedTempo=${appliedTempo.toFixed(3)} actualSpoken=${actualSpokenDurSec.toFixed(1)}s`,
+    );
 
-    if (rawSegments.length >= 2) {
-      type RenderedSeg = {
-        scaledStart: number;
-        scaledEnd: number;
-        text: string;
-        wavPath: string;
-        rawDur: number;
-      };
-      const rendered: RenderedSeg[] = [];
-      // Generate TTS in batches of 2 with generous 90s timeout so Vibi never drops a segment!
-      for (let i = 0; i < rawSegments.length; i += 2) {
-        const batch = rawSegments.slice(i, i + 2);
-        const batchRes = await Promise.all(
-          batch.map(async (seg, bIdx) => {
-            const idx = i + bIdx;
-            try {
-              const vr = await generateSmartVietnameseVoice(seg.text, {
-                provider: voiceProvider,
-                timeoutMs: 90_000,
-                fallbackGoogle: true,
-              });
-              if (!voiceResult) {
-                voiceResult = vr;
-                usedProvider = vr.providerUsed;
-              }
-              const segMp3 = path.join(
-                os.tmpdir(),
-                `mkt-loc-seg-${id}-${idx}.mp3`,
-              );
-              const segWav = path.join(
-                os.tmpdir(),
-                `mkt-loc-seg-${id}-${idx}.wav`,
-              );
-              tempFiles.push(segMp3, segWav);
-              const rawDur = await decodeBufToExactWav(
-                vr.audio,
-                segMp3,
-                segWav,
-              );
-              if (rawDur > 0.15) {
-                return {
-                  scaledStart: seg.scaledStart,
-                  scaledEnd: seg.scaledEnd,
-                  text: seg.text,
-                  wavPath: segWav,
-                  rawDur,
-                };
-              }
-            } catch {
-              // skip failed segment
-            }
-            return null;
-          }),
-        );
-        for (const item of batchRes) {
-          if (item) rendered.push(item);
-        }
-      }
-
-      if (rendered.length >= 2) {
-        rendered.sort((a, b) => a.scaledStart - b.scaledStart);
-        type PlacedSeg = RenderedSeg & {
-          actualStart: number;
-          actualDur: number;
-          tempo: number;
-        };
-        const placed: PlacedSeg[] = [];
-        let cursorSec = 0;
-        for (let i = 0; i < rendered.length; i++) {
-          const seg = rendered[i];
-          // Keep scene alignment while capping dead silence between segments to <= 0.45s
-          const maxStart = i === 0 ? Math.min(0.25, seg.scaledStart) : cursorSec + 0.45;
-          const actualStart = Math.min(Math.max(cursorSec, seg.scaledStart), maxStart);
-          if (actualStart >= targetDur - 0.35) break;
-          const nextStart =
-            i + 1 < rendered.length
-              ? Math.min(targetDur, rendered[i + 1].scaledStart)
-              : targetDur;
-          const slotDur = Math.max(
-            0.7,
-            Math.min(targetDur - actualStart, nextStart - actualStart - 0.08),
-          );
-          // Target 1.16x; if a segment is slightly shorter than its scene slot, relax gently
-          // down to 1.04x so it fills the scene naturally without awkward dead air!
-          const neededTempo = seg.rawDur / slotDur;
-          const tempo =
-            neededTempo >= 1.16
-              ? Math.min(1.3, neededTempo)
-              : Math.max(1.04, Math.min(1.16, neededTempo));
-          const actualDur = Math.min(
-            targetDur - actualStart,
-            seg.rawDur / tempo,
-          );
-          placed.push({ ...seg, actualStart, actualDur, tempo });
-          cursorSec = actualStart + actualDur + 0.08;
-        }
-
-        if (placed.length >= 2) {
-          const mixInputs: string[] = [
-            "-f",
-            "lavfi",
-            "-t",
-            targetDur.toFixed(2),
-            "-i",
-            "anullsrc=r=44100:cl=stereo",
-          ];
-          const mixFilters: string[] = [];
-          const mixLabels: string[] = ["[0:a]"];
-          placed.forEach((p, idx) => {
-            mixInputs.push("-i", p.wavPath);
-            const delayMs = Math.max(0, Math.round(p.actualStart * 1000));
-            const tempoPart =
-              Math.abs(p.tempo - 1.0) > 0.01
-                ? `atempo=${p.tempo.toFixed(3)},`
-                : "";
-            const lbl = `[sg${idx}]`;
-            mixFilters.push(
-              `[${idx + 1}:a]${tempoPart}adelay=${delayMs}|${delayMs}${lbl}`,
-            );
-            mixLabels.push(lbl);
-          });
-          mixFilters.push(
-            `${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0[aout]`,
-          );
-
-          await execFileAsync(
-            ffmpegBin,
-            [
-              "-v",
-              "error",
-              "-y",
-              ...mixInputs,
-              "-filter_complex",
-              mixFilters.join(";"),
-              "-map",
-              "[aout]",
-              "-t",
-              targetDur.toFixed(2),
-              "-ar",
-              "44100",
-              "-ac",
-              "2",
-              "-c:a",
-              "pcm_s16le",
-              tmpVoiceWav,
-            ],
-            { timeout: 45_000 },
-          );
-
-          usedSyncedSegments = true;
-          audioFilter = "apad,volume=1.15";
-          finalNarration = placed.map((p) => p.text).join(" ");
-          timedSubs = placed.flatMap((p) =>
-            buildTimedSubtitlesFromNarration(p.text, p.actualStart, p.actualDur),
-          );
-          console.log(
-            `[localize] scene-synced raw=${rawSegments.length} rendered=${rendered.length} placed=${placed.length} provider=${usedProvider} targetDur=${targetDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length}`,
-          );
-        }
-      }
-    }
-
-    if (!usedSyncedSegments) {
-      voiceResult = await generateSmartVietnameseVoice(finalNarration, {
-        provider: voiceProvider,
-        timeoutMs: 90_000,
-        fallbackGoogle: true,
-      });
-
-      const voiceDur = await decodeBufToExactWav(
-        voiceResult.audio,
-        tmpVoice,
-        tmpVoiceWav,
-      );
-
-      // 4. Compute EXACT audio tempo (base 1.16x for natural snappy TikTok/Reels KOC pacing) so subtitles match 1:1!
-      let audioStartSec = 0.2;
-      let appliedTempo = 1.16;
-      audioFilter = "adelay=200|200,atempo=1.160,apad,volume=1.15";
-      if (voiceDur && targetDur) {
-        const usable = Math.max(2, targetDur - 0.3);
-        const speededDur = voiceDur / 1.16;
-        if (speededDur > usable) {
-          appliedTempo = Math.min(1.3, Math.max(1.16, voiceDur / usable));
-          audioStartSec = 0.0;
-          audioFilter = `atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
-        } else {
-          appliedTempo = 1.16;
-          audioStartSec = 0.2;
-          audioFilter = `adelay=200|200,atempo=${appliedTempo.toFixed(3)},apad,volume=1.15`;
-        }
-      }
-      const actualSpokenDurSec = voiceDur
-        ? Math.min(targetDur - audioStartSec, voiceDur / appliedTempo)
-        : Math.max(2, targetDur - audioStartSec);
-
-      console.log(
-        `[localize] single-block targetDur=${targetDur.toFixed(1)}s voiceDur=${voiceDur.toFixed(1)}s words=${finalNarration.trim().split(/\s+/).length} appliedTempo=${appliedTempo.toFixed(3)} actualSpoken=${actualSpokenDurSec.toFixed(1)}s`,
-      );
-
-      timedSubs = buildTimedSubtitlesFromNarration(
-        finalNarration,
-        audioStartSec,
-        actualSpokenDurSec,
-      );
-    }
-
-    if (!voiceResult) {
-      voiceResult = await generateSmartVietnameseVoice(finalNarration, {
-        provider: voiceProvider,
-        timeoutMs: 90_000,
-        fallbackGoogle: true,
-      });
-    }
+    const timedSubs = buildTimedSubtitlesFromNarration(
+      finalNarration,
+      audioStartSec,
+      actualSpokenDurSec,
+    );
 
     // 5. Build ASS Vietnamese subtitle file synced 1:1 to exact voice timeline
     const primaryBand = activeBands[0];
