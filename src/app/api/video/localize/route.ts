@@ -1058,6 +1058,8 @@ export async function POST(req: NextRequest) {
           "-y",
           "-i",
           mp3Out,
+          "-af",
+          "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_duration=0.02:start_threshold=-45dB,areverse",
           "-ar",
           "44100",
           "-ac",
@@ -1185,7 +1187,9 @@ export async function POST(req: NextRequest) {
         let cursorSec = 0;
         for (let i = 0; i < rendered.length; i++) {
           const seg = rendered[i];
-          const actualStart = Math.max(cursorSec, seg.scaledStart);
+          // Keep scene alignment while capping dead silence between segments to <= 0.45s
+          const maxStart = i === 0 ? Math.min(0.25, seg.scaledStart) : cursorSec + 0.45;
+          const actualStart = Math.min(Math.max(cursorSec, seg.scaledStart), maxStart);
           if (actualStart >= targetDur - 0.35) break;
           const nextStart =
             i + 1 < rendered.length
@@ -1193,17 +1197,21 @@ export async function POST(req: NextRequest) {
               : targetDur;
           const slotDur = Math.max(
             0.7,
-            Math.min(targetDur - actualStart, nextStart - actualStart - 0.06),
+            Math.min(targetDur - actualStart, nextStart - actualStart - 0.08),
           );
-          const BASE_TEMPO = 1.16;
+          // Target 1.16x; if a segment is slightly shorter than its scene slot, relax gently
+          // down to 1.04x so it fills the scene naturally without awkward dead air!
           const neededTempo = seg.rawDur / slotDur;
-          const tempo = Math.min(1.3, Math.max(BASE_TEMPO, neededTempo));
+          const tempo =
+            neededTempo >= 1.16
+              ? Math.min(1.3, neededTempo)
+              : Math.max(1.04, Math.min(1.16, neededTempo));
           const actualDur = Math.min(
             targetDur - actualStart,
             seg.rawDur / tempo,
           );
           placed.push({ ...seg, actualStart, actualDur, tempo });
-          cursorSec = actualStart + actualDur + 0.06;
+          cursorSec = actualStart + actualDur + 0.08;
         }
 
         if (placed.length >= 2) {
