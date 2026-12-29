@@ -930,9 +930,12 @@ function ContentLibraryInner() {
                   {item.mediaType === "video" && item.videoUrl && (
                     <div className="flex flex-col items-center gap-2.5 bg-black/60 border border-white/10 rounded-xl p-3">
                       <video
-                        src={item.videoUrl}
+                        src={`${item.videoUrl}#t=0.5`}
+                        poster={item.thumbnailUrl || undefined}
+                        preload="metadata"
+                        playsInline
                         controls
-                        className="max-h-[300px] rounded-xl border border-pink-500/30"
+                        className="max-h-[300px] rounded-xl border border-pink-500/30 bg-black"
                       />
                       <div className="flex items-center gap-2">
                         <button

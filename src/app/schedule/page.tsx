@@ -654,7 +654,7 @@ export default function SchedulePage() {
                                 />
                               ) : c.videoUrl ? (
                                 <video
-                                  src={c.videoUrl}
+                                  src={`${c.videoUrl}#t=0.5`}
                                   className="w-full h-full object-cover"
                                   muted
                                   playsInline
@@ -704,7 +704,9 @@ export default function SchedulePage() {
                 <div className="mt-2 flex items-center gap-3 rounded-xl border border-pink-500/30 bg-black/55 p-2.5">
                   <video
                     key={selectedContent.id}
-                    src={selectedContent.videoUrl}
+                    src={`${selectedContent.videoUrl}#t=0.5`}
+                    poster={selectedContent.thumbnailUrl || undefined}
+                    preload="metadata"
                     className="w-16 h-28 rounded-lg object-cover bg-black shrink-0"
                     controls
                     playsInline
@@ -1087,7 +1089,9 @@ export default function SchedulePage() {
                       <div className="w-14 h-20 rounded-lg bg-zinc-900 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
                         {job.videoUrl ? (
                           <video
-                            src={job.videoUrl}
+                            src={`${job.videoUrl}#t=0.5`}
+                            poster={job.thumbnailUrl || undefined}
+                            preload="metadata"
                             className="w-full h-full object-cover"
                             muted
                             playsInline
