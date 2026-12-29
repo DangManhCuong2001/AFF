@@ -1338,7 +1338,7 @@ export async function POST(req: NextRequest) {
         "-level",
         "4.2",
         "-crf",
-        "17",
+        "20",
         "-preset",
         "medium",
         "-pix_fmt",

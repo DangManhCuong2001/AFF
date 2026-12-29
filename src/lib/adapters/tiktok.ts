@@ -16,6 +16,7 @@ import {
   initInboxUpload,
   uploadVideoChunk,
 } from "@/lib/tiktok/posting";
+import { uploadRanges } from "@/lib/tiktok/posting-mode";
 import { refreshAccessToken } from "@/lib/tiktok/auth";
 import { getTikTokAccount, tikTokTokenStore } from "@/lib/tiktok/token-store";
 
@@ -155,12 +156,14 @@ export class TikTokAdapter implements ChannelAdapter {
         init = await initInboxUpload(buffer.length, targetTikTokOpenId);
       }
 
-      let offset = 0;
-      while (offset < buffer.length) {
-        const end = Math.min(offset + init.chunkSize, buffer.length);
-        const chunk = buffer.subarray(offset, end);
-        await uploadVideoChunk(init.uploadUrl, chunk, offset, buffer.length);
-        offset = end;
+      const ranges = uploadRanges(
+        buffer.length,
+        init.chunkSize,
+        init.totalChunkCount,
+      );
+      for (const range of ranges) {
+        const chunk = buffer.subarray(range.start, range.end);
+        await uploadVideoChunk(init.uploadUrl, chunk, range.start, buffer.length);
       }
 
       const modeLabel =

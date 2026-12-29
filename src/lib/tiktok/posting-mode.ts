@@ -5,7 +5,8 @@ export const hasPostingScope = (scope: string | undefined, mode: TikTokPostingMo
 /** TikTok requires declared chunks of 5–64 MB, merging trailing bytes into the last. */
 export function fileUploadPlan(videoSize: number) {
   if (!Number.isSafeInteger(videoSize) || videoSize <= 0 || videoSize > 4 * 1024 ** 3) throw new Error('Video phải có dung lượng lớn hơn 0 và không vượt quá 4 GB.')
-  const chunkSize = videoSize <= 64 * 1024 ** 2 ? videoSize : 32 * 1024 ** 2
+  const TEN_MB = 10 * 1024 ** 2
+  const chunkSize = videoSize <= TEN_MB ? videoSize : TEN_MB
   return {chunkSize, totalChunkCount: Math.max(1, Math.floor(videoSize / chunkSize))}
 }
 

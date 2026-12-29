@@ -96,21 +96,29 @@ export async function uploadVideoChunk(
   const endByte = startByte + buffer.length - 1
   const contentRange = `bytes ${startByte}-${endByte}/${totalBytes}`
 
-  let res: Response
-  try {
-    res = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'video/mp4',
-        'Content-Length': buffer.length.toString(),
-        'Content-Range': contentRange,
-      },
-      body: new Uint8Array(buffer),
-      redirect: 'error',
-      signal: AbortSignal.timeout(45_000),
-    })
-  } catch {
-    throw new TikTokApiError({code: 'UPLOAD_CONNECTION_INTERRUPTED', message: 'Kết nối gửi file tới TikTok bị ngắt hoặc quá thời gian chờ. Kiểm tra trạng thái phiên gửi trước khi thử lại.', httpStatus: 504})
+  let res: Response | null = null
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      res = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'video/mp4',
+          'Content-Length': buffer.length.toString(),
+          'Content-Range': contentRange,
+        },
+        body: new Uint8Array(buffer),
+        redirect: 'error',
+        signal: AbortSignal.timeout(90_000),
+      })
+      if (res.ok || res.status < 500) break
+    } catch {
+      if (attempt === 2) {
+        throw new TikTokApiError({code: 'UPLOAD_CONNECTION_INTERRUPTED', message: 'Kết nối gửi file tới TikTok bị ngắt hoặc quá thời gian chờ. Kiểm tra trạng thái phiên gửi trước khi thử lại.', httpStatus: 504})
+      }
+    }
+  }
+  if (!res) {
+    throw new TikTokApiError({code: 'UPLOAD_CONNECTION_INTERRUPTED', message: 'Kết nối gửi file tới TikTok bị ngắt hoặc quá thời gian chờ.', httpStatus: 504})
   }
 
   if (!res.ok) {
