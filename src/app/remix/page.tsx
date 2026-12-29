@@ -727,7 +727,7 @@ function RemixStudioInner() {
       `Đang tải video #${video.awemeId} và tự động xào Việt hóa cơ bản (chỉ gắn logo Đồ Hay Mỗi Ngày xóa nền)...`,
     );
     try {
-      const dlUrl = `/api/douyin/download?url=${encodeURIComponent(video.playUrl)}&name=${encodeURIComponent(`douyin-${video.awemeId}.mp4`)}`;
+      const dlUrl = `/api/douyin/download?url=${encodeURIComponent(video.playUrl)}&awemeId=${encodeURIComponent(video.awemeId)}&name=${encodeURIComponent(`douyin-${video.awemeId}.mp4`)}`;
       const dlRes = await fetch(dlUrl);
       if (!dlRes.ok) {
         const errD = await dlRes.json().catch(() => ({}));
@@ -1265,7 +1265,7 @@ function RemixStudioInner() {
                             )}
                           </button>
                           <a
-                            href={`/api/douyin/download?url=${encodeURIComponent(vid.playUrl)}&name=${encodeURIComponent(`douyin-${vid.awemeId}.mp4`)}&download=1`}
+                            href={`/api/douyin/download?url=${encodeURIComponent(vid.playUrl)}&awemeId=${encodeURIComponent(vid.awemeId)}&name=${encodeURIComponent(`douyin-${vid.awemeId}.mp4`)}&download=1`}
                             className="block w-full rounded-lg bg-white/[0.05] hover:bg-white/12 border border-white/10 px-2 py-1 text-[10px] text-zinc-300 font-medium text-center"
                           >
                             Tải MP4 gốc
