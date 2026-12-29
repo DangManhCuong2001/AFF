@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Tổng quan", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/products", label: "Kho sản phẩm", icon: Package },
   { href: "/library", label: "Kho nội dung", icon: FolderKanban },
   { href: "/schedule", label: "Lịch đăng & Hàng đợi", icon: CalendarClock },
@@ -258,11 +258,16 @@ function TopChannelHeader({
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+const STANDALONE_PATHS = new Set(["/", "/privacy", "/terms", "/data-deletion"]);
+
+function AppShellInner({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const isStandalone = STANDALONE_PATHS.has(pathname || "");
   const [pills, setPills] = useState<ChannelPill[]>(DEFAULT_PILLS);
   const [loadingStatus, setLoadingStatus] = useState(false);
 
   const loadChannelStatus = useCallback(async () => {
+    if (isStandalone) return;
     setLoadingStatus(true);
     try {
       const res = await fetch("/api/connections", { cache: "no-store" });
@@ -274,20 +279,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     } finally {
       setLoadingStatus(false);
     }
-  }, []);
+  }, [isStandalone]);
 
   useEffect(() => {
+    if (isStandalone) return;
     const onFocus = () => void loadChannelStatus();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [loadChannelStatus]);
+  }, [loadChannelStatus, isStandalone]);
+
+  if (isStandalone) {
+    return (
+      <>
+        {children}
+        <ToastHost />
+      </>
+    );
+  }
 
   const connectedCount = pills.filter((p) => p.state === "connected").length;
 
   return (
     <div className="min-h-screen flex bg-grid-pattern text-zinc-100">
       <aside className="w-64 shrink-0 border-r border-white/[0.07] bg-[#09090e]/85 backdrop-blur-xl flex flex-col sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-white/[0.07] flex items-center gap-3">
+        <Link
+          href="/"
+          className="h-16 px-5 border-b border-white/[0.07] flex items-center gap-3 hover:bg-white/[0.02] transition-colors"
+        >
           <div className="w-9 h-9 rounded-xl btn-pink-glow text-white flex items-center justify-center">
             <Zap className="w-4 h-4 fill-white/20" />
           </div>
@@ -300,7 +318,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Marketing Automation · Đa kênh
             </div>
           </div>
-        </div>
+        </Link>
 
         <Suspense fallback={<nav className="flex-1 p-3" />}>
           <SidebarNav />
@@ -360,5 +378,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </main>
       <ToastHost />
     </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<>{children}</>}>
+      <AppShellInner>{children}</AppShellInner>
+    </Suspense>
   );
 }
