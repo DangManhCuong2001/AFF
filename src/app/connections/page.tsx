@@ -681,21 +681,53 @@ export default function ConnectionsPage() {
                                   )}
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await fetch(
-                                    `/api/tiktok/accounts?openId=${encodeURIComponent(acc.openId)}`,
-                                    { method: "DELETE" },
-                                  );
-                                  setTiktokAccounts((prev) =>
-                                    prev.filter((x) => x.openId !== acc.openId),
-                                  );
-                                }}
-                                className="px-2 py-1 rounded-md bg-zinc-900 hover:bg-rose-500/20 border border-white/10 text-[10px] text-zinc-300 hover:text-rose-200 shrink-0"
-                              >
-                                Gỡ kênh
-                              </button>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const nextName = window.prompt(
+                                      "Đặt tên gợi nhớ cho kênh TikTok này:",
+                                      acc.displayName,
+                                    );
+                                    if (!nextName || !nextName.trim()) return;
+                                    const r = await fetch("/api/tiktok/accounts", {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({
+                                        openId: acc.openId,
+                                        displayName: nextName.trim(),
+                                      }),
+                                    });
+                                    if (r.ok) {
+                                      setTiktokAccounts((prev) =>
+                                        prev.map((x) =>
+                                          x.openId === acc.openId
+                                            ? { ...x, displayName: nextName.trim() }
+                                            : x,
+                                        ),
+                                      );
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-md bg-zinc-900 hover:bg-white/10 border border-white/10 text-[10px] text-zinc-300"
+                                >
+                                  Đổi tên
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await fetch(
+                                      `/api/tiktok/accounts?openId=${encodeURIComponent(acc.openId)}`,
+                                      { method: "DELETE" },
+                                    );
+                                    setTiktokAccounts((prev) =>
+                                      prev.filter((x) => x.openId !== acc.openId),
+                                    );
+                                  }}
+                                  className="px-2 py-1 rounded-md bg-zinc-900 hover:bg-rose-500/20 border border-white/10 text-[10px] text-zinc-300 hover:text-rose-200"
+                                >
+                                  Gỡ kênh
+                                </button>
+                              </div>
                             </div>
                           ))}
                         </div>

@@ -60,14 +60,50 @@ export function getAuthorizationUrl(state: string, customScope?: string): string
   return `${TIKTOK_AUTH_BASE}?${params.toString()}`
 }
 
-async function fetchTikTokUserProfile(accessToken: string): Promise<{
+export async function fetchTikTokUserProfile(accessToken: string): Promise<{
   displayName?: string
   username?: string
   avatarUrl?: string
 }> {
+  // 1. Prefer Content Posting API creator_info/query (returns nickname, username & avatar using video.publish/upload scope!)
   try {
     const res = await fetch(
-      `${TIKTOK_API_BASE}/user/info/?fields=open_id,avatar_url,display_name,username`,
+      `${TIKTOK_API_BASE}/post/publish/creator_info/query/`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(10_000),
+      },
+    )
+    if (res.ok) {
+      const json = (await res.json()) as {
+        data?: {
+          creator_nickname?: string
+          creator_username?: string
+          creator_avatar_url?: string
+        }
+      }
+      const d = json?.data
+      if (d?.creator_nickname || d?.creator_username) {
+        return {
+          displayName: d.creator_nickname?.trim() || d.creator_username?.trim() || undefined,
+          username: d.creator_username?.trim() || undefined,
+          avatarUrl: d.creator_avatar_url?.trim() || undefined,
+        }
+      }
+    }
+  } catch {
+    // fall through to user/info
+  }
+
+  // 2. Fallback: user/info with ONLY user.info.basic fields (omitting `username` which requires user.info.profile)
+  try {
+    const res = await fetch(
+      `${TIKTOK_API_BASE}/user/info/?fields=open_id,avatar_url,display_name`,
       {
         headers: { Authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(10_000),
@@ -75,12 +111,11 @@ async function fetchTikTokUserProfile(accessToken: string): Promise<{
     )
     if (!res.ok) return {}
     const json = (await res.json()) as {
-      data?: { user?: { display_name?: string; username?: string; avatar_url?: string } }
+      data?: { user?: { display_name?: string; avatar_url?: string } }
     }
     const user = json?.data?.user
     return {
       displayName: user?.display_name?.trim() || undefined,
-      username: user?.username?.trim() || undefined,
       avatarUrl: user?.avatar_url?.trim() || undefined,
     }
   } catch {
