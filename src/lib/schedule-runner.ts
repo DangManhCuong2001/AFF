@@ -102,6 +102,9 @@ export async function executeScheduledJob(
       ...(job.platform === "tiktok" && job.tiktokPostMode
         ? { tiktokPostMode: job.tiktokPostMode }
         : {}),
+      ...(job.platform === "tiktok" && job.tiktokOpenId
+        ? { targetTikTokOpenId: job.tiktokOpenId }
+        : {}),
     };
 
     const adapter = getChannelAdapter(job.platform);

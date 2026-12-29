@@ -112,6 +112,14 @@ export async function POST(req: NextRequest) {
       platform === "facebook" && typeof body.facebookPageName === "string"
         ? body.facebookPageName.trim() || null
         : null;
+    const tiktokOpenId =
+      platform === "tiktok" && typeof body.tiktokOpenId === "string"
+        ? body.tiktokOpenId.trim() || null
+        : null;
+    const tiktokAccountName =
+      platform === "tiktok" && typeof body.tiktokAccountName === "string"
+        ? body.tiktokAccountName.trim() || null
+        : null;
     const tiktokPostMode: "direct" | "inbox" | null =
       platform === "tiktok"
         ? body.tiktokPostMode === "inbox"
@@ -124,6 +132,7 @@ export async function POST(req: NextRequest) {
       scheduledAt = await computeNextAvailableSlotIso({
         platform,
         facebookPageId,
+        tiktokOpenId,
       });
     } else if (Number.isNaN(Date.parse(scheduledAt))) {
       return NextResponse.json(
@@ -140,6 +149,8 @@ export async function POST(req: NextRequest) {
       platform,
       facebookPageId,
       facebookPageName,
+      tiktokOpenId,
+      tiktokAccountName,
       tiktokPostMode,
       scheduledAt,
     });

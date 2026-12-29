@@ -1,7 +1,11 @@
 import crypto from 'node:crypto'
 import { TikTokTokenData, TikTokApiError } from './types'
 import { oauthTokenResponseSchema } from './schemas'
-import { tikTokTokenStore } from './token-store'
+import {
+  getTikTokAccount,
+  tikTokTokenStore,
+  upsertTikTokAccount,
+} from './token-store'
 
 const TIKTOK_AUTH_BASE = 'https://www.tiktok.com/v2/auth/authorize/'
 const TIKTOK_API_BASE = 'https://open.tiktokapis.com/v2'
@@ -54,6 +58,34 @@ export function getAuthorizationUrl(state: string, customScope?: string): string
   })
 
   return `${TIKTOK_AUTH_BASE}?${params.toString()}`
+}
+
+async function fetchTikTokUserProfile(accessToken: string): Promise<{
+  displayName?: string
+  username?: string
+  avatarUrl?: string
+}> {
+  try {
+    const res = await fetch(
+      `${TIKTOK_API_BASE}/user/info/?fields=open_id,avatar_url,display_name,username`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    )
+    if (!res.ok) return {}
+    const json = (await res.json()) as {
+      data?: { user?: { display_name?: string; username?: string; avatar_url?: string } }
+    }
+    const user = json?.data?.user
+    return {
+      displayName: user?.display_name?.trim() || undefined,
+      username: user?.username?.trim() || undefined,
+      avatarUrl: user?.avatar_url?.trim() || undefined,
+    }
+  } catch {
+    return {}
+  }
 }
 
 export async function exchangeCodeForTokens(code: string): Promise<TikTokTokenData> {
@@ -117,7 +149,11 @@ export async function exchangeCodeForTokens(code: string): Promise<TikTokTokenDa
     tokenType: data.token_type,
   }
 
-  await tikTokTokenStore.set(tokenData)
+  const profile = await fetchTikTokUserProfile(tokenData.accessToken)
+  await Promise.all([
+    tikTokTokenStore.set(tokenData),
+    upsertTikTokAccount({ ...tokenData, ...profile }),
+  ])
   return tokenData
 }
 
@@ -181,16 +217,23 @@ export async function refreshAccessToken(currentRefreshToken: string): Promise<T
     tokenType: data.token_type,
   }
 
-  await tikTokTokenStore.set(tokenData)
+  await Promise.all([
+    tikTokTokenStore.set(tokenData),
+    upsertTikTokAccount(tokenData),
+  ])
   return tokenData
 }
 
-export async function getValidAccessToken(): Promise<string> {
-  const tokenData = await tikTokTokenStore.get()
+export async function getValidAccessToken(openId?: string): Promise<string> {
+  const tokenData = openId
+    ? await getTikTokAccount(openId)
+    : (await tikTokTokenStore.get()) || (await getTikTokAccount())
   if (!tokenData || !tokenData.accessToken) {
     throw new TikTokApiError({
       code: 'NOT_CONNECTED',
-      message: 'TikTok is not connected. Please connect your TikTok account first.',
+      message: openId
+        ? `Kênh TikTok (${openId.slice(0, 8)}) chưa được kết nối. Hãy kết nối lại trong mục Kết nối.`
+        : 'TikTok is not connected. Please connect your TikTok account first.',
       httpStatus: 401,
     })
   }

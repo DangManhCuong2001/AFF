@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { TikTokTokenData } from './types'
+import { TikTokAccountRecord, TikTokTokenData } from './types'
 
 export interface TokenStore<T> {
   get(): Promise<T | null>
@@ -212,3 +212,132 @@ export class HybridTokenStore implements TokenStore<TikTokTokenData> {
 
 // Singleton instance for TikTok User Token Store
 export const tikTokTokenStore = new HybridTokenStore()
+
+const CLOUD_ACCOUNTS_OBJECT = 'tiktok-accounts.json'
+const LOCAL_ACCOUNTS_PATH = path.join(
+  process.env.VERCEL ? '/tmp' : path.join(process.cwd(), '.data'),
+  'tiktok-accounts.json',
+)
+
+async function readCloudAccounts(): Promise<TikTokAccountRecord[] | null> {
+  const cfg = getSupabaseCloudConfig()
+  if (!cfg) return null
+  try {
+    const res = await fetch(`${cfg.url}/storage/v1/object/${CLOUD_BUCKET}/${CLOUD_ACCOUNTS_OBJECT}`, {
+      headers: { Authorization: `Bearer ${cfg.key}`, apikey: cfg.key },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!res.ok) return null
+    const parsed = (await res.json()) as { accounts?: TikTokAccountRecord[] }
+    return Array.isArray(parsed?.accounts) ? parsed.accounts : null
+  } catch {
+    return null
+  }
+}
+
+async function writeCloudAccounts(accounts: TikTokAccountRecord[]): Promise<void> {
+  const cfg = getSupabaseCloudConfig()
+  if (!cfg) return
+  try {
+    await fetch(`${cfg.url}/storage/v1/object/${CLOUD_BUCKET}/${CLOUD_ACCOUNTS_OBJECT}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.key}`,
+        apikey: cfg.key,
+        'Content-Type': 'application/json',
+        'x-upsert': 'true',
+      },
+      body: JSON.stringify({ accounts }),
+      signal: AbortSignal.timeout(8_000),
+    })
+  } catch {
+    // non-fatal
+  }
+}
+
+async function readLocalAccounts(): Promise<TikTokAccountRecord[] | null> {
+  try {
+    const raw = await fs.readFile(LOCAL_ACCOUNTS_PATH, 'utf-8')
+    const parsed = JSON.parse(raw) as { accounts?: TikTokAccountRecord[] }
+    return Array.isArray(parsed?.accounts) ? parsed.accounts : null
+  } catch {
+    return null
+  }
+}
+
+async function writeLocalAccounts(accounts: TikTokAccountRecord[]): Promise<void> {
+  try {
+    await fs.mkdir(path.dirname(LOCAL_ACCOUNTS_PATH), { recursive: true })
+    await fs.writeFile(LOCAL_ACCOUNTS_PATH, JSON.stringify({ accounts }, null, 2), 'utf-8')
+  } catch {
+    // non-fatal
+  }
+}
+
+/**
+ * List all connected TikTok channels (persisted in private Supabase bucket `vipee-system/tiktok-accounts.json`).
+ * Automatically includes any legacy single token from `tikTokTokenStore` if not yet in the list.
+ */
+export async function listTikTokAccounts(): Promise<TikTokAccountRecord[]> {
+  const cloud = await readCloudAccounts()
+  const local = cloud ? null : await readLocalAccounts()
+  const list = [...(cloud || local || [])].filter((a) => Boolean(a?.openId && a?.accessToken))
+
+  // Merge legacy single token if present and not yet listed
+  const legacy = await tikTokTokenStore.get()
+  if (legacy?.openId && legacy?.accessToken && !list.some((a) => a.openId === legacy.openId)) {
+    list.unshift({
+      ...legacy,
+      displayName: `TikTok (${legacy.openId.slice(0, 8)})`,
+      updatedAt: new Date().toISOString(),
+    })
+  }
+
+  return list.sort((a, b) => Date.parse(b.updatedAt || '0') - Date.parse(a.updatedAt || '0'))
+}
+
+export async function getTikTokAccount(openId?: string | null): Promise<TikTokAccountRecord | null> {
+  const accounts = await listTikTokAccounts()
+  if (openId) {
+    const exact = accounts.find((a) => a.openId === openId)
+    if (exact) return exact
+  }
+  return accounts[0] || null
+}
+
+export async function upsertTikTokAccount(
+  input: TikTokTokenData & { displayName?: string; username?: string; avatarUrl?: string },
+): Promise<TikTokAccountRecord> {
+  const accounts = await listTikTokAccounts()
+  const existing = accounts.find((a) => a.openId === input.openId)
+  const record: TikTokAccountRecord = {
+    ...input,
+    displayName:
+      input.displayName?.trim() ||
+      existing?.displayName ||
+      `TikTok (${input.openId.slice(0, 8)})`,
+    username: input.username?.trim() || existing?.username,
+    avatarUrl: input.avatarUrl?.trim() || existing?.avatarUrl,
+    updatedAt: new Date().toISOString(),
+  }
+  const next = [record, ...accounts.filter((a) => a.openId !== input.openId)]
+  await Promise.all([writeLocalAccounts(next), writeCloudAccounts(next)])
+  return record
+}
+
+export async function removeTikTokAccount(openId: string): Promise<TikTokAccountRecord[]> {
+  const accounts = await listTikTokAccounts()
+  const next = accounts.filter((a) => a.openId !== openId)
+  await Promise.all([writeLocalAccounts(next), writeCloudAccounts(next)])
+  // If the removed account was also the legacy default token, clear or rotate it
+  const legacy = await tikTokTokenStore.get()
+  if (legacy?.openId === openId) {
+    if (next[0]) {
+      await tikTokTokenStore.set(next[0])
+    } else {
+      await tikTokTokenStore.clear()
+    }
+  }
+  return next
+}

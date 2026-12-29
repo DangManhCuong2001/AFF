@@ -20,6 +20,8 @@ export type ScheduledPublishJob = {
   platform: PlatformId;
   facebookPageId?: string | null;
   facebookPageName?: string | null;
+  tiktokOpenId?: string | null;
+  tiktokAccountName?: string | null;
   tiktokPostMode?: "direct" | "inbox" | null;
   scheduledAt: string; // ISO string
   status: ScheduledJobStatus;
@@ -160,6 +162,7 @@ export async function updateDefaultSlots(slots: string[]): Promise<string[]> {
 export async function computeNextAvailableSlotIso(params: {
   platform: PlatformId;
   facebookPageId?: string | null;
+  tiktokOpenId?: string | null;
 }): Promise<string> {
   const state = await readStore();
   const occupied = new Set(
@@ -169,7 +172,9 @@ export async function computeNextAvailableSlotIso(params: {
           (j.status === "pending" || j.status === "running") &&
           j.platform === params.platform &&
           (params.platform !== "facebook" ||
-            (j.facebookPageId || "") === (params.facebookPageId || "")),
+            (j.facebookPageId || "") === (params.facebookPageId || "")) &&
+          (params.platform !== "tiktok" ||
+            (j.tiktokOpenId || "") === (params.tiktokOpenId || "")),
       )
       .map((j) => Math.floor(Date.parse(j.scheduledAt) / 60_000)),
   );
@@ -207,6 +212,8 @@ export async function addScheduledJob(input: {
   platform: PlatformId;
   facebookPageId?: string | null;
   facebookPageName?: string | null;
+  tiktokOpenId?: string | null;
+  tiktokAccountName?: string | null;
   tiktokPostMode?: "direct" | "inbox" | null;
   scheduledAt: string;
 }): Promise<ScheduledPublishJob> {
@@ -220,6 +227,8 @@ export async function addScheduledJob(input: {
     platform: input.platform,
     facebookPageId: input.facebookPageId ?? null,
     facebookPageName: input.facebookPageName ?? null,
+    tiktokOpenId: input.tiktokOpenId ?? null,
+    tiktokAccountName: input.tiktokAccountName ?? null,
     tiktokPostMode: input.tiktokPostMode ?? null,
     scheduledAt: new Date(input.scheduledAt).toISOString(),
     status: "pending",

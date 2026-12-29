@@ -36,6 +36,8 @@ type ScheduledPublishJob = {
   platform: PlatformId;
   facebookPageId?: string | null;
   facebookPageName?: string | null;
+  tiktokOpenId?: string | null;
+  tiktokAccountName?: string | null;
   tiktokPostMode?: "direct" | "inbox" | null;
   scheduledAt: string;
   status: ScheduledJobStatus;
@@ -49,6 +51,14 @@ type SavedFacebookPage = {
   pageId: string;
   name: string;
   isDefault?: boolean;
+};
+
+type SavedTikTokAccount = {
+  openId: string;
+  displayName: string;
+  username?: string | null;
+  avatarUrl?: string | null;
+  expired?: boolean;
 };
 
 type ConnectionSummary = {
@@ -142,6 +152,8 @@ export default function SchedulePage() {
     "facebook",
   );
   const [selectedFbPageId, setSelectedFbPageId] = useState("");
+  const [tiktokAccounts, setTiktokAccounts] = useState<SavedTikTokAccount[]>([]);
+  const [selectedTikTokOpenId, setSelectedTikTokOpenId] = useState("");
   const [tiktokPostMode, setTiktokPostMode] = useState<"inbox" | "direct">(
     "inbox",
   );
@@ -159,11 +171,23 @@ export default function SchedulePage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [schedRes, contentRes, connRes] = await Promise.all([
+      const [schedRes, contentRes, connRes, ttAccRes] = await Promise.all([
         fetch("/api/schedule"),
         fetch("/api/content"),
         fetch("/api/connections"),
+        fetch("/api/tiktok/accounts"),
       ]);
+      if (ttAccRes.ok) {
+        const ttData = await ttAccRes.json();
+        const accs: SavedTikTokAccount[] = Array.isArray(ttData.accounts)
+          ? ttData.accounts
+          : [];
+        setTiktokAccounts(accs);
+        setSelectedTikTokOpenId((prev) => prev || accs[0]?.openId || "");
+        if (accs.length > 0) {
+          setTiktokConnectedName(accs.map((a) => a.displayName).join(", "));
+        }
+      }
       if (schedRes.ok) {
         const sData = await schedRes.json();
         if (Array.isArray(sData.jobs)) setJobs(sData.jobs);
@@ -287,6 +311,9 @@ export default function SchedulePage() {
     setSubmitting(true);
     try {
       const matchedPage = fbPages.find((p) => p.pageId === selectedFbPageId);
+      const matchedTikTok = tiktokAccounts.find(
+        (a) => a.openId === selectedTikTokOpenId,
+      );
       const payload: Record<string, unknown> = {
         action: "enqueue",
         contentId: selectedContentId,
@@ -295,6 +322,12 @@ export default function SchedulePage() {
           targetPlatform === "facebook" ? matchedPage?.pageId || null : null,
         facebookPageName:
           targetPlatform === "facebook" ? matchedPage?.name || null : null,
+        tiktokOpenId:
+          targetPlatform === "tiktok" ? matchedTikTok?.openId || null : null,
+        tiktokAccountName:
+          targetPlatform === "tiktok"
+            ? matchedTikTok?.displayName || null
+            : null,
         tiktokPostMode: targetPlatform === "tiktok" ? tiktokPostMode : null,
         autoNextSlot: timeMode === "auto",
       };
@@ -589,43 +622,84 @@ export default function SchedulePage() {
               )}
 
               {targetPlatform === "tiktok" && (
-                <div className="pt-1 space-y-1.5">
-                  <label className="text-[11px] text-zinc-400 block">
-                    Chế độ gửi sang TikTok
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setTiktokPostMode("inbox")}
-                      className={`rounded-xl border px-3 py-2 text-left transition-all ${
-                        tiktokPostMode === "inbox"
-                          ? "bg-pink-500/20 border-pink-400/70 text-pink-100"
-                          : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
-                      }`}
-                    >
-                      <div className="text-xs font-semibold">
-                        🔔 Gửi vào Thông báo
+                <div className="pt-1 space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] text-zinc-400">
+                        Chọn kênh TikTok ({tiktokAccounts.length} kênh đã kết nối)
+                      </label>
+                      <a
+                        href="/api/tiktok/auth?returnTo=/schedule"
+                        className="text-[11px] font-semibold text-pink-300 hover:text-pink-200 underline"
+                      >
+                        + Thêm kênh TikTok
+                      </a>
+                    </div>
+                    {tiktokAccounts.length === 0 ? (
+                      <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2.5 text-[11px] text-amber-200">
+                        Chưa kết nối kênh TikTok nào. Bấm{" "}
+                        <a
+                          href="/api/tiktok/auth?returnTo=/schedule"
+                          className="underline font-semibold"
+                        >
+                          + Thêm kênh TikTok
+                        </a>{" "}
+                        để đăng nhập kênh đầu tiên (sau đó có thể thêm nhiều kênh khác).
                       </div>
-                      <div className="text-[10px] text-zinc-400 mt-0.5">
-                        Vào Hộp thư nháp app TikTok để gắn giỏ hàng / nhạc
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTiktokPostMode("direct")}
-                      className={`rounded-xl border px-3 py-2 text-left transition-all ${
-                        tiktokPostMode === "direct"
-                          ? "bg-pink-500/20 border-pink-400/70 text-pink-100"
-                          : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
-                      }`}
-                    >
-                      <div className="text-xs font-semibold">
-                        🚀 Đăng trực tiếp
-                      </div>
-                      <div className="text-[10px] text-zinc-400 mt-0.5">
-                        Tự xuất bản thẳng lên kênh TikTok
-                      </div>
-                    </button>
+                    ) : (
+                      <select
+                        value={selectedTikTokOpenId}
+                        onChange={(e) => setSelectedTikTokOpenId(e.target.value)}
+                        className="w-full rounded-xl bg-black/55 border border-white/15 px-3 py-2.5 text-xs text-white focus:border-pink-500/60 focus:outline-none"
+                      >
+                        {tiktokAccounts.map((acc) => (
+                          <option key={acc.openId} value={acc.openId}>
+                            🎵 {acc.displayName}
+                            {acc.username ? ` (@${acc.username})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] text-zinc-400 block">
+                      Chế độ gửi sang TikTok
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTiktokPostMode("inbox")}
+                        className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                          tiktokPostMode === "inbox"
+                            ? "bg-pink-500/20 border-pink-400/70 text-pink-100"
+                            : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">
+                          🔔 Gửi vào Thông báo
+                        </div>
+                        <div className="text-[10px] text-zinc-400 mt-0.5">
+                          Vào Hộp thư nháp app TikTok để gắn giỏ hàng / nhạc
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTiktokPostMode("direct")}
+                        className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                          tiktokPostMode === "direct"
+                            ? "bg-pink-500/20 border-pink-400/70 text-pink-100"
+                            : "bg-black/40 border-white/10 text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">
+                          🚀 Đăng trực tiếp
+                        </div>
+                        <div className="text-[10px] text-zinc-400 mt-0.5">
+                          Tự xuất bản thẳng lên kênh TikTok
+                        </div>
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -873,9 +947,11 @@ export default function SchedulePage() {
                           >
                             {job.platform === "facebook"
                               ? `FB • ${job.facebookPageName || "Fanpage"}`
-                              : job.tiktokPostMode === "inbox"
-                                ? "TikTok • Thông báo (Nháp)"
-                                : "TikTok • Đăng trực tiếp"}
+                              : `TikTok${job.tiktokAccountName ? ` • ${job.tiktokAccountName}` : ""} • ${
+                                  job.tiktokPostMode === "inbox"
+                                    ? "Thông báo (Nháp)"
+                                    : "Đăng trực tiếp"
+                                }`}
                           </span>
 
                           {job.status === "published" && (

@@ -26,13 +26,14 @@ interface TikTokRequestOptions {
   headers?: Record<string, string>
   body?: unknown
   requireAuth?: boolean
+  openId?: string
 }
 
 export async function tiktokFetch<T = unknown>(
   endpoint: string,
   options: TikTokRequestOptions = {}
 ): Promise<{ data: T; logId?: string; raw: unknown }> {
-  const { method = 'POST', headers = {}, body, requireAuth = true } = options
+  const { method = 'POST', headers = {}, body, requireAuth = true, openId } = options
   const url = endpoint.startsWith('http') ? endpoint : `${TIKTOK_API_BASE}${endpoint}`
 
   const requestHeaders: Record<string, string> = {
@@ -41,7 +42,7 @@ export async function tiktokFetch<T = unknown>(
   }
 
   if (requireAuth) {
-    const accessToken = await getValidAccessToken()
+    const accessToken = await getValidAccessToken(openId)
     requestHeaders['Authorization'] = `Bearer ${accessToken}`
   }
 

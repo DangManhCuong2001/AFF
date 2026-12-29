@@ -126,6 +126,14 @@ export default function ConnectionsPage() {
     openId?: string | null;
     scope?: string | null;
   }>({ connected: false });
+  const [tiktokAccounts, setTiktokAccounts] = useState<
+    {
+      openId: string;
+      displayName: string;
+      username?: string | null;
+      avatarUrl?: string | null;
+    }[]
+  >([]);
   const [busyPlatform, setBusyPlatform] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
@@ -188,6 +196,17 @@ export default function ConnectionsPage() {
 
       setForms(nextForms);
       setTiktokOAuth(data.tiktokOAuth || { connected: false });
+      try {
+        const ttRes = await fetch("/api/tiktok/accounts");
+        if (ttRes.ok) {
+          const ttData = await ttRes.json();
+          if (Array.isArray(ttData.accounts)) {
+            setTiktokAccounts(ttData.accounts);
+          }
+        }
+      } catch {
+        // ignore
+      }
     } catch {
       setToast("Không tải được danh sách kết nối, hãy thử tải lại trang.");
     } finally {
@@ -602,45 +621,85 @@ export default function ConnectionsPage() {
                     </div>
                   )}
 
-                  {/* TikTok OAuth quick bar */}
+                  {/* TikTok OAuth quick bar (Multi-Channel) */}
                   {card.id === "tiktok" && (
-                    <div className="rounded-xl bg-black/45 border border-white/10 p-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs">
-                        <span className="text-zinc-400">OAuth Status: </span>
-                        <strong
-                          className={
-                            tiktokOAuth.connected
-                              ? "text-emerald-300"
-                              : "text-zinc-300"
-                          }
-                        >
-                          {tiktokOAuth.connected
-                            ? `Đã kết nối (${tiktokOAuth.openId?.slice(0, 10)}...)`
-                            : "Chưa đăng nhập OAuth"}
-                        </strong>
-                      </div>
-                      <div className="flex gap-2">
+                    <div className="rounded-xl bg-black/45 border border-white/10 p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs">
+                          <span className="text-zinc-400">Kênh TikTok OAuth: </span>
+                          <strong
+                            className={
+                              tiktokAccounts.length > 0 || tiktokOAuth.connected
+                                ? "text-emerald-300"
+                                : "text-zinc-300"
+                            }
+                          >
+                            {tiktokAccounts.length > 0
+                              ? `Đã kết nối ${tiktokAccounts.length} kênh`
+                              : tiktokOAuth.connected
+                                ? `Đã kết nối (${tiktokOAuth.openId?.slice(0, 10)}...)`
+                                : "Chưa đăng nhập OAuth"}
+                          </strong>
+                        </div>
                         <a
                           href="/api/tiktok/auth?returnTo=/connections"
                           className="px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-semibold"
                         >
-                          Login TikTok
+                          {tiktokAccounts.length > 0
+                            ? "+ Thêm kênh TikTok"
+                            : "Login TikTok"}
                         </a>
-                        {tiktokOAuth.connected && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await fetch("/api/tiktok/status", {
-                                method: "DELETE",
-                              });
-                              setTiktokOAuth({ connected: false });
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-[11px] text-zinc-300"
-                          >
-                            Ngắt
-                          </button>
-                        )}
                       </div>
+                      {tiktokAccounts.length > 0 && (
+                        <div className="space-y-1.5 pt-1 border-t border-white/10">
+                          {tiktokAccounts.map((acc) => (
+                            <div
+                              key={acc.openId}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {acc.avatarUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={acc.avatarUrl}
+                                    alt={acc.displayName}
+                                    className="w-6 h-6 rounded-full object-cover border border-white/15 shrink-0"
+                                  />
+                                ) : (
+                                  <span className="w-6 h-6 rounded-full bg-pink-500/20 text-pink-300 flex items-center justify-center text-[10px] font-bold shrink-0">
+                                    TT
+                                  </span>
+                                )}
+                                <div className="truncate">
+                                  <span className="font-semibold text-white">
+                                    {acc.displayName}
+                                  </span>
+                                  {acc.username && (
+                                    <span className="text-zinc-400 ml-1">
+                                      @{acc.username}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await fetch(
+                                    `/api/tiktok/accounts?openId=${encodeURIComponent(acc.openId)}`,
+                                    { method: "DELETE" },
+                                  );
+                                  setTiktokAccounts((prev) =>
+                                    prev.filter((x) => x.openId !== acc.openId),
+                                  );
+                                }}
+                                className="px-2 py-1 rounded-md bg-zinc-900 hover:bg-rose-500/20 border border-white/10 text-[10px] text-zinc-300 hover:text-rose-200 shrink-0"
+                              >
+                                Gỡ kênh
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 

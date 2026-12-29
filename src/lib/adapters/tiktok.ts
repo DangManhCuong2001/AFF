@@ -17,7 +17,7 @@ import {
   uploadVideoChunk,
 } from "@/lib/tiktok/posting";
 import { refreshAccessToken } from "@/lib/tiktok/auth";
-import { tikTokTokenStore } from "@/lib/tiktok/token-store";
+import { getTikTokAccount, tikTokTokenStore } from "@/lib/tiktok/token-store";
 
 export class TikTokAdapter implements ChannelAdapter {
   readonly platform = "tiktok" as const;
@@ -54,8 +54,14 @@ export class TikTokAdapter implements ChannelAdapter {
     }
 
     try {
+      const targetTikTokOpenId = (
+        item as ContentItem & { targetTikTokOpenId?: string }
+      ).targetTikTokOpenId;
+
       // Allow local/manual refresh token fallback saved in connection credentials
-      const storedToken = await tikTokTokenStore.get();
+      const storedToken = targetTikTokOpenId
+        ? await getTikTokAccount(targetTikTokOpenId)
+        : (await tikTokTokenStore.get()) || (await getTikTokAccount());
       if (!storedToken && connection.credentials.accessToken) {
         // User pasted a TikTok refresh_token into Settings -> exchange it cleanly
         await refreshAccessToken(connection.credentials.accessToken);
@@ -99,9 +105,12 @@ export class TikTokAdapter implements ChannelAdapter {
       ).tiktokPostMode;
 
       // Prefer Direct Post PUBLIC_TO_EVERYONE when scope allows unless user explicitly chose "inbox" (Send to TikTok Notifications / Drafts).
+      const activeAccount = targetTikTokOpenId
+        ? await getTikTokAccount(targetTikTokOpenId)
+        : (await tikTokTokenStore.get()) || (await getTikTokAccount());
       const useDirectPost =
         requestedPostMode !== "inbox" &&
-        Boolean((await tikTokTokenStore.get())?.scope?.includes("video.publish"));
+        Boolean(activeAccount?.scope?.includes("video.publish"));
 
       let actualPrivacy: "PUBLIC_TO_EVERYONE" | "SELF_ONLY" | "INBOX_DRAFT" =
         useDirectPost ? "PUBLIC_TO_EVERYONE" : "INBOX_DRAFT";
@@ -119,6 +128,7 @@ export class TikTokAdapter implements ChannelAdapter {
             privacyLevel: "PUBLIC_TO_EVERYONE",
             videoSize: buffer.length,
             isAigc,
+            openId: targetTikTokOpenId,
           });
         } catch (pubErr) {
           const msg = pubErr instanceof Error ? pubErr.message : String(pubErr);
@@ -135,13 +145,14 @@ export class TikTokAdapter implements ChannelAdapter {
               privacyLevel: "SELF_ONLY",
               videoSize: buffer.length,
               isAigc,
+              openId: targetTikTokOpenId,
             });
           } else {
             throw pubErr;
           }
         }
       } else {
-        init = await initInboxUpload(buffer.length);
+        init = await initInboxUpload(buffer.length, targetTikTokOpenId);
       }
 
       let offset = 0;

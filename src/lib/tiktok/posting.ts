@@ -41,6 +41,7 @@ export async function initDirectPost(
     method: 'POST',
     body,
     requireAuth: true,
+    openId: params.openId,
   })
 
   const parsed = initVideoPostApiResponseSchema.safeParse(result.raw)
@@ -63,12 +64,13 @@ export async function initDirectPost(
 }
 
 /** Upload-to-Inbox intentionally sends no caption, privacy, or publishing metadata. */
-export async function initInboxUpload(videoSize: number): Promise<DirectPostInitResult> {
+export async function initInboxUpload(videoSize: number, openId?: string): Promise<DirectPostInitResult> {
   const {chunkSize, totalChunkCount} = fileUploadPlan(videoSize)
   const result = await tiktokFetch<unknown>('/post/publish/inbox/video/init/', {
     method: 'POST',
     body: {source_info: {source: 'FILE_UPLOAD', video_size: videoSize, chunk_size: chunkSize, total_chunk_count: totalChunkCount}},
     requireAuth: true,
+    openId,
   })
   const parsed = initVideoPostApiResponseSchema.safeParse(result.raw)
   if (!parsed.success || !parsed.data.data?.publish_id || !parsed.data.data?.upload_url) {

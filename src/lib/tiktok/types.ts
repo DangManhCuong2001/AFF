@@ -14,6 +14,13 @@ export interface TikTokTokenData {
   tokenType: string
 }
 
+export interface TikTokAccountRecord extends TikTokTokenData {
+  displayName: string
+  username?: string
+  avatarUrl?: string
+  updatedAt: string
+}
+
 export interface TikTokApiErrorPayload {
   code: string | number
   message: string
@@ -69,6 +76,7 @@ export interface DirectPostInitParams {
   isAigc?: boolean
   videoCoverTimestampMs?: number
   videoSize: number
+  openId?: string
 }
 
 export interface DirectPostInitResult {
