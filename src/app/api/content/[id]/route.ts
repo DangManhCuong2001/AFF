@@ -102,7 +102,52 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
+    // Check if this item owns any Supabase Storage files in marketall-videos before deleting
+    const allContents = await store.listContents();
+    const target = allContents.find((c) => c.id === id);
     await store.deleteContent(id);
+
+    if (target) {
+      const supaUrl = (
+        process.env.NEXT_PUBLIC_SUPABASE_URL ||
+        process.env.SUPABASE_URL ||
+        ""
+      ).trim();
+      const supaKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+      if (supaUrl && supaKey) {
+        const extractObjPath = (u?: string | null) => {
+          const m = String(u || "").match(
+            /\/storage\/v1\/object\/public\/marketall-videos\/(.+?)(?:\?|$)/
+          );
+          return m ? decodeURIComponent(m[1]) : null;
+        };
+        const otherUsed = new Set<string>();
+        for (const c of allContents) {
+          if (c.id === id) continue;
+          const vp = extractObjPath(c.videoUrl);
+          const tp = extractObjPath(c.thumbnailUrl);
+          if (vp) otherUsed.add(vp);
+          if (tp) otherUsed.add(tp);
+        }
+        const toDelete = [
+          extractObjPath(target.videoUrl),
+          extractObjPath(target.thumbnailUrl),
+        ].filter((p): p is string => Boolean(p) && !otherUsed.has(p!));
+        if (toDelete.length > 0) {
+          await fetch(`${supaUrl}/storage/v1/object/marketall-videos`, {
+            method: "DELETE",
+            headers: {
+              Authorization: `Bearer ${supaKey}`,
+              apikey: supaKey,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ prefixes: toDelete }),
+            signal: AbortSignal.timeout(10_000),
+          }).catch(() => {});
+        }
+      }
+    }
+
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(
