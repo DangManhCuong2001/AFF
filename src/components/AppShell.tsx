@@ -10,13 +10,10 @@ import {
   LayoutDashboard,
   Package,
   Plug,
-  MessageSquareText,
   RefreshCw,
   Scissors,
   Shirt,
-  TrendingUp,
   Settings,
-  Users,
   Zap,
 } from "lucide-react";
 
@@ -27,9 +24,6 @@ const NAV_ITEMS = [
   { href: "/schedule", label: "Lịch đăng & Hàng đợi", icon: CalendarClock },
   { href: "/remix", label: "Xào Video TQ", icon: Scissors },
   { href: "/fashion", label: "Thời trang AI", icon: Shirt },
-  { href: "/groups", label: "Đăng Group FB", icon: Users },
-  { href: "/chatbot", label: "Chatbot & Chốt đơn", icon: MessageSquareText },
-  { href: "/ads", label: "Ads Rule Engine", icon: TrendingUp },
   { href: "/connections", label: "Kết nối kênh", icon: Plug },
   { href: "/settings", label: "Cài đặt chung", icon: Settings },
 ];
