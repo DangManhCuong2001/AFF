@@ -892,6 +892,7 @@ const BRIDGE_CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, x-vids-pairing",
+  "Access-Control-Allow-Private-Network": "true",
 };
 
 export async function OPTIONS() {

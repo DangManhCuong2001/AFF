@@ -18,6 +18,7 @@ const VIDEO_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Private-Network": "true",
   "Access-Control-Expose-Headers":
     "X-Voice-Status, X-Localize-Title, X-Localize-Narration, X-Localize-Blur-Bands, X-Localize-Duration, X-Localize-Ocr, X-Saved-Public-Url",
 };

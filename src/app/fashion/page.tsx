@@ -187,12 +187,21 @@ async function loadCatalogImage(url: string, signal?: AbortSignal): Promise<stri
   return null;
 }
 
+const CONFIGURED_VIDEO_WORKER_URL = (
+  process.env.NEXT_PUBLIC_VIDEO_WORKER_URL || ""
+)
+  .trim()
+  .replace(/\/+$/, "");
+
 export default function FashionStudioPage() {
-  // Bridge status
+  // Bridge & Mac local worker status (so https://www.vipee.io.vn can drive local Mac Bridge + FFmpeg)
   const [bridgeReady, setBridgeReady] = useState(false);
   const [bridgeVersion, setBridgeVersion] = useState<string | null>(null);
   const [remainingJobs, setRemainingJobs] = useState<number>(0);
   const [checkingBridge, setCheckingBridge] = useState(false);
+  const [isRemoteHost, setIsRemoteHost] = useState(false);
+  const [workerBase, setWorkerBase] = useState<string>("");
+  const workerBaseRef = useRef<string>("");
 
   // Fixed KOL portraits
   const [kols, setKols] = useState<SavedKol[]>([]);
@@ -245,17 +254,80 @@ export default function FashionStudioPage() {
   const selectedRoom =
     rooms.find((r) => r.id === selectedRoomId) || rooms[0] || null;
 
+  const getVideoWorkerBase = useCallback((): string => {
+    return workerBaseRef.current;
+  }, []);
+
+  const loadBgmTracks = useCallback(async (base: string) => {
+    try {
+      const r = await fetch(`${base}/api/video/bgm?library=fashion`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      const list = Array.isArray(d.tracks) ? d.tracks : [];
+      setBgmTracks(list);
+    } catch {}
+  }, []);
+
   const checkBridge = useCallback(async () => {
     setCheckingBridge(true);
     try {
-      const res = await fetch("/api/vids/bridge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "status" }),
-      });
-      const data = await res.json().catch(() => ({}));
+      const host =
+        typeof window !== "undefined" ? window.location.hostname : "localhost";
+      const remote = host !== "localhost" && host !== "127.0.0.1";
+      setIsRemoteHost(remote);
+
+      const candidates: string[] = remote
+        ? [
+            "http://127.0.0.1:3000",
+            ...(CONFIGURED_VIDEO_WORKER_URL
+              ? [CONFIGURED_VIDEO_WORKER_URL]
+              : []),
+          ]
+        : [""];
+
+      let resolvedBase = remote ? workerBaseRef.current : "";
+      let data: {
+        connected?: boolean;
+        worker?: { connected?: boolean; ready?: boolean; version?: string };
+        remainingJobs?: number;
+      } = {};
+      let foundWorker = false;
+
+      for (const base of candidates) {
+        try {
+          const res = await fetch(`${base}/api/vids/bridge`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "status" }),
+            signal: AbortSignal.timeout(base ? 3000 : 8000),
+          });
+          if (!res.ok) continue;
+          const json = await res.json().catch(() => ({}));
+          resolvedBase = base;
+          data = json;
+          foundWorker = true;
+          break;
+        } catch {
+          // Try next worker candidate
+        }
+      }
+
+      if (foundWorker) {
+        workerBaseRef.current = resolvedBase;
+        setWorkerBase(resolvedBase);
+        void loadBgmTracks(resolvedBase);
+      } else if (remote) {
+        workerBaseRef.current = "";
+        setWorkerBase("");
+      }
+
       const ready = Boolean(
-        data.connected && data.worker?.connected && data.worker?.ready,
+        foundWorker &&
+          data.connected &&
+          data.worker?.connected &&
+          data.worker?.ready,
       );
       setBridgeReady(ready);
       setBridgeVersion(data.worker?.version || null);
@@ -267,7 +339,7 @@ export default function FashionStudioPage() {
     } finally {
       setCheckingBridge(false);
     }
-  }, []);
+  }, [loadBgmTracks]);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -392,15 +464,6 @@ export default function FashionStudioPage() {
 
     void checkBridge();
     void loadProducts();
-
-    // Load BGM tracks
-    fetch("/api/video/bgm?library=fashion")
-      .then((r) => r.json())
-      .then((d) => {
-        const list = Array.isArray(d.tracks) ? d.tracks : [];
-        setBgmTracks(list);
-      })
-      .catch(() => {});
   }, [checkBridge, loadProducts]);
 
   const handleImportTikTokLink = async () => {
@@ -669,7 +732,7 @@ export default function FashionStudioPage() {
     setPlanning(true);
     setErrorText("");
     try {
-      const res = await fetch("/api/vids/bridge", {
+      const res = await fetch(`${getVideoWorkerBase()}/api/vids/bridge`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -716,7 +779,7 @@ export default function FashionStudioPage() {
     let genData: { job?: { id?: string }; error?: string } = {};
     let genOk = false;
     for (let attempt = 0; attempt < 10; attempt++) {
-      const genRes = await fetch("/api/vids/bridge", {
+      const genRes = await fetch(`${getVideoWorkerBase()}/api/vids/bridge`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -755,7 +818,7 @@ export default function FashionStudioPage() {
           ? `${label}: Google Flow đang ghép ảnh Lina mặc đồ trong phòng thật (~15s)...`
           : `${label}: Google Flow / Vids đang render AI...`,
       );
-      const pollRes = await fetch("/api/vids/bridge", {
+      const pollRes = await fetch(`${getVideoWorkerBase()}/api/vids/bridge`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "poll", jobId }),
@@ -862,7 +925,7 @@ export default function FashionStudioPage() {
           setStepText(
             "Đang chuẩn bị ảnh thử đồ cho hai góc quay...",
           );
-          const fetchImgRes = await fetch("/api/vids/bridge", {
+          const fetchImgRes = await fetch(`${getVideoWorkerBase()}/api/vids/bridge`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "fetch-image", jobId: imgJobId }),
@@ -886,7 +949,7 @@ export default function FashionStudioPage() {
       let script = voiceScript.trim();
 
       if (!p1 || (durationSec === 16 && !p2)) {
-        const planRes = await fetch("/api/vids/bridge", {
+        const planRes = await fetch(`${getVideoWorkerBase()}/api/vids/bridge`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -946,7 +1009,7 @@ export default function FashionStudioPage() {
 
       const finalize = () => {
         setStepText("Đang kiểm tra hai cảnh và xuất video Full HD...");
-        return fetch("/api/vids/bridge", {
+        return fetch(`${getVideoWorkerBase()}/api/vids/bridge`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1079,8 +1142,10 @@ export default function FashionStudioPage() {
               }`}
             />
             {bridgeReady
-              ? `Bridge sẵn sàng${bridgeVersion ? ` (v${bridgeVersion})` : ""} · Còn ${remainingJobs} lượt`
-              : "Bridge chưa kết nối (mở Extension → Flow/Vids)"}
+              ? `Bridge sẵn sàng${bridgeVersion ? ` (v${bridgeVersion})` : ""}${isRemoteHost && workerBase ? " · Mac Worker" : ""} · Còn ${remainingJobs} lượt`
+              : isRemoteHost && !workerBase
+                ? "Chưa nối Mac Worker (bật npm run dev + Bridge 4317 trên Mac)"
+                : "Bridge chưa kết nối (mở Extension → Flow/Vids)"}
           </div>
           <button
             type="button"

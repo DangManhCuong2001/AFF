@@ -134,6 +134,11 @@ function RemixStudioInner() {
   } | null>(null);
 
   // Local Mac Video Worker auto-detection when running on Vercel (vipee.io.vn)
+  const configuredWorkerUrl = (
+    process.env.NEXT_PUBLIC_VIDEO_WORKER_URL || ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
   const [isRemoteHost, setIsRemoteHost] = useState(false);
   const [localWorkerOnline, setLocalWorkerOnline] = useState(false);
 
@@ -164,16 +169,38 @@ function RemixStudioInner() {
       fetch("http://127.0.0.1:3000/api/video/localize", {
         signal: AbortSignal.timeout(2500),
       })
-        .then((r) => r.ok && setLocalWorkerOnline(true))
-        .catch(() => setLocalWorkerOnline(false));
-      fetch("http://127.0.0.1:3000/api/video/bgm", {
-        signal: AbortSignal.timeout(2500),
-      })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => {
+          if (r.ok) {
+            setLocalWorkerOnline(true);
+            return fetch("http://127.0.0.1:3000/api/video/bgm", {
+              signal: AbortSignal.timeout(2500),
+            });
+          }
+          setLocalWorkerOnline(false);
+          if (configuredWorkerUrl) {
+            return fetch(`${configuredWorkerUrl}/api/video/bgm`, {
+              signal: AbortSignal.timeout(4000),
+            });
+          }
+          return null;
+        })
+        .then((r) => (r && r.ok ? r.json() : null))
         .then((d) => {
           if (Array.isArray(d?.tracks)) setBgmTracks(d.tracks);
         })
-        .catch(() => {});
+        .catch(() => {
+          setLocalWorkerOnline(false);
+          if (configuredWorkerUrl) {
+            fetch(`${configuredWorkerUrl}/api/video/bgm`, {
+              signal: AbortSignal.timeout(4000),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (Array.isArray(d?.tracks)) setBgmTracks(d.tracks);
+              })
+              .catch(() => {});
+          }
+        });
     } else {
       fetch("/api/video/bgm")
         .then((r) => (r.ok ? r.json() : null))
@@ -182,10 +209,13 @@ function RemixStudioInner() {
         })
         .catch(() => {});
     }
-  }, []);
+  }, [configuredWorkerUrl]);
 
   function getVideoWorkerBase(): string {
-    return isRemoteHost && localWorkerOnline ? "http://127.0.0.1:3000" : "";
+    if (!isRemoteHost) return "";
+    if (localWorkerOnline) return "http://127.0.0.1:3000";
+    if (configuredWorkerUrl) return configuredWorkerUrl;
+    return "";
   }
 
   useEffect(() => {
