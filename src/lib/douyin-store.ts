@@ -27,11 +27,73 @@ export type StoredDouyinChannel = {
   videos: StoredDouyinVideo[];
 };
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR = path.join(
+  process.env.VERCEL ? "/tmp" : process.cwd(),
+  ".data",
+);
 const STORE_PATH = path.join(DATA_DIR, "douyin-channels.json");
 const CACHE_DIR = path.join(DATA_DIR, "douyin-cache");
+const SB_BUCKET = "vipee-system";
+const SB_OBJECT = "douyin-channels.json";
+
+function getSupabaseCloudConfig(): { url: string; key: string } | null {
+  const url = (
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!url || !key) return null;
+  return { url, key };
+}
+
+async function readCloudStore(): Promise<StoredDouyinChannel[] | null> {
+  const cfg = getSupabaseCloudConfig();
+  if (!cfg) return null;
+  try {
+    const res = await fetch(
+      `${cfg.url}/storage/v1/object/${SB_BUCKET}/${SB_OBJECT}`,
+      {
+        headers: { Authorization: `Bearer ${cfg.key}`, apikey: cfg.key },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    if (!res.ok) return null;
+    const parsed = (await res.json()) as { channels?: StoredDouyinChannel[] };
+    return Array.isArray(parsed?.channels) ? parsed.channels : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCloudStore(channels: StoredDouyinChannel[]): Promise<void> {
+  const cfg = getSupabaseCloudConfig();
+  if (!cfg) return;
+  try {
+    await fetch(`${cfg.url}/storage/v1/object/${SB_BUCKET}/${SB_OBJECT}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.key}`,
+        apikey: cfg.key,
+        "Content-Type": "application/json",
+        "x-upsert": "true",
+      },
+      body: JSON.stringify({ channels }),
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch {
+    // non-fatal
+  }
+}
 
 async function readRawStore(): Promise<StoredDouyinChannel[]> {
+  const cloud = await readCloudStore();
+  if (cloud && cloud.length > 0) {
+    return cloud;
+  }
   try {
     const text = await readFile(STORE_PATH, "utf8");
     const parsed = JSON.parse(text);
@@ -45,12 +107,21 @@ async function readRawStore(): Promise<StoredDouyinChannel[]> {
 }
 
 async function writeRawStore(channels: StoredDouyinChannel[]): Promise<void> {
-  await mkdir(DATA_DIR, { recursive: true });
-  await writeFile(
-    STORE_PATH,
-    JSON.stringify({ channels }, null, 2),
-    "utf8",
-  );
+  await Promise.all([
+    writeCloudStore(channels),
+    (async () => {
+      try {
+        await mkdir(DATA_DIR, { recursive: true });
+        await writeFile(
+          STORE_PATH,
+          JSON.stringify({ channels }, null, 2),
+          "utf8",
+        );
+      } catch {
+        // non-fatal on serverless
+      }
+    })(),
+  ]);
 }
 
 /**
