@@ -42,6 +42,20 @@ async function isCurrentTabFlow() {
     return false;
   }
 }
+async function keepFlowTabReadyQuietly(tabId) {
+  if (!tabId || !chrome.tabs?.get) return;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab || tab.active) return;
+    // Only activate Flow inside its own separate window — NEVER switch tabs in
+    // the user's currently focused window and NEVER bring Flow's window to front.
+    const focusedWin = await chrome.windows.getLastFocused().catch(() => null);
+    if (focusedWin && focusedWin.id === tab.windowId) {
+      return;
+    }
+    await chrome.tabs.update(tabId, { active: true });
+  } catch {}
+}
 async function ensureTab() {
   if (selectedTab && chrome.tabs?.get) {
     try {
@@ -154,9 +168,7 @@ async function performUiCheck(check) {
         return r[0]?.result || { ok: false };
       };
       const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-      try {
-        await chrome.tabs.update(selectedTab, { active: true });
-      } catch {}
+      await keepFlowTabReadyQuietly(selectedTab);
       await sleepMs(400);
       let info = await flowRun("get-video-cards");
       if (info?.videosTab) {
@@ -414,15 +426,8 @@ async function perform(job) {
           }),
         }).catch(() => {});
       }, 3000);
-    // Keep the Google Flow / Vids tab active so Chrome never throttles timers to 60s/tick!
-    if (selectedTab) {
-      try {
-        const t = await chrome.tabs.update(selectedTab, { active: true });
-        if (t?.windowId) {
-          await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
-        }
-      } catch {}
-    }
+    // Keep Flow ready in its own window WITHOUT stealing focus or switching the user's active tab!
+    await keepFlowTabReadyQuietly(selectedTab);
     const isFlow = await isCurrentTabFlow();
     let result;
     if (isFlow) {
@@ -468,10 +473,7 @@ async function perform(job) {
           let outW = 720;
           let outH = 1280;
           try {
-            const tabInfo = await chrome.tabs.update(selectedTab, { active: true });
-            if (tabInfo?.windowId) {
-              await chrome.windows.update(tabInfo.windowId, { focused: true }).catch(() => {});
-            }
+            await keepFlowTabReadyQuietly(selectedTab);
             await new Promise((r) => setTimeout(r, 300));
             await trustedClick(selectedTab, result.clickX, result.clickY, 1);
             const pollEnd = Date.now() + 5500;
@@ -548,10 +550,7 @@ async function perform(job) {
           result.clickY
         ) {
           try {
-            const tabInfo = await chrome.tabs.update(selectedTab, { active: true });
-            if (tabInfo?.windowId) {
-              await chrome.windows.update(tabInfo.windowId, { focused: true }).catch(() => {});
-            }
+            await keepFlowTabReadyQuietly(selectedTab);
             await new Promise((r) => setTimeout(r, 350));
             await trustedClick(selectedTab, result.clickX, result.clickY, 1);
             let full = await flowPage("extract-fullres-image", {});
