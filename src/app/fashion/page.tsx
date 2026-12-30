@@ -420,13 +420,19 @@ export default function FashionStudioPage() {
       });
     }
 
-    // Load saved Real Room Backgrounds and auto-seed user's real bedroom photo
+    // Load saved Real Room Backgrounds and auto-seed user's clean bedroom photo
     let loadedRooms: SavedKol[] = [];
     try {
       const rawR = localStorage.getItem(ROOM_STORAGE_KEY);
       if (rawR) {
         const parsedR = JSON.parse(rawR) as SavedKol[];
-        if (Array.isArray(parsedR)) loadedRooms = parsedR;
+        if (Array.isArray(parsedR)) {
+          // Remove legacy messy default room so only the clean bedroom remains
+          loadedRooms = parsedR.filter((r) => r.id !== "room-default-vn");
+          if (loadedRooms.length !== parsedR.length) {
+            localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(loadedRooms));
+          }
+        }
       }
     } catch {}
     const savedRoomSel =
@@ -441,24 +447,26 @@ export default function FashionStudioPage() {
           : loadedRooms[0].id,
       );
     }
-    if (!loadedRooms.some((r) => r.id === "room-default-vn")) {
-      void urlToDataUrl("/fashion-kols/room-default.jpg").then((dataUrl) => {
+    if (!loadedRooms.some((r) => r.id === "room-clean-v2")) {
+      void urlToDataUrl("/fashion-kols/room-default.jpg?v=2").then((dataUrl) => {
         if (!dataUrl) return;
         const defRoom: SavedKol = {
-          id: "room-default-vn",
-          name: "Phòng thật mặc định",
+          id: "room-clean-v2",
+          name: "Phòng thật sạch mặc định",
           dataUrl,
         };
         setRooms((prev) => {
-          if (prev.some((r) => r.id === defRoom.id)) return prev;
-          const next = [defRoom, ...prev];
+          const cleaned = prev.filter(
+            (r) => r.id !== "room-default-vn" && r.id !== defRoom.id,
+          );
+          const next = [defRoom, ...cleaned];
           try {
             localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(next));
             localStorage.setItem(SELECTED_ROOM_KEY, defRoom.id);
           } catch {}
           return next;
         });
-        setSelectedRoomId((prev) => prev || defRoom.id);
+        setSelectedRoomId(defRoom.id);
       });
     }
 
@@ -613,6 +621,18 @@ export default function FashionStudioPage() {
     const nextSel = next[0]?.id || "";
     persistKols(next, nextSel);
     showToast({ text: "Đã xóa mẫu KOL.", type: "info" });
+  };
+
+  const handleDeleteRoom = (id: string) => {
+    const next = rooms.filter((r) => r.id !== id);
+    const nextSel = next[0]?.id || "";
+    setRooms(next);
+    setSelectedRoomId(nextSel);
+    try {
+      localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(SELECTED_ROOM_KEY, nextSel);
+    } catch {}
+    showToast({ text: "Đã xóa ảnh nền phòng.", type: "info" });
   };
 
   const handleSelectProduct = async (pid: string) => {
@@ -1283,9 +1303,8 @@ export default function FashionStudioPage() {
                       const active =
                         selectedRoom?.id === rm.id && useRealRoomBg;
                       return (
-                        <button
+                        <div
                           key={rm.id}
-                          type="button"
                           onClick={() => {
                             setSelectedRoomId(rm.id);
                             setUseRealRoomBg(true);
@@ -1293,7 +1312,7 @@ export default function FashionStudioPage() {
                               localStorage.setItem(SELECTED_ROOM_KEY, rm.id);
                             } catch {}
                           }}
-                          className={`relative h-16 w-14 shrink-0 overflow-hidden rounded-lg border-2 ${
+                          className={`group relative h-16 w-14 shrink-0 cursor-pointer overflow-hidden rounded-lg border-2 ${
                             active
                               ? "border-pink-500"
                               : "border-white/15 opacity-70 hover:opacity-100"
@@ -1305,7 +1324,18 @@ export default function FashionStudioPage() {
                             alt={rm.name}
                             className="h-full w-full object-cover"
                           />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteRoom(rm.id);
+                            }}
+                            className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-zinc-200 opacity-0 transition hover:bg-red-600 hover:text-white group-hover:opacity-100"
+                            title="Xóa ảnh nền này"
+                          >
+                            <Trash2 className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
