@@ -862,6 +862,22 @@ async function perform(job) {
         addCandidate(url.href, "include");
         addCandidate(url.href, "omit");
       }
+      if (Array.isArray(result.candidateUrls)) {
+        for (const extraHref of result.candidateUrls) {
+          try {
+            const eu = new URL(String(extraHref || ""));
+            if (eu.protocol === "https:" && isAllowedGoogleHost(eu.hostname)) {
+              if (eu.hostname === "storage.googleapis.com") {
+                addCandidate(eu.href, "omit");
+                addCandidate(eu.href, "include");
+              } else {
+                addCandidate(eu.href, "include");
+                addCandidate(eu.href, "omit");
+              }
+            }
+          } catch {}
+        }
+      }
     }
 
     let response = null;
@@ -883,11 +899,16 @@ async function perform(job) {
     response = await tryFetchCandidates(candidates);
     let videoBlob = null;
     if (!response && selectedTab) {
-      // Ask the live Vids tab for the exact <video> URL it rendered (already authenticated for /u/N/ or blob:)
+      // Ask the live Flow / Vids tab to fetch with its own authenticated session, cookies & Referer
+      const fallbackUrls = [
+        ...(typeof result.url === "string" ? [result.url] : []),
+        ...(Array.isArray(result.candidateUrls) ? result.candidateUrls : []),
+      ].filter((u) => typeof u === "string" && u.length > 0);
       const tabScan = await chrome.scripting.executeScript({
         target: { tabId: selectedTab },
         world: "MAIN",
-        func: async () => {
+        args: [fallbackUrls],
+        func: async (initialUrls) => {
           const readUrls = () =>
             [...document.querySelectorAll("video, video source")]
               .flatMap((el) => [el.currentSrc, el.src])
@@ -904,23 +925,36 @@ async function perform(job) {
             await new Promise((r) => setTimeout(r, 300));
             urls = readUrls();
           }
-          // If there is a blob: URL in the tab, read it directly inside the tab (zero CORS!)
-          const blobUrl = urls.find((u) => u.startsWith("blob:"));
-          if (blobUrl) {
-            try {
-              const res = await fetch(blobUrl);
-              if (res.ok) {
+          const toBase64 = (buf) => {
+            const bytes = new Uint8Array(buf);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 0x8000) {
+              binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            }
+            return btoa(binary);
+          };
+          // Try fetching directly inside the authenticated tab (blob: first, then https: with cookies/Referer)
+          const tryUrls = [...new Set([...urls, ...(Array.isArray(initialUrls) ? initialUrls : [])])];
+          const ordered = [
+            ...tryUrls.filter((u) => u.startsWith("blob:")),
+            ...tryUrls.filter((u) => u.startsWith("https://")),
+          ];
+          for (const targetUrl of ordered) {
+            const credsList = targetUrl.startsWith("blob:")
+              ? ["same-origin"]
+              : targetUrl.includes("storage.googleapis.com")
+                ? ["omit", "include"]
+                : ["include", "omit"];
+            for (const creds of credsList) {
+              try {
+                const res = await fetch(targetUrl, { credentials: creds });
+                if (!res.ok) continue;
                 const buf = await res.arrayBuffer();
-                if (buf.byteLength > 0 && buf.byteLength <= 80 * 1024 * 1024) {
-                  const bytes = new Uint8Array(buf);
-                  let binary = "";
-                  for (let i = 0; i < bytes.length; i += 0x8000) {
-                    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-                  }
-                  return { ok: true, base64: btoa(binary) };
+                if (buf.byteLength > 50_000 && buf.byteLength <= 80 * 1024 * 1024) {
+                  return { ok: true, base64: toBase64(buf) };
                 }
-              }
-            } catch {}
+              } catch {}
+            }
           }
           return { ok: false, urls: urls.filter((u) => u.startsWith("https://")) };
         },
