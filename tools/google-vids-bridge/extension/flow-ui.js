@@ -2003,29 +2003,51 @@
           };
         }
         if (action === "get-video-cards") {
-          const imgs = [...document.querySelectorAll("img")].filter((img) => {
-            if (!visible(img) || !img.complete || img.naturalWidth < 150)
+          const mediaEls = [...document.querySelectorAll("video, img")].filter((el) => {
+            if (!visible(el)) return false;
+            if (el.tagName === "IMG" && (!el.complete || el.naturalWidth < 150))
               return false;
-            if (promptContainer().contains(img)) return false;
-            const r = img.getBoundingClientRect();
+            if (promptContainer().contains(el)) return false;
+            const r = el.getBoundingClientRect();
             return r.width >= 100 && r.height >= 140 && r.left >= 120;
           });
-          for (let i = 0; i < Math.min(imgs.length, 3); i++) {
-            const c =
-              imgs[i].closest('button,[role="button"],a,div') || imgs[i];
-            c.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-            c.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            await pause(900);
-          }
-          const cards = imgs.slice(0, 3).map((img) => {
-            const r = img.getBoundingClientRect();
-            return {
-              x: Math.round(r.left + r.width / 2),
-              y: Math.round(r.top + r.height / 2),
+          // Deduplicate overlapping <video> + poster <img> inside the same card
+          const rawCards = [];
+          for (const el of mediaEls) {
+            const r = el.getBoundingClientRect();
+            const cx = Math.round(r.left + r.width / 2);
+            const cy = Math.round(r.top + r.height / 2);
+            if (rawCards.some((c) => Math.abs(c.x - cx) < 35 && Math.abs(c.y - cy) < 35))
+              continue;
+            const tile = el.closest('[role="button"], button, a, article, li') || el.parentElement;
+            const tileText = (tile?.innerText || "").trim();
+            const isVideoTile =
+              el.tagName === "VIDEO" ||
+              Boolean(tile?.querySelector("video")) ||
+              /\b0:\d{2}\b/.test(tileText) ||
+              /play_arrow|videocam|video/i.test(tile?.innerHTML || "");
+            rawCards.push({
+              el,
+              isVideoTile,
+              x: cx,
+              y: cy,
               w: Math.round(r.width),
               h: Math.round(r.height),
-            };
-          });
+            });
+          }
+          // Prioritize actual video tiles so image Start Frames don't consume the 3-card harvest slots!
+          const prioritized = [
+            ...rawCards.filter((c) => c.isVideoTile),
+            ...rawCards.filter((c) => !c.isVideoTile),
+          ].slice(0, 3);
+          for (const item of prioritized) {
+            const c =
+              item.el.closest('button,[role="button"],a,div') || item.el;
+            c.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+            c.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            await pause(450);
+          }
+          const cards = prioritized.map(({ x, y, w, h }) => ({ x, y, w, h }));
           return { ok: true, videosTab: null, cards };
         }
         if (action === "prepare-1080p-capture") {
