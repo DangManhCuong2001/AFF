@@ -498,6 +498,11 @@ async function perform(job) {
               if (foundVideoUrl && ext?.dlBtn) break;
             }
             // Automatically click Download -> 1080p in Google Flow so every clip is Full HD 1080p!
+            const fallback720Url = foundVideoUrl;
+            const candidatePool = [
+              ...(Array.isArray(activeExt?.urls) ? activeExt.urls : []),
+              ...(Array.isArray(activeExt?.captured) ? activeExt.captured : []),
+            ].filter((u) => typeof u === "string" && u.startsWith("https://"));
             if (foundVideoUrl && activeExt?.dlBtn) {
               try {
                 await flowPage("prepare-1080p-capture", {});
@@ -526,11 +531,30 @@ async function perform(job) {
             }
             await flowPage("close-viewer", {}).catch(() => {});
             await new Promise((r) => setTimeout(r, 500));
+            if (foundVideoUrl) {
+              const candidateUrls = [
+                ...new Set(
+                  [foundVideoUrl, fallback720Url, ...candidatePool].filter(
+                    (u) => typeof u === "string" && u.length > 0,
+                  ),
+                ),
+              ];
+              result = {
+                ok: true,
+                url: foundVideoUrl,
+                candidateUrls,
+                width: outW,
+                height: outH,
+                engine: "flow-ui",
+              };
+              break;
+            }
           } catch {}
           if (foundVideoUrl) {
             result = {
               ok: true,
               url: foundVideoUrl,
+              candidateUrls: [foundVideoUrl],
               width: outW,
               height: outH,
               engine: "flow-ui",
