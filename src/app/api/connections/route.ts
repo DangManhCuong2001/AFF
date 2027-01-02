@@ -58,9 +58,10 @@ function mergeFbPages(
 
 async function resolveFacebookPagesFromToken(
   rawToken: string
-): Promise<{ ok: true; pages: FacebookPageAccount[]; isNeverExpiring: boolean } | { ok: false; error: string }> {
+): Promise<{ ok: true; pages: FacebookPageAccount[]; isNeverExpiring: boolean; exchangeWarning?: string } | { ok: false; error: string }> {
   let workingToken = rawToken.trim();
   let isNeverExpiring = false;
+  let exchangeWarning: string | undefined;
   const appId = process.env.FACEBOOK_APP_ID?.trim();
   const appSecret = process.env.FACEBOOK_APP_SECRET?.trim();
   if (appId && appSecret) {
@@ -73,10 +74,14 @@ async function resolveFacebookPagesFromToken(
       if (exRes.ok && typeof exData.access_token === "string") {
         workingToken = exData.access_token;
         isNeverExpiring = true;
+      } else {
+        exchangeWarning = `Không đổi được sang token vĩnh viễn (${exData?.error?.message || `HTTP ${exRes.status}`}) — token hiện tại sẽ hết hạn sau ~1-2 giờ. Kiểm tra lại FACEBOOK_APP_ID / FACEBOOK_APP_SECRET.`;
       }
     } catch {
-      // fall back to original token
+      exchangeWarning = "Không kết nối được Meta để đổi sang token vĩnh viễn — token hiện tại có thể hết hạn sau ~1-2 giờ.";
     }
+  } else {
+    exchangeWarning = "Thiếu FACEBOOK_APP_ID hoặc FACEBOOK_APP_SECRET nên chưa đổi được sang token vĩnh viễn (token hiện tại sẽ hết hạn sau ~1-2 giờ).";
   }
 
   // Try /me/accounts first (if User Access Token -> returns ALL Fanpages the user manages!)
@@ -100,7 +105,7 @@ async function resolveFacebookPagesFromToken(
         addedAt: now,
       }));
     if (pages.length > 0) {
-      return { ok: true, pages, isNeverExpiring };
+      return { ok: true, pages, isNeverExpiring, exchangeWarning };
     }
   }
 
@@ -214,15 +219,22 @@ export async function PATCH(req: NextRequest) {
       });
 
       const names = resolved.pages.map((p) => `"${p.name}"`).join(", ");
+      const baseMsg =
+        resolved.pages.length > 1
+          ? `Đã thêm ${resolved.pages.length} Fanpage: ${names}!`
+          : `Đã thêm Fanpage ${names} (ID: ${resolved.pages[0].pageId})!`;
+      const expiryNote = resolved.isNeverExpiring
+        ? " (Token vĩnh viễn — không hết hạn)"
+        : resolved.exchangeWarning
+          ? ` ⚠️ ${resolved.exchangeWarning}`
+          : " ⚠️ Đây là Page Token ngắn hạn (~1-2 giờ), hãy dán User Token để tự đổi sang vĩnh viễn.";
       return NextResponse.json({
         ok: true,
         channel: updated,
         pages: nextPages,
         addedPages: resolved.pages,
-        message:
-          resolved.pages.length > 1
-            ? `Đã thêm ${resolved.pages.length} Fanpage: ${names}!`
-            : `Đã thêm Fanpage ${names} (ID: ${resolved.pages[0].pageId})!`,
+        isNeverExpiring: resolved.isNeverExpiring,
+        message: `${baseMsg}${expiryNote}`,
       });
     }
 
